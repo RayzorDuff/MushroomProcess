@@ -1103,38 +1103,42 @@ const LINE_GAP = 2;
 async function fetchNocoV3SourceRecord(tableId, viewId, sourcePk, sourceKind, queueFields) {
   const kind = String(sourceKind || '').trim().toLowerCase();
   const fieldNames = nocoV3SourceFieldNames(kind);
-  const params = fieldNames.length ? { fields: fieldNames.join(',') } : {};
-  const directUrl = `${nocoV3RecordsPath(tableId)}/${encodeURIComponent(sourcePk)}`;
+  const fieldParams = fieldNames.length ? { fields: fieldNames.join(',') } : {};
+  const businessId = queueSourceBusinessId(queueFields, kind);
+  const businessField = kind === 'product' ? 'product_id' : kind === 'lot' ? 'lot_id' : '';
 
-  // sourcePk comes from the LTAR link object's Record ID. Use NocoDB v3's
-  // single-record endpoint rather than filtering computed views on nocopk.
-  try {
-    const { data } = await NC.get(directUrl, Object.keys(params).length ? { params } : undefined);
-    const row = data?.record ?? data;
-    if (row && typeof row === 'object') return row;
-  } catch (directError) {
-    const businessId = queueSourceBusinessId(queueFields, kind);
-    if (!businessId) throw directError;
-
-    const businessField = kind === 'product' ? 'product_id' : 'lot_id';
-    log.warn('Direct NocoDB source record read failed; trying business-id filter', {
-      source_kind: kind,
-      record_id: sourcePk,
-      business_id: businessId,
-      ...httpErrorMeta(directError),
-    });
-
+  // NocoDB's v3 single-record endpoint returns HTTP 500 for the external
+  // PostgreSQL computed views used here, even though filtering those same
+  // views by their stable business IDs succeeds. Prefer the working path.
+  if (businessId && businessField) {
     const rows = await fetchNocoV3Records(
       tableId,
       viewId,
       {
         pageSize: 1,
-        ...(fieldNames.length ? { fields: fieldNames.join(',') } : {}),
+        ...fieldParams,
         where: nocoV3Where(businessField, 'eq', businessId),
       },
       false
     );
-    return rows[0] || null;
+    if (rows[0]) return rows[0];
+  }
+
+  // Compatibility fallback for a NocoDB source link that exposes only its
+  // linked Record ID and not the business ID. Current MushroomProcess links
+  // are expected to carry the business ID when linksAsLtar=true.
+  if (sourcePk) {
+    const directUrl = `${nocoV3RecordsPath(tableId)}/${encodeURIComponent(sourcePk)}`;
+    log.warn('NocoDB source link is missing its business ID; trying direct record read', {
+      source_kind: kind,
+      record_id: sourcePk,
+    });
+    const { data } = await NC.get(
+      directUrl,
+      Object.keys(fieldParams).length ? { params: fieldParams } : undefined
+    );
+    const row = data?.record ?? data;
+    if (row && typeof row === 'object') return row;
   }
 
   return null;

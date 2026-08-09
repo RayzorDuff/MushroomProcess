@@ -130,12 +130,14 @@ assert(
 );
 assert(
   source.includes("sourceKind === 'product' ? PRODUCTS_TABLE : LOTS_TABLE") &&
-  source.includes('`${nocoV3RecordsPath(tableId)}/${encodeURIComponent(sourcePk)}`') &&
   source.includes("where: nocoV3Where(businessField, 'eq', businessId)") &&
+  source.includes('NocoDB source link is missing its business ID; trying direct record read') &&
+  source.includes('`${nocoV3RecordsPath(tableId)}/${encodeURIComponent(sourcePk)}`') &&
   !source.includes("where: nocoV3Where('nocopk', 'eq', sourcePk)") &&
+  !source.includes('Direct NocoDB source record read failed; trying business-id filter') &&
   source.includes("['vc_products', 'products']") &&
   source.includes("['vc_lots', 'lots']"),
-  'Label data must read vc_products/vc_lots by linked Record ID with business-id fallback'
+  'Label data must query vc_products/vc_lots by business ID before any direct-record fallback'
 );
 assert(
   !source.includes("Failed to hydrate queued print job from vc_print_queue") &&
