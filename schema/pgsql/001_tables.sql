@@ -117,6 +117,8 @@ CREATE TABLE IF NOT EXISTS "public"."recipes" (
   "category" text,
   "ingredients" text,
   "notes" text,
+  "description" text,
+  "batch_yield_text" text,
   "nocouuid" uuid DEFAULT gen_random_uuid(),
   "airtable_id" text UNIQUE,
   "nc_created_at" timestamp without time zone DEFAULT now(),
@@ -134,6 +136,192 @@ DO $$ BEGIN
         END IF;
       END $$;
 CREATE INDEX IF NOT EXISTS "ix_recipes_recipe_id" ON "public"."recipes"("recipe_id");
+
+CREATE TABLE IF NOT EXISTS "public"."ingredients" (
+  "nocopk" BIGSERIAL PRIMARY KEY,
+  "ingredient_id" text NOT NULL,
+  "active" boolean NOT NULL DEFAULT true,
+  "name" text NOT NULL,
+  "category" text,
+  "default_unit" text,
+  "preferred_vendor" text,
+  "notes" text,
+  "nocouuid" uuid NOT NULL DEFAULT gen_random_uuid(),
+  "nc_created_at" timestamp without time zone NOT NULL DEFAULT now(),
+  "nc_updated_at" timestamp without time zone NOT NULL DEFAULT now()
+);
+DO $$ BEGIN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'uq_ingredients_ingredient_id'
+            AND c.conrelid = 'public.ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."ingredients"
+            ADD CONSTRAINT "uq_ingredients_ingredient_id" UNIQUE ("ingredient_id");
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'ck_ingredients_ingredient_id_nonblank'
+            AND c.conrelid = 'public.ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."ingredients"
+            ADD CONSTRAINT "ck_ingredients_ingredient_id_nonblank" CHECK (btrim("ingredient_id") <> '');
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'ck_ingredients_name_nonblank'
+            AND c.conrelid = 'public.ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."ingredients"
+            ADD CONSTRAINT "ck_ingredients_name_nonblank" CHECK (btrim("name") <> '');
+        END IF;
+      END $$;
+CREATE INDEX IF NOT EXISTS "ix_ingredients_name" ON "public"."ingredients"(lower("name"), "nocopk");
+CREATE INDEX IF NOT EXISTS "ix_ingredients_active" ON "public"."ingredients"("active", lower("name"), "nocopk");
+
+CREATE TABLE IF NOT EXISTS "public"."recipe_ingredients" (
+  "nocopk" BIGSERIAL PRIMARY KEY,
+  "recipe_ingredient_id" text NOT NULL,
+  "recipe_id" bigint NOT NULL,
+  "ingredient_id" bigint NOT NULL,
+  "amount" numeric,
+  "amount_max" numeric,
+  "unit" text NOT NULL,
+  "quantity_text" text,
+  "vendor_name" text,
+  "alternative_group" text,
+  "parent_recipe_ingredient_id" bigint,
+  "optional" boolean NOT NULL DEFAULT false,
+  "sort_order" numeric,
+  "active" boolean NOT NULL DEFAULT true,
+  "notes" text,
+  "nocouuid" uuid NOT NULL DEFAULT gen_random_uuid(),
+  "nc_created_at" timestamp without time zone NOT NULL DEFAULT now(),
+  "nc_updated_at" timestamp without time zone NOT NULL DEFAULT now()
+);
+DO $$ BEGIN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'uq_recipe_ingredients_recipe_ingredient_id'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "uq_recipe_ingredients_recipe_ingredient_id" UNIQUE ("recipe_ingredient_id");
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'fk_recipe_ingredients_recipe'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "fk_recipe_ingredients_recipe"
+            FOREIGN KEY ("recipe_id") REFERENCES "public"."recipes"("nocopk")
+            DEFERRABLE INITIALLY DEFERRED;
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'fk_recipe_ingredients_ingredient'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "fk_recipe_ingredients_ingredient"
+            FOREIGN KEY ("ingredient_id") REFERENCES "public"."ingredients"("nocopk")
+            DEFERRABLE INITIALLY DEFERRED;
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'ck_recipe_ingredients_amount_positive'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "ck_recipe_ingredients_amount_positive" CHECK ("amount" > 0);
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'ck_recipe_ingredients_unit_nonblank'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "ck_recipe_ingredients_unit_nonblank" CHECK (btrim("unit") <> '');
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'fk_recipe_ingredients_parent'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "fk_recipe_ingredients_parent"
+            FOREIGN KEY ("parent_recipe_ingredient_id") REFERENCES "public"."recipe_ingredients"("nocopk")
+            DEFERRABLE INITIALLY DEFERRED;
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'ck_recipe_ingredients_amount_max'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "ck_recipe_ingredients_amount_max" CHECK (
+              "amount_max" IS NULL OR ("amount_max" > 0 AND ("amount" IS NULL OR "amount_max" >= "amount"))
+            );
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'ck_recipe_ingredients_quantity_present'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "ck_recipe_ingredients_quantity_present" CHECK (
+              "amount" IS NOT NULL OR NULLIF(btrim(COALESCE("quantity_text", '')), '') IS NOT NULL
+            );
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'ck_recipe_ingredients_parent_not_self'
+            AND c.conrelid = 'public.recipe_ingredients'::regclass
+        ) THEN
+          ALTER TABLE "public"."recipe_ingredients"
+            ADD CONSTRAINT "ck_recipe_ingredients_parent_not_self" CHECK (
+              "parent_recipe_ingredient_id" IS NULL OR "parent_recipe_ingredient_id" <> "nocopk"
+            );
+        END IF;
+      END $$;
+CREATE INDEX IF NOT EXISTS "ix_recipe_ingredients_recipe" ON "public"."recipe_ingredients"("recipe_id", "active", "sort_order", "nocopk");
+CREATE INDEX IF NOT EXISTS "ix_recipe_ingredients_ingredient" ON "public"."recipe_ingredients"("ingredient_id", "active", "recipe_id", "nocopk");
+CREATE INDEX IF NOT EXISTS "ix_recipe_ingredients_parent" ON "public"."recipe_ingredients"("parent_recipe_ingredient_id", "sort_order", "nocopk");
+CREATE INDEX IF NOT EXISTS "ix_recipe_ingredients_alternative_group" ON "public"."recipe_ingredients"("recipe_id", "alternative_group", "sort_order", "nocopk") WHERE "alternative_group" IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS "public"."recipe_steps" (
+  "nocopk" BIGSERIAL PRIMARY KEY,
+  "recipe_step_id" text NOT NULL,
+  "recipe_id" bigint NOT NULL,
+  "active" boolean NOT NULL DEFAULT true,
+  "section" text NOT NULL DEFAULT 'Preparation',
+  "section_order" numeric,
+  "step_order" numeric,
+  "instruction" text NOT NULL,
+  "notes" text,
+  "nocouuid" uuid NOT NULL DEFAULT gen_random_uuid(),
+  "nc_created_at" timestamp without time zone NOT NULL DEFAULT now(),
+  "nc_updated_at" timestamp without time zone NOT NULL DEFAULT now(),
+  CONSTRAINT "uq_recipe_steps_recipe_step_id" UNIQUE ("recipe_step_id"),
+  CONSTRAINT "fk_recipe_steps_recipe" FOREIGN KEY ("recipe_id") REFERENCES "public"."recipes"("nocopk") DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT "ck_recipe_steps_id_nonblank" CHECK (btrim("recipe_step_id") <> ''),
+  CONSTRAINT "ck_recipe_steps_section_nonblank" CHECK (btrim("section") <> ''),
+  CONSTRAINT "ck_recipe_steps_instruction_nonblank" CHECK (btrim("instruction") <> '')
+);
+CREATE INDEX IF NOT EXISTS "ix_recipe_steps_recipe_order" ON "public"."recipe_steps"("recipe_id", "active", "section_order", "step_order", "nocopk");
 
 CREATE TABLE IF NOT EXISTS "public"."lot_recipe_components" (
   "nocopk" BIGSERIAL PRIMARY KEY,
@@ -183,6 +371,9 @@ CREATE TABLE IF NOT EXISTS "public"."sterilization_runs" (
   "pressure_mode" text,
   "override_end_time" timestamp without time zone,
   "planned_component_set" text,
+  "cancelled_at" timestamp without time zone,
+  "cancelled_by" text,
+  "cancellation_reason" text,
   "nocouuid" uuid DEFAULT gen_random_uuid(),
   "airtable_id" text UNIQUE,
   "nc_created_at" timestamp without time zone DEFAULT now(),
@@ -250,6 +441,7 @@ CREATE TABLE IF NOT EXISTS "public"."lots" (
   "spawned_at" timestamp without time zone,
   "sterilized_at" timestamp without time zone,
   "source_lot_id" bigint,
+  "source_product_id" bigint,
   "plate_count" numeric,
   "plate_group_id" text,
   "parent_lot_id" bigint,
@@ -447,6 +639,13 @@ CREATE TABLE IF NOT EXISTS "public"."ecommerce_orders" (
   "clover_payment_amount" numeric,
   "clover_payment_time" timestamp without time zone,
   "clover_match_confidence" numeric,
+  "payment_processor" text,
+  "processor_payment_id" text,
+  "processor_payment_status" text,
+  "processor_payment_amount" numeric,
+  "processor_payment_time" timestamp without time zone,
+  "processor_match_confidence" numeric,
+  "payment_reconciliation_status" text,
   "reconciled_at" timestamp without time zone,
   "reconciliation_notes" text,
   "ecwid_event_type" text,
@@ -464,6 +663,7 @@ CREATE TABLE IF NOT EXISTS "public"."ecommerce_orders" (
 CREATE INDEX IF NOT EXISTS "ix_ecommerce_orders_name" ON "public"."ecommerce_orders"("name");
 CREATE INDEX IF NOT EXISTS "ix_ecommerce_orders_ecwid_order_id" ON "public"."ecommerce_orders"("ecwid_order_id");
 CREATE INDEX IF NOT EXISTS "ix_ecommerce_orders_clover_payment_id" ON "public"."ecommerce_orders"("clover_payment_id");
+CREATE INDEX IF NOT EXISTS "ix_ecommerce_orders_processor_payment_id" ON "public"."ecommerce_orders"("payment_processor", "processor_payment_id");
 CREATE INDEX IF NOT EXISTS "ix_ecommerce_orders_ecwid_event_id" ON "public"."ecommerce_orders"("ecwid_event_id");
 CREATE INDEX IF NOT EXISTS "ix_ecommerce_orders_provider_external_order_id" ON "public"."ecommerce_orders"("provider", "external_order_id");
 
@@ -804,6 +1004,24 @@ DO $$ BEGIN
         END IF;
       END $$;
 CREATE INDEX IF NOT EXISTS "ix_lots_parent_lot_id" ON "public"."lots"("parent_lot_id");
+DO $$ BEGIN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          WHERE c.conname = 'fk_lots_source_product_id'
+            AND c.conrelid = 'public.lots'::regclass
+        ) THEN
+          ALTER TABLE "public"."lots"
+            ADD CONSTRAINT "fk_lots_source_product_id"
+            FOREIGN KEY ("source_product_id")
+            REFERENCES "public"."products"("nocopk")
+            DEFERRABLE INITIALLY DEFERRED;
+        END IF;
+      END $$;
+CREATE INDEX IF NOT EXISTS "ix_lots_source_product_id" ON "public"."lots"("source_product_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_lots_source_product_id_nonnull"
+  ON "public"."lots"("source_product_id")
+  WHERE "source_product_id" IS NOT NULL;
 DO $$ BEGIN
         IF NOT EXISTS (
           SELECT 1

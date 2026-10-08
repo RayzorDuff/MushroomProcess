@@ -39,6 +39,16 @@
   \ir 026_ecommerce_provider_neutral_smoke.sql
   \ir 027_ecommerce_ecwid_catalog_sync_smoke.sql
   \ir 028_qr_resolver_smoke.sql
+  \ir 032_recipe_management_smoke.sql
+  \ir 033_recipe_document_model_smoke.sql
+  \ir 034_recipe_admin_document_wiring_smoke.sql
+  \ir 035_native_postgres_views_smoke.sql
+  \ir 036_reporting_lifecycle_smoke.sql
+  \ir 037_reporting_lineage_smoke.sql
+  \ir 038_reporting_cohort_smoke.sql
+  \ir 039_reporting_inventory_smoke.sql
+  \ir 040_reporting_integration_smoke.sql
+  \ir 041_payment_provider_neutral_smoke.sql
 
   \echo 'All MushroomProcess component smoke tests passed; each test rolled back its fixtures and outputs.'
 \else
