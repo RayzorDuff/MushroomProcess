@@ -21,7 +21,8 @@ for(const side of ['publishedAction','unpublishedAction']){
   }else {
    assert.strictEqual(d.datasource.name,'mushroomprocess-commerce-n8n');
    if(a.id==='Fulfillment_apiWooOpenOrder'){
-    assert(d.actionConfiguration.body.includes('this.params?.external_order_id'));
+    assert(d.actionConfiguration.body.includes('this.params.external_order_id'));
+    assert.strictEqual(d.actionConfiguration.pluginSpecifiedTemplates[0].value,false);
     assert(!d.actionConfiguration.body.includes('WooFulfillment.order()'));
    }
   }
