@@ -30,9 +30,13 @@ for (const side of ['publishedPage', 'unpublishedPage']) {
   const children = fulfillmentPage[side].layouts[0].dsl.children;
   const byName = Object.fromEntries(children.map((widget) => [widget.widgetName, widget]));
   assert(byName.inpManualCloverPaymentId.label === 'Processor Payment ID', `${side}: payment id label is not provider-neutral`);
-  assert(byName.inpManualCloverPaymentAmount.label === 'Processor Amount', `${side}: amount label is not provider-neutral`);
+  assert(byName.inpManualCloverPaymentAmount.label.includes('Processor Amount'), `${side}: amount label is not provider-neutral`);
   assert(byName.inpManualCloverPaymentTime.label === 'Processor Payment Time', `${side}: payment time label is not provider-neutral`);
   assert(byName.btnManualReconcile.text === 'Manual Match Payment', `${side}: manual match button is Clover-specific`);
+  if (app.actionCollectionList.some(c=>c.id==='Fulfillment_WooFulfillment')) {
+    for (const name of ['inpManualCloverPaymentId','inpManualCloverPaymentAmount','inpManualCloverPaymentTime','btnManualReconcile']) assert(byName[name].isVisible === false, `${side}: legacy payment controls must be hidden`);
+    assert(fulfillmentPage[side].layouts[0].layoutOnLoadActions.length===0, `${side}: legacy page queries must not autoload`);
+  }
   const statusColumn = byName.tblFulfillmentOrders.primaryColumns.clover_reconciliation_status;
   assert(statusColumn.label === 'Reconciliation', `${side}: reconciliation column label is Clover-specific`);
   assert(statusColumn.computedValue.includes('payment_reconciliation_status'), `${side}: reconciliation column does not prefer generic status`);

@@ -1,39 +1,29 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const cp = require('child_process');
-const os = require('os');
-const assert = require('assert');
-const root = path.resolve(__dirname, '../..');
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-commerce-ui-'));
+const fs=require('fs'),assert=require('assert'),cp=require('child_process'),os=require('os'),path=require('path'),vm=require('vm');
+const temp=fs.mkdtempSync(path.join(os.tmpdir(),'woo-page-'));
 try {
-  const output = path.join(directory, 'application.json');
-  cp.execFileSync('python3', [path.join(root, 'scripts/commerce_fulfillment_appsmith.py'), '--output', output]);
-  const old = JSON.parse(fs.readFileSync(path.join(root, 'appsmith/MushroomProcess.json')));
-  const next = JSON.parse(fs.readFileSync(output));
-  assert.deepStrictEqual(next.actionCollectionList, old.actionCollectionList);
-  assert.deepStrictEqual(next.actionList.slice(0, old.actionList.length), old.actionList);
-  for (const [index, page] of old.pageList.entries()) {
-    if (page.unpublishedPage.name !== 'Fulfillment') {
-      assert.deepStrictEqual(next.pageList[index], page);
-      continue;
-    }
-    for (const side of ['publishedPage', 'unpublishedPage']) {
-      const before = page[side].layouts[0].dsl.children;
-      const after = next.pageList[index][side].layouts[0].dsl.children;
-      assert.deepStrictEqual(after.slice(0, before.length), before);
-      const widgets = Object.fromEntries(after.map(w => [w.widgetName, w]));
-      assert(widgets.btnWooLabel.onClick.includes('apiWooOpenOrder'));
-      assert(widgets.btnWooLabel.onClick.includes('NEW_WINDOW'));
-      assert(!widgets.btnWooLabel.onClick.includes('apiWooDispatch'));
-      assert(widgets.btnWooDispatch.onClick.includes('apiWooDispatch'));
-      for (const name of ['inpWooPackage', 'inpWooScan', 'inpWooCarrier', 'inpWooService', 'inpWooTracking', 'inpWooPostage']) {
-        assert.strictEqual(widgets[name].isVisible, true, name + ' must not inherit legacy reconciliation visibility');
-      }
-    }
+ const before=JSON.parse(fs.readFileSync('appsmith/MushroomProcess.json'));
+ cp.execFileSync('python3',['scripts/render_woo_fulfillment_page.py','--output',path.join(temp,'app.json')]);
+ const app=JSON.parse(fs.readFileSync(path.join(temp,'app.json')));
+ for(const page of before.pageList.filter(p=>p.unpublishedPage.name!=='Fulfillment')) assert.deepStrictEqual(app.pageList.find(p=>p.unpublishedPage.name===page.unpublishedPage.name),page);
+ assert.deepStrictEqual(app.datasourceList,before.datasourceList);
+ const page=app.pageList.find(p=>p.unpublishedPage.name==='Fulfillment');
+ for(const side of ['publishedPage','unpublishedPage']) {
+  const layout=page[side].layouts[0], widgets=Object.fromEntries(layout.dsl.children.map(w=>[w.widgetName,w]));
+  assert.deepStrictEqual(layout.layoutOnLoadActions,[]);
+  for(const name of ['tblFulfillmentOrders','btnManualReconcile','btnMarkAccounted','btnWooCashReceived','btnWooDispatch','btnWooTracking','inpWooCarrier','inpWooPackage']) assert.strictEqual(widgets[name].isVisible,false,name);
+  assert.strictEqual(widgets.scnWooInventory.type,'CODE_SCANNER_WIDGET');
+  assert(widgets.scnWooInventory.onCodeDetected.includes('WooFulfillment.scan'));
+  assert(widgets.btnWooLabel.onClick.includes('WooFulfillment.openOrder'));
+  for(const name of ['tblWooOrders','tblWooLines','tblWooCandidates','tblWooAssigned']) {
+   const table=widgets[name];assert.strictEqual(table.isVisible,true);
+   const aliases=Object.values(table.primaryColumns).map(c=>c.alias);
+   assert.strictEqual(new Set(aliases).size,aliases.length);
+   for(const [key,c] of Object.entries(table.primaryColumns)) assert.strictEqual(c.alias,key);
   }
-  require('./woo_workflow_configuration_smoke');
-  console.log('Woo fulfillment overlay preserves existing MP actions and widgets; authenticated workflow syntax passed.');
-} finally {
-  fs.rmSync(directory, {recursive: true, force: true});
-}
+ }
+ const collection=app.actionCollectionList.find(c=>c.id==='Fulfillment_WooFulfillment');
+ assert.strictEqual(collection.unpublishedCollection.body,fs.readFileSync('appsmith/woo_fulfillment_ui.js','utf8'));
+ require('./woo_workflow_configuration_smoke');
+ console.log('Woo page: legacy controls hidden, no Ecwid autoload, scanner, named columns and unrelated pages preserved.');
+}finally{fs.rmSync(temp,{recursive:true,force:true});}

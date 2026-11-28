@@ -1,6 +1,6 @@
 # MushroomProcess (PostgreSQL + Appsmith + n8n)
 
-Current version: **1.2.8**.
+Current version: **1.2.9**.
 
 See [`doc/RELEASE_PROCESS.md`](doc/RELEASE_PROCESS.md) for the repeatable release workflow.
 
@@ -319,3 +319,5 @@ The system ties together:
 
 - See `doc/CHANGELOG.md`, `doc/FIELD_MAP.md`, and `doc/Reporting-Data-Contract.md` for field-level evolution and reporting source semantics.
 - Iterate on automations and interfaces to match your exact cultivar mix, packaging formats, and QA steps.
+
+Woo fulfillment installation and operator flow: [inventory assignment](doc/woo-fulfillment-assignment.md).
