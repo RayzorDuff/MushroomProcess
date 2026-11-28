@@ -11,7 +11,7 @@ try {
  for(const side of ['publishedPage','unpublishedPage']) {
   const layout=page[side].layouts[0], widgets=Object.fromEntries(layout.dsl.children.map(w=>[w.widgetName,w]));
   assert.deepStrictEqual(layout.layoutOnLoadActions,[]);
-  for(const name of ['tblFulfillmentOrders','btnManualReconcile','btnMarkAccounted','btnWooCashReceived','btnWooDispatch','btnWooTracking','inpWooCarrier','inpWooPackage']) assert.strictEqual(widgets[name].isVisible,false,name);
+  for(const name of ['tblFulfillmentOrders','btnManualReconcile','btnMarkAccounted','btnWooCashReceived','btnWooDispatch','btnWooTracking','inpWooCarrier','inpWooPackage']) assert(!widgets[name],name+' must be removed');
   assert.strictEqual(widgets.scnWooInventory.type,'CODE_SCANNER_WIDGET');
   assert(widgets.scnWooInventory.onCodeDetected.includes('WooFulfillment.scan'));
   assert(widgets.btnWooLabel.onClick.includes('WooFulfillment.openOrder'));
@@ -25,5 +25,5 @@ try {
  const collection=app.actionCollectionList.find(c=>c.id==='Fulfillment_WooFulfillment');
  assert.strictEqual(collection.unpublishedCollection.body,fs.readFileSync('appsmith/woo_fulfillment_ui.js','utf8'));
  require('./woo_workflow_configuration_smoke');
- console.log('Woo page: legacy controls hidden, no Ecwid autoload, scanner, named columns and unrelated pages preserved.');
+ console.log('Woo page: legacy controls removed, no Ecwid autoload, scanner, named columns and unrelated pages preserved.');
 }finally{fs.rmSync(temp,{recursive:true,force:true});}

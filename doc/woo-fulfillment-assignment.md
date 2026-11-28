@@ -35,7 +35,7 @@ Assignment creates no Woo/ERP shipment delivery queue entries and sends no
 customer mail, buys no labels, and posts no payment or accounting documents.
 The existing dispatch API keeps its label/tracking checks for older callers.
 Clover matching, cash receipt, legacy Ecwid controls and the detailed label form
-are retained in source but hidden from this page; no legacy order request runs
+are removed from this page; no legacy order request runs
 at page load. Cash orders still require the existing receipt/ERP review before
 inventory assignment is enabled.
 
@@ -56,7 +56,7 @@ history once any receipt exists.
 Import `appsmith/MushroomProcess.json` into the existing application and reimport
 `n8n/workflows/MushroomProcess - Woo Pack and Dispatch - PGSQL.json` into the
 existing workflow. Preserve private PostgreSQL and Appsmith datasource bindings.
-Select the existing Header Auth credential on all eight webhooks. Select the
+Select the existing Header Auth credential on all six remaining webhooks. Select the
 existing WordPress Basic Auth credential on **Read Woo fulfillment orders** and
 **Resolve Woo generated order URL**, then publish the workflow and deploy the app.
 Do not publish a second workflow owning the same routes.
@@ -107,3 +107,32 @@ existing app, and reimport the revised Woo Pack and Dispatch workflow into the
 existing n8n workflow. Rebind existing credentials as documented above, then
 publish and verify a review order (purchased items should remain visible) before
 performing any inventory assignment. No need to rerun migration 064.
+
+## Direct PostgreSQL from Appsmith (replacement for SQL-only webhooks)
+
+Architecture rule: Appsmith queries the internal MushroomProcess PostgreSQL datasource directly; external systems (including WooCommerce and WordPress) are accessed through n8n. Mixed integration workflows may query PostgreSQL as part of their external work. The existing authenticated Woo list (live Woo metadata plus MP ledger reconciliation) and open-order routes remain unchanged. No new Woo credential is needed in Appsmith.
+
+The new prepared actions qWooInventorySearch and qWooAssign call the existing 064 functions through mushroomprocess-postgres. SQL results are returned as an array containing a result JSON value. The UI unwraps that value, supports empty searches, suppresses stale responses and requires the selected confirmed order and purchased line. No stock eligibility or accounting logic changes. The obsolete Ecwid/legacy fulfillment page actions and JS object are removed from the current Woo page; other application pages and private datasource bindings are preserved. Hosted direct SQL acceptance succeeded on order 214, line 96, with 17 candidates and a successful assignment. The redundant search/assign webhook branches are now removed. Do not deactivate the entire workflow or remove shared credentials.
+
+Before merging, regenerate and commit the full export on the PR branch:
+
+```bash
+python3 scripts/render_woo_fulfillment_page.py --source appsmith/MushroomProcess.json --output /tmp/MushroomProcess-direct-postgres.json
+cp /tmp/MushroomProcess-direct-postgres.json appsmith/MushroomProcess.json
+node appsmith/woo_fulfillment_smoke.js
+node appsmith/fulfillment_provider_neutral_smoke.js
+git diff --check
+git add appsmith/MushroomProcess.json
+git commit -m "Regenerate complete Appsmith export for direct Woo fulfillment SQL"
+git push
+```
+
+After merge, import the committed appsmith/MushroomProcess.json into the existing Appsmith app, preserving datasource settings. Update the existing n8n workflow from the repository export (or remove the eight retired search/assign nodes in place), preserve credentials, and publish the existing workflow. Do not create duplicate webhook owners. In Appsmith, check the current DB identity and its EXECUTE rights on both 064 functions via a temporary read-only query:
+
+```sql
+SELECT current_user,
+ has_function_privilege(current_user,'public.mp_commerce_assignment_search(jsonb)','EXECUTE') AS can_search,
+ has_function_privilege(current_user,'public.mp_commerce_assign_inventory(jsonb)','EXECUTE') AS can_assign;
+```
+
+If the role differs from the bridge role, have the DBA review the 064 grants and underlying invoker rights before granting only required access to the verified Appsmith role. Never grant PUBLIC or give Appsmith a new superuser login. Do not rerun migration 064. Check actual order 214, line 96: the production read-only SQL diagnostic found 17 eligible matching products at the time of testing. Empty search should return those still eligible, and PROD should match their codes. Verify a specific ID and an impossible term, then check debugger and selection retention. Assign only the real unit intended for the order, after read-only acceptance. Do not repeat the completed assignment on order 214. Retain external HTTP routes and mixed integration workflows. The WordPress open-order button failure is tracked separately; this cleanup does not modify its implementation.
