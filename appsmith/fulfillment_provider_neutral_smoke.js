@@ -18,7 +18,14 @@ for(const side of ['publishedAction','unpublishedAction']){
    assert(d.actionConfiguration.body.includes("'provider','woocommerce','site_key','danks.store'"));
    assert(d.actionConfiguration.body.includes('this.params?.external_order_id'));
    assert(d.actionConfiguration.body.includes('this.params?.line_id'));
-  }else assert.strictEqual(d.datasource.name,'mushroomprocess-commerce-n8n');
+  }else {
+   assert.strictEqual(d.datasource.name,'mushroomprocess-commerce-n8n');
+   if(a.id==='Fulfillment_apiWooOpenOrder'){
+    assert(d.actionConfiguration.body.includes('this.params.external_order_id'));
+    assert.strictEqual(d.actionConfiguration.pluginSpecifiedTemplates[0].value,false);
+    assert(!d.actionConfiguration.body.includes('WooFulfillment.order()'));
+   }
+  }
  }
 }
 for(const side of ['publishedPage','unpublishedPage']){
