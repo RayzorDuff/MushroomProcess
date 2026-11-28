@@ -7,6 +7,10 @@ const woo={id:214,number:'214',status:'processing',currency:'USD',total:'9.95',d
 const present=body=>new Function('$json','$',code)({body},()=>({first:()=>({json:{orders:[ledger]}})})).at(0).json.orders;
 const presented=present([woo]);assert.strictEqual(presented[0].customer_name,'Synthetic Customer');assert.strictEqual(presented[0].lines[0].name,'Freeze Dried Blue Oyster');assert.strictEqual(presented[0].delivery_method,'local_delivery');assert.strictEqual(presented[0].review_required,false);
 assert.strictEqual(present([{...woo,id:215}])[0].review_required,true);
+assert(present([{...woo,id:215}])[0].review_reasons.includes('No matching MP intake order'));
+assert(present([{...woo,line_items:[]}])[0].review_reasons.includes('Woo did not return purchased line items'));
+assert(present([{...woo,line_items:[{...woo.line_items[0],quantity:3}]}])[0].review_reasons.includes('Purchased quantity differs from MP intake'));
+assert(present([{...woo,refunds:[{id:1}]}])[0].review_reasons.includes('Woo refund needs reconciliation'));
 assert.strictEqual(present([{...woo,line_items:[{...woo.line_items[0],quantity:3}]}])[0].review_required,true);
 assert.strictEqual(present([{...woo,line_items:[{...woo.line_items[0],sku:'OTHER'}]}])[0].review_required,true);
 assert.strictEqual(present([{...woo,refunds:[{id:1}]}])[0].review_required,true);
@@ -20,11 +24,16 @@ const context={appsmith:{store,user:{email:'operator@example.invalid'}},storeVal
  apiWooOpenOrder:{run:async()=>({id:214,edit_url:'https://dankmushrooms.net/wp-admin/admin.php?page=wc-orders&action=edit&id=214'})},navigateTo:async url=>url};
 vm.createContext(context);const ui=vm.runInContext('('+fs.readFileSync('appsmith/woo_fulfillment_ui.js','utf8').replace('export default','').replace(/;\s*$/,'')+')',context);context.WooFulfillment=ui;
 (async()=>{
+ await ui.selectOrder({order_id:'214',customer_name:'Synthetic Customer'});
+ assert.strictEqual(ui.lines()[0].name,'Freeze Dried Blue Oyster');
+ await context.storeValue('woo_line_id','96');
  await ui.search('');assert.strictEqual(store.woo_candidates.length,1);
  await ui.scan('https://qr.example.invalid/PROD-SYNTHETIC-A');assert.strictEqual(request.line_id,'96');assert.strictEqual(request.product_code,'PROD-SYNTHETIC-A');assert.strictEqual(store.woo_line_id,'96');assert.strictEqual(ui.line().remaining,1);
  await ui.assign('PROD-SYNTHETIC-B');assert.strictEqual(ui.line().remaining,0);assert.strictEqual(ui.canAssign(),false);assert(ui.progress().includes('All products assigned'));
  assert((await ui.openOrder()).startsWith('https://dankmushrooms.net/wp-admin/'));
  store.woo_order=present([{...woo,id:215}])[0];assert.strictEqual(ui.canAssign(),false);
+ assert(ui.progress().includes('No matching MP intake order'));
+ assert(ui.progress().includes('Order intake review'));
  store.woo_order=presented[0];context.apiWooAssign.run=async()=>{throw Error('Unavailable product');};await assert.rejects(ui.assign('PROD-SYNTHETIC-C'),/Unavailable/);assert.strictEqual(store.woo_busy,false);
  // Delayed candidate queries cannot replace a newly selected order's results.
  let release;context.apiWooInventorySearch.run=()=>new Promise(r=>release=r);const pending=ui.search('SYN');await new Promise(r=>setImmediate(r));store.woo_line_id='other';store.woo_candidates=[];release({ok:true,products:[{product_code:'STALE'}]});await pending;assert.strictEqual(store.woo_candidates.length,0);

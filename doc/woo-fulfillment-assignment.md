@@ -78,3 +78,32 @@ Woo metadata, changed/unmapped order review, scanning/manual selection, partial
 and complete assignment, selection retention, stale search responses, unique
 column names and preservation of unrelated pages/datasources. Hosted camera and
 private credential acceptance remains an operator import step.
+
+## Purchased items / intake review troubleshooting
+
+The **Load Woo orders** action reads WooCommerce and the MP commerce ledger independently.
+An intake-review warning means a missing or changed ledger snapshot, not a request to
+reload the Appsmith page. The table should still display Woo purchased items, even
+when assignment is blocked. The message now lists the reason(s) to reconcile
+(payment/intake, product identity, SKU, quantity, totals, refund, currency or status).
+Do not override review guards or create a second order to make the table populate.
+
+Appsmith Table `selectedRow` may omit nested `lines`; the Woo UI resolves the
+selected order ID against the complete stored response. The Woo GET now includes
+complete line-item fields rather than a restricted nested `_fields` projection.
+Unused legacy widgets are excluded from the generated Fulfillment layout to avoid
+bindings evaluating on hidden controls. Row expressions also guard against
+`currentRow` being unavailable while the editor evaluates a column.
+
+**For this source-only correction** there is no SQL migration and no inventory change.
+After pulling the correction, generate the page from the current repository export:
+
+```bash
+python3 scripts/render_woo_fulfillment_page.py --source appsmith/MushroomProcess.json --output /tmp/MushroomProcess-woo-fulfillment-fixed.json
+```
+
+Back up the installed Appsmith application, import that rendered output into the
+existing app, and reimport the revised Woo Pack and Dispatch workflow into the
+existing n8n workflow. Rebind existing credentials as documented above, then
+publish and verify a review order (purchased items should remain visible) before
+performing any inventory assignment. No need to rerun migration 064.
