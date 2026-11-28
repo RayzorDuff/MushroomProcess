@@ -52,6 +52,13 @@ const root = path.resolve(__dirname, '../..');
   ]) {
     assert.throws(() => validateLink(invalid, lookup, {all: () => []}, blockedEnv), /Unexpected/);
   }
+  const validateOpen = new Function('$json', '$env', 'Buffer', code('Validate open-order'));
+  for (const body of [{}, {external_order_id:''}, {external_order_id:null}, {external_order_id:'undefined'}]) {
+    assert.throws(() => validateOpen({body}, blockedEnv, Buffer), /Numeric/);
+  }
+  const request = validateOpen({body:{external_order_id:'214'}}, blockedEnv, Buffer);
+  const routed = new Function('$input', '$env', code('Validate Woo origin'))({all:()=>request}, blockedEnv);
+  assert.strictEqual(new Function('$json', 'return (' + expression + ');')(routed[0].json), 'https://dankmushrooms.net/wp-json/rootedops/v1/orders/214/edit-link');
   for (const name of ['list', 'pick', 'tracking', 'dispatch', 'open-order', 'unpick']) {
     const validate = new Function('$json', '$env', 'Buffer', code('Validate ' + name));
     const result = validate({body: {external_order_id: '214', provider: 'untrusted', site_key: 'untrusted'}}, blockedEnv, Buffer);
@@ -60,7 +67,7 @@ const root = path.resolve(__dirname, '../..');
     assert.strictEqual(payload.site_key, 'danks.store');
     assert.strictEqual(result[0].json.order_id, '214');
     assert.throws(() => validate({external_order_id: '214; DROP TABLE orders'}, blockedEnv, Buffer), /Numeric/);
-    assert.throws(() => validate({product_code: 'invalid'}, blockedEnv, Buffer), /Scan/);
+    assert.throws(() => validate({external_order_id:'214', product_code: 'invalid'}, blockedEnv, Buffer), /Scan/);
   }
 
 console.log('Woo workflow configuration passes with environment access blocked; authentication and validation preserved.');
