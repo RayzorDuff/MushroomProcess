@@ -44,7 +44,7 @@ def render(app):
         proto=copy.deepcopy(next(iter(w['primaryColumns'].values())))
         w['primaryColumns']={};w['columnOrder']=[]
         for i,(key,label) in enumerate(fields):
-            col=copy.deepcopy(proto);col.update(id=key,originalId=key,alias=key,label=label,index=i,computedValue='{{ currentRow["'+key+'"] }}',isVisible=True,isDerived=False)
+            col=copy.deepcopy(proto);col.update(id=key,originalId=key,alias=key,label=label,index=i,computedValue='{{ typeof currentRow === "undefined" ? "" : (currentRow["'+key+'"] ?? "") }}',isVisible=True,isDerived=False)
             w['primaryColumns'][key]=col;w['columnOrder'].append(key)
         w['dynamicBindingPathList']=[{'key':'tableData'}]+[{'key':'primaryColumns.'+key+'.computedValue'} for key,_ in fields]
         w['defaultSelectedRowIndex']=-1
@@ -97,6 +97,9 @@ def render(app):
                     kind='dynamicTriggerPathList' if key.startswith('on') else 'dynamicBindingPathList'
                     entries=w.setdefault(kind,[])
                     if not any(e['key']==key for e in entries):entries.append({'key':key})
+        # Hidden legacy widgets still evaluate bindings and can trigger editor errors.
+        # Keep the new Woo page plus its navigation and visible controls only.
+        dsl['children']=[w for w in widgets if w.get('isVisible') is not False]
         dsl['bottomRow']=186
     return app
 
