@@ -1,16 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const os=require('os'),path=require('path'),cp=require('child_process');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fulfillment-render-'));
-const output=path.join(dir,'application.json');
-cp.execFileSync('python3',['scripts/render_fulfillment_ui.py','--output',output]);
-const app=JSON.parse(fs.readFileSync(output,'utf8'));
-const original=JSON.parse(fs.readFileSync('appsmith/MushroomProcess.json','utf8'));
-fs.rmSync(dir,{recursive:true,force:true});
-for(const page of original.pageList.filter(p=>p.unpublishedPage.name!=='Fulfillment')) assert.deepEqual(app.pageList.find(p=>p.gitSyncId===page.gitSyncId),page);
-const collection=app.actionCollectionList.find(c=>c.id==='Fulfillment_FulfillmentUI');
-for(const side of ['publishedCollection','unpublishedCollection']) assert.equal(collection[side].body,fs.readFileSync('appsmith/fulfillment_ui.js','utf8'));
+// Legacy source and API remain supported independently of the retired Appsmith page.
+// The active Woo export is checked by fulfillment_provider_neutral_smoke.js.
+const source=fs.readFileSync('appsmith/fulfillment_ui.js','utf8');
 async function test(){
  const resets=[],alerts=[],store={fulfillment_selected_order_id:'order-1',fulfillment_selected_order:{airtable_record_id:'order-1',required_count:2}};
  let assigned=0,dispatches=0,searches=0;
@@ -21,7 +14,7 @@ async function test(){
   apiFulfillmentOrderDetail:{run:async()=>detail()},apiFulfillmentProductSearch:{run:async()=>{searches++;return {ok:true,products:[{product_id:'P-2'}],count:25};}},
   apiFulfillmentAssignProduct:{run:async()=>{assigned++;return {ok:true};}},apiFulfillmentDispatch:{run:async()=>{dispatches++;return {ok:true};}}
  };
- vm.createContext(context);context.FulfillmentUI=vm.runInContext('('+collection.unpublishedCollection.body.replace('export default','')+')',context);
+ vm.createContext(context);context.FulfillmentUI=vm.runInContext('('+source.replace('export default','')+')',context);
  const ui=context.FulfillmentUI;
  await ui.reloadOrderDetail();
  await ui.searchProducts();assert.equal(searches,1);assert.equal(store.fulfillment_product_count,25);
@@ -48,12 +41,6 @@ async function test(){
  assert(node('PGSQL - Link Product To Order').parameters.query.includes('mp_fulfillment_assign($1'));
  assert(!flow.nodes.some(n=>n.name==='PGSQL - Mark Product Shipped'));
  for(const n of flow.nodes.filter(n=>n.type==='n8n-nodes-base.code'))new Function('$json','$','$env','$input',n.parameters.jsCode);
- const p=app.pageList.find(p=>p.unpublishedPage.name==='Fulfillment');
- for(const side of ['publishedPage','unpublishedPage']){
-  const widgets=p[side].layouts[0].dsl.children;
-  assert(widgets.find(w=>w.widgetName==='tblFulfillmentProducts').serverSidePaginationEnabled);
-  assert(widgets.some(w=>w.widgetName==='btnFulfillmentDispatch'));
- }
- console.log('Fulfillment allocation UI: empty/paginated search, partial/full refresh, dispatch separation and stale-response guards passed.');
+ console.log('Legacy fulfillment source and API: empty/paginated search, partial/full refresh, dispatch separation and stale-response guards passed.');
 }
 test().catch(e=>{console.error(e);process.exitCode=1;});
