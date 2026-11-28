@@ -59,3 +59,19 @@ separate follow-up, outside the Product-ID correction already deployed.
 063 is an independent performance follow-up to deployed 060. Hosted inventory and
 progress are fast with JIT off; search still timed out. See fulfillment-performance.md
 for the measured diagnosis, unchanged validation contract and scoped rollout.
+
+## Woo fulfillment import on n8n with environment access blocked
+
+The Woo Pack and Dispatch export uses `https://dankmushrooms.net` directly for its
+public Woo origin and an explicit `fulfillmentEnabled = true` switch in each
+request validator. It does not require `MP_COMMERCE_WOO_ORIGIN` or
+`MP_COMMERCE_FULFILLMENT_ENABLED`, and n8n's environment-access restriction can
+remain enabled. The existing `danks.store` ledger site key is preserved.
+
+After importing, select the private **MushroomProcess Commerce Fulfillment** Header
+Auth credential for all six webhooks. Its `X-MP-Commerce-Key` must match the
+Appsmith commerce datasource. Select a private WordPress Basic Auth credential
+(username and application password) for **Resolve Woo generated order URL**.
+No secrets are included in the export. Publish the workflow only after these
+bindings are configured; the checked-in workflow remains inactive. Verify **Load
+Woo orders** first, then continue the physical scan/packing walkthrough.
