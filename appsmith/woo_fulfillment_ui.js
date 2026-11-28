@@ -13,8 +13,8 @@ export default {
   progress() {
     if (!this.order().order_id) return 'Choose a Woo order above.';
     const remaining = this.lines().reduce((n,l) => n+l.remaining,0);
-    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';
     if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;
+    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';
     if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';
     return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';
   },
@@ -22,11 +22,13 @@ export default {
     if (appsmith.store.woo_busy) return;
     const response = await apiWooOrders.run();
     if (!Array.isArray(response?.orders)) throw new Error('Woo order list did not return orders.');
+    await storeValue('woo_search_token','',false);
     await storeValue('woo_orders', response.orders);
     if (response.truncated) showAlert('Showing the newest 100 Woo orders. Older orders remain accessible in WordPress.','info');
     const selected = response.orders.find(r => String(r.order_id) === String(this.order().order_id));
     await storeValue('woo_order', selected || {});
     if (!selected || !(selected.lines || []).some(l=>String(l.line_id)===String(appsmith.store.woo_line_id))) await storeValue('woo_line_id','');
+    await storeValue('woo_search_token','',false);
     await storeValue('woo_candidates', []);
     return response;
   },
@@ -43,6 +45,7 @@ export default {
   },
   async selectLine(row) {
     if (appsmith.store.woo_busy) return;
+    await storeValue('woo_search_token','',false);
     await storeValue('woo_line_id', String(row?.line_id || ''));
     await resetWidget('inpWooScan', true);
     return this.search('');
@@ -50,10 +53,16 @@ export default {
   async search(query) {
     if (!this.canAssign()) { await storeValue('woo_candidates', []); return; }
     const orderId=this.order().order_id, lineId=this.line().line_id;
-    const response = await apiWooInventorySearch.run({external_order_id:orderId,line_id:lineId,query:query ?? inpWooScan.text ?? ''});
+    const term=String(query ?? inpWooScan.text ?? '').trim();
+    const token=Date.now().toString(36)+Math.random().toString(36);
+    await storeValue('woo_search_token',token,false);
+    const rows=await qWooInventorySearch.run({external_order_id:String(orderId),line_id:String(lineId),query:term});
+    if (appsmith.store.woo_search_token!==token) return;
+    const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;
     if (String(this.order().order_id)!==String(orderId) || String(this.line().line_id)!==String(lineId)) return;
     if (response?.ok !== true) throw new Error('Could not search eligible inventory.');
     await storeValue('woo_candidates', response.products || []);
+    if (!response.products?.length) showAlert('No eligible matching inventory for this purchased item.','info');
     await resetWidget('tblWooCandidates', true);
     if (response.has_more) showAlert('Showing 50 matches. Enter more of the product number or name.','info');
     return response;
@@ -70,13 +79,15 @@ export default {
   async assign(code) {
     if (!this.canAssign()) return;
     const order=this.order(), line=this.line();
-    const productCode=this.parseCode(code || tblWooCandidates.selectedRow.product_code);
+    const productCode=this.parseCode(code || tblWooCandidates.selectedRow?.product_code);
     const method=selWooMethod.selectedOptionValue;
     if (!['shipping','pickup','local_delivery'].includes(method)) throw new Error('Select the delivery method.');
+    await storeValue('woo_search_token','',false);
     await storeValue('woo_busy',true);
     try {
-      const response=await apiWooAssign.run({external_order_id:order.order_id,line_id:line.line_id,product_code:productCode,method,
+      const rows=await qWooAssign.run({external_order_id:String(order.order_id),line_id:String(line.line_id),product_code:productCode,method,
         operator:appsmith.user.email || appsmith.user.name || ''});
+      const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;
       if (response?.ok!==true) throw new Error(response?.error || 'Assignment did not return a receipt. Refresh before retrying.');
       // Reload while keeping the same order and purchased line selected.
       const list=await apiWooOrders.run();
