@@ -319,7 +319,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
+        "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nlet body=$json.body ?? $json;\nif(typeof body==='string') {\n try { body=JSON.parse(body); } catch { throw new Error('Expected JSON object containing numeric Woo order ID'); }\n}\nif(!body || typeof body!=='object' || Array.isArray(body)) throw new Error('Expected JSON object containing numeric Woo order ID');\nconst p={...body,provider:'woocommerce',site_key:'danks.store'};\nif(!/^[1-9][0-9]*$/.test(String(p.external_order_id ?? ''))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id)}}];"
       },
       "name": "Validate open-order",
       "type": "n8n-nodes-base.code",
