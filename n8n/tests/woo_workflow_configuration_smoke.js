@@ -4,7 +4,18 @@ const path = require('path');
 const assert = require('assert');
 const root = path.resolve(__dirname, '../..');
   const workflow = JSON.parse(fs.readFileSync(path.join(root, 'n8n/workflows/MushroomProcess - Woo Pack and Dispatch - PGSQL.json')));
-  assert.strictEqual(workflow.active, false);
+  // This is the credential-aware export from the active hosted workflow.
+  assert.strictEqual(typeof workflow.active, 'boolean');
+  const routes=workflow.nodes.filter(n=>n.type==='n8n-nodes-base.webhook').map(n=>n.parameters.path).sort();
+  assert.deepStrictEqual(routes,['dispatch','list','open-order','pick','tracking','unpick'].map(x=>'mushroomprocess/fulfillment/woo/'+x).sort());
+  const retired=new Set(['Woo search','Validate search','Commerce search','Respond search','Woo assign','Validate assign','Commerce assign','Respond assign']);
+  assert(!workflow.nodes.some(n=>retired.has(n.name)));
+  assert(!Object.keys(workflow.connections).some(n=>retired.has(n)));
+  const names=new Set(workflow.nodes.map(n=>n.name));
+  for(const [source,outputs] of Object.entries(workflow.connections)){
+    assert(names.has(source));
+    for(const groups of Object.values(outputs)) for(const group of groups) for(const target of group) assert(names.has(target.node));
+  }
   for (const node of workflow.nodes.filter(n => n.type === 'n8n-nodes-base.webhook')) {
     assert.strictEqual(node.parameters.authentication, 'headerAuth');
   }
