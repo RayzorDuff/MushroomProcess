@@ -2,9 +2,6 @@
   "name": "MushroomProcess - Woo Pack and Dispatch - PGSQL",
   "nodes": [
     {
-      "name": "Woo list",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/fulfillment/woo/list",
@@ -12,28 +9,33 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Woo list",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "b22e3eeb-183d-4359-8526-b56db8e74c6e",
+      "position": [
+        2624,
+        -368
+      ],
+      "webhookId": "37b8dfdf-a461-4c45-aa5b-1a13e2407f18",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MushroomProcess Commerce Fulfillment"
+          "id": "N5syisAZHqLw2RQ7",
+          "name": "MP Commerce"
         }
-      },
-      "id": "75ecfe14-b1a1-4557-ac6c-c17157dd364d",
-      "position": [
-        0,
-        0
-      ]
+      }
     },
     {
-      "name": "Validate list",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
         "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
       },
-      "id": "5104a153-405e-4e6b-af1e-954f4aa61fe3",
+      "name": "Validate list",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "2431f6b6-a916-4a0b-a7e0-5401adf72bab",
       "position": [
-        240,
-        30
+        3184,
+        -464
       ]
     },
     {
@@ -42,40 +44,37 @@
         "query": "SELECT coalesce(jsonb_agg(to_jsonb(listed) ORDER BY listed.order_id::bigint DESC),'[]'::jsonb) AS orders\nFROM (\n SELECT o.external_order_id AS order_id,o.site_key,o.status,\n o.snapshot->>'currency' AS currency,o.snapshot->>'total' AS total,\n o.snapshot->>'payment_processor' AS payment_processor,o.reservation_confirmed AS confirmed,o.fulfilled,\n coalesce((SELECT jsonb_agg(line||jsonb_build_object('woo_product_id',e.external_product_id,'woo_variation_id',e.external_variation_id,'woo_sku',e.external_sku))\n FROM jsonb_array_elements(o.snapshot->'lines') line LEFT JOIN public.ecommerce e ON e.nocopk=(line->>'ecommerce_id')::bigint),'[]'::jsonb) AS lines,\n coalesce((SELECT jsonb_agg(jsonb_build_object('line_id',u.line_id,'code',\n CASE WHEN u.kind='product' THEN product.product_id ELSE lot.lot_id END,\n 'assigned_at',s.created_at,'delivery_state',CASE WHEN a.reference IS NOT NULL AND a.handoff_at IS NULL THEN 'Pending handoff' ELSE 'Previously dispatched' END))\n FROM public.mp_commerce_shipped_units u\n JOIN public.mp_commerce_shipments s USING(provider,site_key,external_order_id,movement_reference)\n LEFT JOIN public.products product ON u.kind='product' AND product.nocopk=u.unit_id\n LEFT JOIN public.lots lot ON u.kind='lot' AND lot.nocopk=u.unit_id\n LEFT JOIN public.mp_commerce_inventory_assignments a ON (a.provider,a.site_key,a.reference)=(u.provider,u.site_key,u.movement_reference)\n WHERE (u.provider,u.site_key,u.external_order_id)=(o.provider,o.site_key,o.external_order_id)),'[]'::jsonb) AS assigned_units,\n coalesce((SELECT jsonb_agg(jsonb_build_object('reference',k.reference,'state',k.state,'method',k.method,'tracking',k.tracking))\n FROM public.mp_commerce_packages k WHERE (k.provider,k.site_key,k.external_order_id)=(o.provider,o.site_key,o.external_order_id)),'[]'::jsonb) AS packages\n FROM public.mp_commerce_orders o WHERE o.provider='woocommerce' AND o.site_key='danks.store'\n AND o.status IN ('processing','completed','pending','on-hold')\n ORDER BY o.external_order_id::bigint DESC LIMIT 100\n) listed;\n",
         "options": {}
       },
-      "id": "8cae7baf-aacc-4603-992e-a4721becae12",
+      "id": "5a659d38-5f36-49e0-885e-fb5204025286",
       "name": "Commerce list",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        448,
-        0
+        3552,
+        -576
       ],
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
           "id": "r064ogulZ44Ose76",
-          "name": "Postgres account 2"
+          "name": "mushroomprocess_bridge"
         }
       }
     },
     {
-      "name": "Respond list",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json }}",
         "options": {}
       },
-      "id": "79e178be-134f-4b82-9610-e8c999fd9d78",
+      "name": "Respond list",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "efc2f7fd-0922-4ac3-9a8d-88a61fec54ec",
       "position": [
-        720,
-        90
+        4336,
+        -304
       ]
     },
     {
-      "name": "Woo pick",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/fulfillment/woo/pick",
@@ -83,28 +82,33 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Woo pick",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "02174a72-f135-47d4-987f-9851b4fcf7d9",
+      "position": [
+        2624,
+        -208
+      ],
+      "webhookId": "2c62236e-482b-4351-a881-d50f2a2e71fd",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MushroomProcess Commerce Fulfillment"
+          "id": "N5syisAZHqLw2RQ7",
+          "name": "MP Commerce"
         }
-      },
-      "id": "d8861d79-e8f5-449a-9c50-340139c7739b",
-      "position": [
-        0,
-        120
-      ]
+      }
     },
     {
-      "name": "Validate pick",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
         "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
       },
-      "id": "c962171a-6fc4-4915-b575-a2c5f39d9c27",
+      "name": "Validate pick",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "7c1e5e68-2fcc-4248-b325-c18b70ce0923",
       "position": [
-        240,
-        150
+        3184,
+        -272
       ]
     },
     {
@@ -113,40 +117,37 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT CASE WHEN p->>'product_code' LIKE 'LOT-%' THEN mp_commerce_pick_lot(p) ELSE mp_commerce_pick(p) END AS status FROM input` }}",
         "options": {}
       },
-      "id": "bff1acad-b587-4bfc-bd9f-1496f8d62aa9",
+      "id": "fb0c11f3-a2a9-4c46-a98c-e925bb425355",
       "name": "Commerce pick",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        448,
-        0
+        3552,
+        -384
       ],
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
           "id": "r064ogulZ44Ose76",
-          "name": "Postgres account 2"
+          "name": "mushroomprocess_bridge"
         }
       }
     },
     {
-      "name": "Respond pick",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json }}",
         "options": {}
       },
-      "id": "5df8bfba-19a9-4845-8cbc-6c510d0f8d2b",
+      "name": "Respond pick",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "6c412a3d-81e8-471a-9c88-8a8333260643",
       "position": [
-        720,
-        210
+        4032,
+        -288
       ]
     },
     {
-      "name": "Woo tracking",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/fulfillment/woo/tracking",
@@ -154,28 +155,33 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Woo tracking",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "ccaa6529-7c18-4ca8-8f6e-44e18d897ce4",
+      "position": [
+        2624,
+        80
+      ],
+      "webhookId": "43524271-3303-4ece-99ed-b6433c942c8f",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MushroomProcess Commerce Fulfillment"
+          "id": "N5syisAZHqLw2RQ7",
+          "name": "MP Commerce"
         }
-      },
-      "id": "64be2154-e018-4411-967b-13fc0410796c",
-      "position": [
-        0,
-        240
-      ]
+      }
     },
     {
-      "name": "Validate tracking",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
         "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
       },
-      "id": "c4eb438c-6228-4600-af15-6e77ea75deb5",
+      "name": "Validate tracking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "e721a54e-2aef-4136-bb85-6489e4070bed",
       "position": [
-        240,
-        270
+        3184,
+        48
       ]
     },
     {
@@ -184,40 +190,37 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT mp_commerce_package_tracking(p) AS status FROM input` }}",
         "options": {}
       },
-      "id": "bbd0d44b-e511-44df-bfdb-7d7eb683d918",
+      "id": "21cb8e4c-f1cc-4b39-9743-a4374c03ad1a",
       "name": "Commerce tracking",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        448,
-        0
+        3552,
+        48
       ],
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
           "id": "r064ogulZ44Ose76",
-          "name": "Postgres account 2"
+          "name": "mushroomprocess_bridge"
         }
       }
     },
     {
-      "name": "Respond tracking",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json }}",
         "options": {}
       },
-      "id": "24e27344-c9cd-4582-b791-e880ba674b40",
+      "name": "Respond tracking",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "f29d76de-0a45-4d71-bb3a-e8538feb53c4",
       "position": [
-        720,
-        330
+        4016,
+        -48
       ]
     },
     {
-      "name": "Woo dispatch",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/fulfillment/woo/dispatch",
@@ -225,28 +228,33 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Woo dispatch",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "6408e47a-edba-4bbb-b118-4e47abe90635",
+      "position": [
+        2656,
+        256
+      ],
+      "webhookId": "4139edde-10ad-4269-966d-f4641b68f3e3",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MushroomProcess Commerce Fulfillment"
+          "id": "N5syisAZHqLw2RQ7",
+          "name": "MP Commerce"
         }
-      },
-      "id": "992c01e8-da36-4eea-8241-4ed7f65f915d",
-      "position": [
-        0,
-        360
-      ]
+      }
     },
     {
-      "name": "Validate dispatch",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
         "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
       },
-      "id": "cbd114c3-a99a-4ced-bdff-8d1a1ceabec1",
+      "name": "Validate dispatch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "e3b8c6d0-7665-48e3-836a-117057a1d589",
       "position": [
-        240,
-        390
+        3248,
+        208
       ]
     },
     {
@@ -255,40 +263,37 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT mp_commerce_dispatch_request(p) AS status FROM input` }}",
         "options": {}
       },
-      "id": "68356acf-e264-4e55-95f3-1f4d830e1420",
+      "id": "436fbd7c-e430-4eb7-bf1c-44031e861201",
       "name": "Commerce dispatch",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        448,
-        0
+        3552,
+        272
       ],
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
           "id": "r064ogulZ44Ose76",
-          "name": "Postgres account 2"
+          "name": "mushroomprocess_bridge"
         }
       }
     },
     {
-      "name": "Respond dispatch",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json }}",
         "options": {}
       },
-      "id": "cde90d06-47d8-48fc-9b23-4ceda8c76d36",
+      "name": "Respond dispatch",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "b664129f-4e0c-41cf-818f-43ed988d3fb1",
       "position": [
-        720,
-        450
+        3840,
+        144
       ]
     },
     {
-      "name": "Woo open-order",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/fulfillment/woo/open-order",
@@ -296,49 +301,50 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Woo open-order",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "b9904083-962c-48cf-b12b-099a4f8af3e1",
+      "position": [
+        2528,
+        496
+      ],
+      "webhookId": "077384f0-3f62-4bd1-b149-5b056580e688",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MushroomProcess Commerce Fulfillment"
+          "id": "N5syisAZHqLw2RQ7",
+          "name": "MP Commerce"
         }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
       },
-      "id": "000e19d8-c68f-4692-8f43-eacc039d21d7",
+      "name": "Validate open-order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "2fe516b4-65b9-46cf-bafb-ab18cfd86436",
       "position": [
-        0,
+        3264,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const origin = 'https://dankmushrooms.net';\nreturn $input.all().map(item => ({\n  ...item,\n  json: { ...item.json, woo_origin: origin }\n}));"
+      },
+      "name": "Validate Woo origin",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "eab957fb-a486-4ad9-9f8f-5238deebbd0b",
+      "position": [
+        3584,
         480
       ]
     },
     {
-      "name": "Validate open-order",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
-        "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
-      },
-      "id": "ec6e72dc-dd2d-429d-b044-b05926dc4a0d",
-      "position": [
-        240,
-        510
-      ]
-    },
-    {
-      "name": "Validate Woo origin",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "parameters": {
-        "jsCode": "const origin = 'https://dankmushrooms.net';\nreturn $input.all().map(item => ({\n  ...item,\n  json: { ...item.json, woo_origin: origin }\n}));"
-      },
-      "id": "cf004864-ec42-4085-8706-07911ae2d4ee",
-      "position": [
-        480,
-        540
-      ]
-    },
-    {
-      "name": "Resolve Woo generated order URL",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "parameters": {
-        "method": "GET",
         "url": "={{ $json.woo_origin + '/wp-json/rootedops/v1/orders/' + $json.order_id + '/edit-link' }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBasicAuth",
@@ -350,36 +356,37 @@
           }
         }
       },
+      "name": "Resolve Woo generated order URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "id": "3ef84582-b3b0-41ba-974c-c2192775a5b5",
+      "position": [
+        3840,
+        496
+      ],
       "credentials": {
         "httpBasicAuth": {
-          "name": "Woo MP publication"
+          "id": "Vyxbw5EZJ51qjL0t",
+          "name": "WP DankMushrooms"
         }
-      },
-      "id": "3f024b42-19f7-4493-9fa2-e5482cbb6774",
-      "position": [
-        720,
-        570
-      ]
+      }
     },
     {
-      "name": "Respond open-order",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json }}",
         "options": {}
       },
-      "id": "9c141885-7f3c-4541-bf3c-d1d140b37178",
+      "name": "Respond open-order",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "dd082926-c17c-4340-b29f-931d9486ec6a",
       "position": [
-        960,
-        600
+        4368,
+        432
       ]
     },
     {
-      "name": "Woo unpick",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/fulfillment/woo/unpick",
@@ -387,28 +394,33 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Woo unpick",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "2c8f9baa-c8bc-45f8-8cab-7cdfdbc38de9",
+      "position": [
+        2624,
+        -80
+      ],
+      "webhookId": "fe8ea9b4-f57d-4e6c-82a5-dc2b5b08889b",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MushroomProcess Commerce Fulfillment"
+          "id": "N5syisAZHqLw2RQ7",
+          "name": "MP Commerce"
         }
-      },
-      "id": "b918c07b-e0be-48c0-9d85-05043f865601",
-      "position": [
-        0,
-        120
-      ]
+      }
     },
     {
-      "name": "Validate unpick",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
         "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
       },
-      "id": "9a6e3a99-c555-443c-969c-5d75f021a2bf",
+      "name": "Validate unpick",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "9e5faa12-87f2-44b6-8a92-8b8e1973d283",
       "position": [
-        240,
-        150
+        3168,
+        -96
       ]
     },
     {
@@ -417,55 +429,51 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT mp_commerce_unpick(p) AS status FROM input` }}",
         "options": {}
       },
-      "id": "8facaa44-fbc4-48ba-b465-cc32a42add14",
+      "id": "fba4735b-4b04-4774-a5d6-d3959c2100d5",
       "name": "Commerce unpick",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        448,
-        0
+        3552,
+        -208
       ],
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
           "id": "r064ogulZ44Ose76",
-          "name": "Postgres account 2"
+          "name": "mushroomprocess_bridge"
         }
       }
     },
     {
-      "name": "Respond unpick",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json }}",
         "options": {}
       },
-      "id": "d120e5f8-8079-4791-b0ca-deeffa1366c1",
+      "name": "Respond unpick",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "c8e3ff9f-7c34-4a4b-aaa7-10fb4e75eeab",
       "position": [
-        720,
-        210
+        3840,
+        -144
       ]
     },
     {
-      "id": "b4dabc3e-7432-4a03-bbe9-470d5481c265",
+      "parameters": {
+        "jsCode": "const expected = $('Validate open-order').first().json.order_id;\nconst origin = 'https://dankmushrooms.net';\nif (String($json.id) !== expected ||\n    !String($json.edit_url).startsWith(origin + '/wp-admin/')) {\n  throw new Error('Unexpected Woo administrative order URL');\n}\nreturn $input.all();"
+      },
+      "id": "44c62e9d-55cd-44bd-b441-9f98b677fffe",
       "name": "Validate generated order link",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1100,
-        1200
-      ],
-      "parameters": {
-        "jsCode": "const expected = $('Validate open-order').first().json.order_id;\nconst origin = 'https://dankmushrooms.net';\nif (String($json.id) !== expected ||\n    !String($json.edit_url).startsWith(origin + '/wp-admin/')) {\n  throw new Error('Unexpected Woo administrative order URL');\n}\nreturn $input.all();"
-      }
+        4208,
+        624
+      ]
     },
     {
-      "name": "Read Woo fulfillment orders",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
       "parameters": {
-        "method": "GET",
         "url": "https://dankmushrooms.net/wp-json/wc/v3/orders?status=any&per_page=100&orderby=date&order=desc",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBasicAuth",
@@ -483,34 +491,35 @@
           }
         }
       },
+      "name": "Read Woo fulfillment orders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "id": "0c57e49a-f080-4b3c-ad21-74cb888b7f4b",
+      "position": [
+        4016,
+        -576
+      ],
       "credentials": {
         "httpBasicAuth": {
-          "name": "Woo MP publication"
+          "id": "Vyxbw5EZJ51qjL0t",
+          "name": "WP DankMushrooms"
         }
-      },
-      "id": "bb4764d4-e702-4885-9ba8-1021129d1d3e",
-      "position": [
-        900,
-        0
-      ]
+      }
     },
     {
-      "name": "Present Woo fulfillment orders",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
         "jsCode": "const ledger=$('Commerce list').first().json.orders || [];\nconst body=$json.body;\nif (!Array.isArray(body)) throw new Error('Woo orders response must be an array.');\nconst orders=body.filter(woo=>['processing','on-hold','pending'].includes(woo.status) || ledger.some(row=>String(row.order_id)===String(woo.id))).map(woo=>{\n const saved=ledger.find(row=>String(row.order_id)===String(woo.id));\n const lines=(woo.line_items || []).map(item=>{\n   const line=(saved?.lines || []).find(l=>String(l.line_id)===String(item.id));\n   return {...line,line_id:String(item.id),name:item.name,quantity:Number(item.quantity),mapping_quantity:Number(line?.quantity || 0),identity_matches:!!line && String(line.woo_product_id)===String(item.product_id) && Number(line.woo_variation_id || 0)===Number(item.variation_id || 0) && line.woo_sku===item.sku};\n });\n const review_reasons=[];\n if (!saved) review_reasons.push('No matching MP intake order');\n if (!Array.isArray(woo.line_items) || !woo.line_items.length) review_reasons.push('Woo did not return purchased line items');\n if (lines.some(l=>!l.erp_item_code)) review_reasons.push('One or more items have no MP catalog mapping');\n if (lines.some(l=>!l.identity_matches)) review_reasons.push('Woo product, variation or SKU differs from MP intake');\n if (lines.some(l=>l.quantity!==l.mapping_quantity)) review_reasons.push('Purchased quantity differs from MP intake');\n if (lines.length!==(saved?.lines || []).length && saved) review_reasons.push('Purchased line count differs from MP intake');\n if ((woo.refunds || []).length>0) review_reasons.push('Woo refund needs reconciliation');\n if (saved && Number(saved.total)!==Number(woo.total)) review_reasons.push('Order total differs from MP intake');\n if (saved && saved.currency!==woo.currency) review_reasons.push('Currency differs from MP intake');\n if (saved && saved.status!==woo.status) review_reasons.push('Order status differs from MP intake');\n const review=review_reasons.length>0;\n const units=(saved?.assigned_units || []).map(unit=>({...unit,name:lines.find(l=>l.line_id===String(unit.line_id))?.name || unit.line_id}));\n const wanted=lines.reduce((n,l)=>n+l.quantity,0);\n const methods=(woo.shipping_lines || []).map(s=>String(s.method_id));\n const titles=(woo.shipping_lines || []).map(s=>String(s.method_title));\n const method=methods.some(m=>['local_pickup','pickup_location'].includes(m))?'pickup':titles.some(t=>/local delivery/i.test(t))?'local_delivery':'shipping';\n return {...saved,order_id:String(woo.id),order_number:String(woo.number || woo.id),\n customer_name:[woo.billing?.first_name,woo.billing?.last_name].filter(Boolean).join(' ') || 'Guest',\n order_date:woo.date_created,status:woo.status,currency:woo.currency,total:woo.total,\n confirmed:!!saved?.confirmed,review_required:review,review_reasons,lines,assigned_units:units,delivery_method:method,\n assignment_status:review?'Order intake review':!saved?.confirmed?'Payment review':wanted>0 && units.length>=wanted?'All assigned':`${units.length} / ${wanted} assigned`};\n});\nreturn [{json:{orders,truncated:body.length===100}}];"
       },
-      "id": "2f90df7b-9169-4a79-8b8c-3026dbea0d8c",
+      "name": "Present Woo fulfillment orders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "b1c074ea-a454-4afd-974f-14fa53df4306",
       "position": [
-        1100,
-        0
+        4208,
+        -576
       ]
     },
     {
-      "name": "Woo search",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/fulfillment/woo/search",
@@ -518,29 +527,33 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Woo search",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "6ce93258-86f0-4e02-bfde-0df570baa6d9",
+      "position": [
+        3312,
+        928
+      ],
+      "webhookId": "abd99344-c2d1-4a00-9aa8-1a2328fa1bc4",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MushroomProcess Commerce Fulfillment"
+          "id": "N5syisAZHqLw2RQ7",
+          "name": "MP Commerce"
         }
-      },
-      "id": "c2586c5e-8d3a-4e07-aa14-d333f28a85a7",
-      "position": [
-        200,
-        1500
-      ],
-      "webhookId": "abd99344-c2d1-4a00-9aa8-1a2328fa1bc4"
+      }
     },
     {
-      "name": "Validate search",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
         "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
       },
-      "id": "187277fc-d984-473a-b82b-ac6d46dfd1e5",
+      "name": "Validate search",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "0f1fb883-a625-4bd7-98cb-8235980fc283",
       "position": [
-        430,
-        1500
+        3536,
+        928
       ]
     },
     {
@@ -549,40 +562,37 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT mp_commerce_assignment_search(p) AS result FROM input` }}",
         "options": {}
       },
-      "id": "ff084249-b940-44e9-9c9b-4c3bbc3015db",
+      "id": "1ed39375-1867-4617-bc73-1a7a043c6700",
       "name": "Commerce search",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        660,
-        1500
+        3776,
+        928
       ],
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
           "id": "r064ogulZ44Ose76",
-          "name": "Postgres account 2"
+          "name": "mushroomprocess_bridge"
         }
       }
     },
     {
-      "name": "Respond search",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json.result }}",
         "options": {}
       },
-      "id": "16ed16e8-4b56-4cde-81ed-3252318e2f65",
+      "name": "Respond search",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "387d8792-bb5f-4a9b-b9a7-7a390e12389f",
       "position": [
-        890,
-        1500
+        4000,
+        928
       ]
     },
     {
-      "name": "Woo assign",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/fulfillment/woo/assign",
@@ -590,29 +600,33 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Woo assign",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "36ceeaff-a49d-4784-921e-e663ec6dc357",
+      "position": [
+        3312,
+        1136
+      ],
+      "webhookId": "e82a30d5-7dc2-4746-a914-9863ff96804f",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MushroomProcess Commerce Fulfillment"
+          "id": "N5syisAZHqLw2RQ7",
+          "name": "MP Commerce"
         }
-      },
-      "id": "03ba7b15-33fa-41c4-8e5d-ddd172f33e83",
-      "position": [
-        200,
-        1700
-      ],
-      "webhookId": "e82a30d5-7dc2-4746-a914-9863ff96804f"
+      }
     },
     {
-      "name": "Validate assign",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
       "parameters": {
         "jsCode": "const fulfillmentEnabled = true;\nif (!fulfillmentEnabled) throw new Error('Woo fulfillment disabled');\nconst p=$json.body||$json;p.provider='woocommerce';p.site_key='danks.store';\nif(p.external_order_id && !/^[1-9][0-9]*$/.test(String(p.external_order_id))) throw new Error('Numeric Woo order ID required');\nif(p.product_code) {\n const product=decodeURIComponent(String(p.product_code)).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n if(!product) throw new Error('Scan a Product or sellable whole Lot QR.');\n p.product_code=product[0];\n}\nreturn [{json:{payload:Buffer.from(JSON.stringify(p)).toString('base64'),order_id:String(p.external_order_id||'')}}];"
       },
-      "id": "e7e84d85-37bc-4fd1-8b09-7bd0a95a5060",
+      "name": "Validate assign",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "8f0f2797-29cd-46de-9e71-065aa90b76ec",
       "position": [
-        430,
-        1700
+        3536,
+        1136
       ]
     },
     {
@@ -621,37 +635,38 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT mp_commerce_assign_inventory(p) AS result FROM input` }}",
         "options": {}
       },
-      "id": "d3740601-a6f8-49d2-99d3-67b35e592807",
+      "id": "095415d6-488c-4724-8c14-3caecaf3bff3",
       "name": "Commerce assign",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        660,
-        1700
+        3776,
+        1136
       ],
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
           "id": "r064ogulZ44Ose76",
-          "name": "Postgres account 2"
+          "name": "mushroomprocess_bridge"
         }
       }
     },
     {
-      "name": "Respond assign",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.4,
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ $json.result }}",
         "options": {}
       },
-      "id": "857f3ff3-1aef-432a-a095-d2645f1238c5",
+      "name": "Respond assign",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "35aab571-32ab-4947-a077-c7798360b11a",
       "position": [
-        890,
-        1700
+        4000,
+        1136
       ]
     }
   ],
+  "pinData": {},
   "connections": {
     "Woo list": {
       "main": [
@@ -962,10 +977,16 @@
       ]
     }
   },
-  "active": false,
+  "active": true,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "binaryMode": "separate"
   },
-  "pinData": {},
+  "versionId": "c49c30cd-6bf1-424f-8baa-b0ffd85ba8d2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "80f6db60a29056f4b0d55bd1ef6e213f497428949062f982c496e7b46a37f624"
+  },
+  "id": "jWEBkgUXZbvp5GGf",
   "tags": []
 }
