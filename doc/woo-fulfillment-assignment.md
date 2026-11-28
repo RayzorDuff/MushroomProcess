@@ -107,3 +107,32 @@ existing app, and reimport the revised Woo Pack and Dispatch workflow into the
 existing n8n workflow. Rebind existing credentials as documented above, then
 publish and verify a review order (purchased items should remain visible) before
 performing any inventory assignment. No need to rerun migration 064.
+
+## Direct PostgreSQL from Appsmith (replacement for SQL-only webhooks)
+
+Architecture rule: Appsmith queries the internal MushroomProcess PostgreSQL datasource directly; external systems (including WooCommerce and WordPress) are accessed through n8n. Mixed integration workflows may query PostgreSQL as part of their external work. The existing authenticated Woo list (live Woo metadata plus MP ledger reconciliation) and open-order routes remain unchanged. No new Woo credential is needed in Appsmith.
+
+The new prepared actions qWooInventorySearch and qWooAssign call the existing 064 functions through mushroomprocess-postgres. SQL results are returned as an array containing a result JSON value. The UI unwraps that value, supports empty searches, suppresses stale responses and requires the selected confirmed order and purchased line. No stock eligibility or accounting logic changes. The obsolete Ecwid/legacy fulfillment page actions and JS object are removed from the current Woo page; other application pages and private datasource bindings are preserved. The former search/assign n8n routes remain available for rollback until acceptance; do not deactivate the entire workflow or remove shared credentials.
+
+Before merging, regenerate and commit the full export on the PR branch:
+
+```bash
+python3 scripts/render_woo_fulfillment_page.py --source appsmith/MushroomProcess.json --output /tmp/MushroomProcess-direct-postgres.json
+cp /tmp/MushroomProcess-direct-postgres.json appsmith/MushroomProcess.json
+node appsmith/woo_fulfillment_smoke.js
+node appsmith/fulfillment_provider_neutral_smoke.js
+git diff --check
+git add appsmith/MushroomProcess.json
+git commit -m "Regenerate complete Appsmith export for direct Woo fulfillment SQL"
+git push
+```
+
+After merge, import the committed appsmith/MushroomProcess.json into the existing Appsmith app, preserving datasource settings. Do not reimport n8n merely for this change. In Appsmith, check the current DB identity and its EXECUTE rights on both 064 functions via a temporary read-only query:
+
+```sql
+SELECT current_user,
+ has_function_privilege(current_user,'public.mp_commerce_assignment_search(jsonb)','EXECUTE') AS can_search,
+ has_function_privilege(current_user,'public.mp_commerce_assign_inventory(jsonb)','EXECUTE') AS can_assign;
+````
+
+If the role differs from the bridge role, have the DBA review the 064 grants and underlying invoker rights before granting only required access to the verified Appsmith role. Never grant PUBLIC or give Appsmith a new superuser login. Do not rerun migration 064. Check actual order 214, line 96: the production read-only SQL diagnostic found 17 eligible matching products at the time of testing. Empty search should return those still eligible, and PROD should match their codes. Verify a specific ID and an impossible term, then check debugger and selection retention. Assign only the real unit intended for the order, after read-only acceptance. Remove redundant n8n SQL-only routes in a subsequent reviewed change after confirming no other callers; retain external HTTP routes and mixed integration workflows.
