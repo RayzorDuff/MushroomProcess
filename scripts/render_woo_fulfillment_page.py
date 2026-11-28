@@ -56,8 +56,9 @@ def render(app):
     open_order = next(a for a in app["actionList"] if a["id"] == "Fulfillment_apiWooOpenOrder")
     for side in ("publishedAction", "unpublishedAction"):
         action = open_order[side]
-        binding = " JSON.stringify({external_order_id:String(this.params?.external_order_id ?? '')}) "
+        binding = " JSON.stringify({external_order_id:String(this.params.external_order_id)}) "
         action["actionConfiguration"]["body"] = "{{" + binding + "}}"
+        action["actionConfiguration"]["pluginSpecifiedTemplates"] = [{"value": False}]
         action["jsonPathKeys"] = [binding]
     collection = next(c for c in app["actionCollectionList"] if c["id"] == "Fulfillment_WooFulfillment")
     for side in ("publishedCollection", "unpublishedCollection"):
