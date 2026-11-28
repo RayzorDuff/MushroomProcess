@@ -101,9 +101,19 @@ export default {
     } finally { await storeValue('woo_busy',false); }
   },
   async openOrder() {
-    if (!this.order().order_id) return;
-    const response=await apiWooOpenOrder.run();
-    if (String(response.id)!==String(this.order().order_id) || !String(response.edit_url).startsWith('https://dankmushrooms.net/wp-admin/')) throw new Error('Unexpected WordPress order link.');
-    return navigateTo(response.edit_url,{},'NEW_WINDOW');
+    const orderId = String(this.order().order_id || '');
+    if (!/^[1-9][0-9]*$/.test(orderId)) return showAlert('Select a Woo order first.','warning');
+    try {
+      const result = await apiWooOpenOrder.run({external_order_id: orderId});
+      const link = typeof result === 'string' ? JSON.parse(result) : result;
+      if (!link || String(link.id) !== orderId ||
+          typeof link.edit_url !== 'string' || !link.edit_url.startsWith('https://dankmushrooms.net/wp-admin/')) {
+        throw new Error('The Woo order link service did not return a valid link for this order.');
+      }
+      if (String(this.order().order_id) !== orderId) return showAlert('Order selection changed. Click Open order again.','warning');
+      return navigateTo(link.edit_url, {}, 'NEW_WINDOW');
+    } catch (error) {
+      showAlert('Could not open WordPress order: ' + (error?.message || String(error)), 'error');
+    }
   }
 };
