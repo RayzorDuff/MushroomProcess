@@ -14,14 +14,15 @@ assert(present([{...woo,refunds:[{id:1}]}])[0].review_reasons.includes('Woo refu
 assert.strictEqual(present([{...woo,line_items:[{...woo.line_items[0],quantity:3}]}])[0].review_required,true);
 assert.strictEqual(present([{...woo,line_items:[{...woo.line_items[0],sku:'OTHER'}]}])[0].review_required,true);
 assert.strictEqual(present([{...woo,refunds:[{id:1}]}])[0].review_required,true);
-let assigned=0,request,searchRequest;
+let assigned=0,request,searchRequest,openRequest;
+const alerts=[], navigations=[];
 const store={woo_order:presented[0],woo_orders:presented,woo_line_id:'96'};
-const context={appsmith:{store,user:{email:'operator@example.invalid'}},storeValue:async(k,v)=>store[k]=v,resetWidget:async()=>{},showAlert:()=>{},
+const context={appsmith:{store,user:{email:'operator@example.invalid'}},storeValue:async(k,v)=>store[k]=v,resetWidget:async()=>{},showAlert:(...args)=>alerts.push(args),
  inpWooScan:{text:''},selWooMethod:{selectedOptionValue:'local_delivery'},tblWooCandidates:{selectedRow:{product_code:'PROD-SYNTHETIC-A'}},
  qWooInventorySearch:{run:async p=>{searchRequest=p;return [{result:{ok:true,products:[{product_code:'PROD-SYNTHETIC-A'}]}}];}},
  qWooAssign:{run:async p=>{assigned++;request=p;return [{result:{ok:true,status:'assigned'}}];}},
  apiWooOrders:{run:async()=>({orders:[{...presented[0],assigned_units:Array.from({length:assigned},(_,i)=>({line_id:'96',code:'PROD-'+i}))}]})},
- apiWooOpenOrder:{run:async()=>({id:214,edit_url:'https://dankmushrooms.net/wp-admin/admin.php?page=wc-orders&action=edit&id=214'})},navigateTo:async url=>url};
+ apiWooOpenOrder:{run:async p=>{openRequest=p;return {id:214,edit_url:'https://dankmushrooms.net/wp-admin/admin.php?page=wc-orders&action=edit&id=214'};}},navigateTo:async url=>{navigations.push(url);return url;}};
 vm.createContext(context);const ui=vm.runInContext('('+fs.readFileSync('appsmith/woo_fulfillment_ui.js','utf8').replace('export default','').replace(/;\s*$/,'')+')',context);context.WooFulfillment=ui;
 (async()=>{
  await ui.selectOrder({order_id:'214',customer_name:'Synthetic Customer'});
@@ -32,6 +33,15 @@ vm.createContext(context);const ui=vm.runInContext('('+fs.readFileSync('appsmith
  await ui.scan('https://qr.example.invalid/PROD-SYNTHETIC-A');assert.strictEqual(request.line_id,'96');assert.strictEqual(request.product_code,'PROD-SYNTHETIC-A');assert.strictEqual(store.woo_line_id,'96');assert.strictEqual(ui.line().remaining,1);
  await ui.assign('PROD-SYNTHETIC-B');assert.strictEqual(ui.line().remaining,0);assert.strictEqual(ui.canAssign(),false);assert(ui.progress().includes('All products assigned'));
  assert((await ui.openOrder()).startsWith('https://dankmushrooms.net/wp-admin/'));
+ assert.strictEqual(openRequest.external_order_id,'214');
+ for(const invalid of [undefined, null, {}, {id:215,edit_url:'https://dankmushrooms.net/wp-admin/'}, {id:214,edit_url:'https://other.invalid/wp-admin/'}]){
+   context.apiWooOpenOrder.run=async()=>invalid;
+   await ui.openOrder();assert.strictEqual(navigations.length,1);assert.strictEqual(alerts.at(-1)[1],'error');
+ }
+ context.apiWooOpenOrder.run=async()=>{throw Error('HTTP 401');};
+ await ui.openOrder();assert(alerts.at(-1)[0].includes('HTTP 401'));assert.strictEqual(navigations.length,1);
+ context.apiWooOpenOrder.run=async()=>{store.woo_order={order_id:'215'};return {id:214,edit_url:'https://dankmushrooms.net/wp-admin/'};};
+ await ui.openOrder();assert.strictEqual(navigations.length,1);assert.strictEqual(alerts.at(-1)[1],'warning');
  store.woo_order=present([{...woo,id:215}])[0];assert.strictEqual(ui.canAssign(),false);
  assert(ui.progress().includes('No matching MP intake order'));
  assert(ui.progress().includes('Order intake review'));
