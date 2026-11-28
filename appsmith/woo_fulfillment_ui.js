@@ -14,7 +14,8 @@ export default {
     if (!this.order().order_id) return 'Choose a Woo order above.';
     const remaining = this.lines().reduce((n,l) => n+l.remaining,0);
     if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';
-    if (this.order().review_required) return 'Woo order differs from the MP ledger. Refresh order intake before assigning inventory.';
+    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;
+    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';
     return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';
   },
   async loadOrders() {
@@ -25,13 +26,15 @@ export default {
     if (response.truncated) showAlert('Showing the newest 100 Woo orders. Older orders remain accessible in WordPress.','info');
     const selected = response.orders.find(r => String(r.order_id) === String(this.order().order_id));
     await storeValue('woo_order', selected || {});
-    if (!selected) await storeValue('woo_line_id','');
+    if (!selected || !(selected.lines || []).some(l=>String(l.line_id)===String(appsmith.store.woo_line_id))) await storeValue('woo_line_id','');
     await storeValue('woo_candidates', []);
     return response;
   },
   async selectOrder(row) {
     if (appsmith.store.woo_busy) return;
-    await storeValue('woo_order', row || {});
+    // Table selectedRow may omit nested line items; always resolve the complete record.
+    const selected=this.orders().find(r=>String(r.order_id)===String(row?.order_id));
+    await storeValue('woo_order', selected || {});
     await storeValue('woo_line_id','');
     await storeValue('woo_candidates', []);
     await resetWidget('inpWooScan', true);
