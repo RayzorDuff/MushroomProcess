@@ -25,6 +25,9 @@ class AppsmithShipping(unittest.TestCase):
 
     def test_four_operational_stages_and_queries(self):
         self.assertTrue(set(PAGES).issubset({p['unpublishedPage']['name'] for p in self.app['pageList']}))
+        for key in ['pages','publishedPages']:
+            self.assertEqual(self.app['exportedApplication'][key][:-3],self.original['exportedApplication'][key])
+            self.assertEqual([p['id'] for p in self.app['exportedApplication'][key][-3:]],PAGES)
         for name in PAGES:
             for query in ['qShippingList','qShippingAction']:
                 a=next(a for a in self.app['actionList'] if a['id']==name+'_'+query)
@@ -58,8 +61,10 @@ global.appsmith={store:{}};global.storeValue=async(k,v)=>appsmith.store[k]=v;glo
 let boxes=[],page;global.qFulfillmentStage={run:async()=>[{result:{boxes}}]};global.navigateTo=async p=>page=p;
 obj.order=()=>({order_id:'660',site_key:'synthetic-shipping',assigned_units:[{}],delivery_method:'shipping'});
 (async()=>{await obj.openOrder();assert.equal(page,'Shipment Preparation');
-boxes=[{postage:'purchased',method:'shipping'}];await obj.openOrder();assert.equal(page,'Carrier Pickup');
+boxes=[{postage:'purchased',method:'shipping',print_state:'confirmed'}];await obj.openOrder();assert.equal(page,'Carrier Pickup');
 boxes=[{handover_at:'synthetic'}];await obj.openOrder();assert.equal(page,'Delivery and Completion');
+boxes=[{postage:'purchased',method:'shipping',print_state:'unqueued'}];await obj.openOrder();assert.equal(page,'Shipment Preparation');
+boxes=[{method:'pickup',preparation:'ready'}];await obj.openOrder();assert.equal(page,'Delivery and Completion');
 assert.equal(appsmith.store.shipping_context.site_key,'synthetic-shipping');})();
 """
         subprocess.run(['node','-e',script,source],check=True)

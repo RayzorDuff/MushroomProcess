@@ -77,7 +77,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k,v])=>[k,
             row=navrow
             w=button('btnStage'+str(n),'Product Fulfillment' if target=='Fulfillment' else target,'ShippingOps.stage('+json.dumps(target)+')')
             w.update(leftColumn=n*16,rightColumn=(n+1)*16,mobileLeftColumn=n*16,mobileRightColumn=(n+1)*16)
-        box_table=table('tblShippingBoxes','{{ ShippingOps.boxes() }}',['id','reference','external_order_id','method','preparation','postage','print_state','tracking','postage_amount','handover_at','delivered_at','last_error'])
+        box_table=table('tblShippingBoxes','{{ ShippingOps.boxes('+json.dumps(['preparation','carrier','delivery'][index])+') }}',['id','reference','external_order_id','method','preparation','postage','print_state','tracking','postage_amount','handover_at','delivered_at','last_error'])
         if index==0:
             box_table['onRowSelected']='{{ ShippingOps.selectBox() }}'
             box_table['dynamicTriggerPathList']=[{'key':'onRowSelected'}]
@@ -91,7 +91,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k,v])=>[k,
             fieldrow=row
             for fieldindex,(name,label,key) in enumerate([('First','Recipient first name','first_name'),('Last','Recipient last name','last_name'),('Street','Street address','address_1'),('Apt','Apartment / suite','address_2'),('City','City','city'),('State','State','state'),('Zip','ZIP code','postcode')]):
                 row=fieldrow+(fieldindex//3)*9
-                w=inp('inpShip'+name,label,'{{ ShippingOps.context().order?.shipping_address?.'+key+' || "" }}')
+                w=inp('inpShip'+name,label,'{{ ShippingOps.orderData().shipping_address?.'+key+' || "" }}')
                 w.update(leftColumn=(fieldindex%3)*21,rightColumn=min(64,(fieldindex%3+1)*21))
             row=fieldrow+27
             fieldrow=row
@@ -135,9 +135,11 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k,v])=>[k,
         table('tblShippingSync','{{ ShippingOps.box().sync || [] }}',['movement_reference','target','delivered_at','attempts','last_error'])
         for side in ('publishedPage','unpublishedPage'):
             d=page[side]; d.update(name=page_name,slug=slug,uniqueSlug=slug)
-            layout=d['layouts'][0];layout['dsl']['children']=copy.deepcopy(widgets);layout['dsl']['bottomRow']=row+4
+            layout=d['layouts'][0];layout['id']=hashlib.sha256(('shipping-layout-'+slug).encode()).hexdigest()[:24];layout['dsl']['children']=copy.deepcopy(widgets);layout['dsl']['bottomRow']=row+4
             layout['layoutOnLoadActions']=[];layout['layoutOnLoadActionErrors']=[];layout['validOnPageLoadActions']=[]
         page['gitSyncId']='shipping-'+slug;app['pageList'].append(page)
+        for key in ('pages','publishedPages'):
+            app['exportedApplication'][key].append({'id':page_name,'isDefault':False})
         c=copy.deepcopy(collection);c['id']=page_name+'_ShippingOps';c['gitSyncId']='shipping-'+slug
         for side in ('publishedCollection','unpublishedCollection'):
             c[side].update(name='ShippingOps',pageId=page_name,body=source,actions=[],archivedActions=[])
@@ -170,7 +172,8 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k,v])=>[k,
       const rows=await qFulfillmentStage.run();const r=typeof rows?.[0]?.result==='string'?JSON.parse(rows[0].result):rows?.[0]?.result;
       const boxes=r?.boxes || [];
       const pending=boxes.filter(b=>!b.handover_at);
-      const page=boxes.length && !pending.length?'Delivery and Completion':pending.some(b=>b.method==='shipping' && ['purchased','manual'].includes(b.postage))?'Carrier Pickup':'Shipment Preparation';
+      const unboxed=(r?.assignments || []).some(u=>!u.box_id);
+      const page=unboxed?'Shipment Preparation':boxes.length && !pending.length?'Delivery and Completion':pending.some(b=>b.method==='shipping' && (b.postage==='manual' || (b.postage==='purchased' && b.print_state==='confirmed')))?'Carrier Pickup':pending.some(b=>b.method!=='shipping' && b.preparation==='ready')?'Delivery and Completion':'Shipment Preparation';
       return navigateTo(page,{},'SAME_WINDOW');
     }'''
     for side in ('publishedAction','unpublishedAction'):
