@@ -1,7 +1,15 @@
 export default {
   result(rows) { const r=rows?.[0]?.result; return typeof r==='string' ? JSON.parse(r) : r || {}; },
   context() { return appsmith.store.shipping_context || {}; },
-  boxes() { return this.result(qShippingList.data).boxes || []; },
+  boxes(stage) {
+    const boxes=this.result(qShippingList.data).boxes || [];
+    if (stage==='preparation') return boxes.filter(b=>!b.handover_at);
+    if (stage==='carrier') return boxes.filter(b=>b.method==='shipping' && b.preparation==='ready' && !b.handover_at &&
+      (b.postage==='manual' || (b.postage==='purchased' && b.print_state==='confirmed')));
+    if (stage==='delivery') return boxes.filter(b=>b.handover_at || (b.method!=='shipping' && b.preparation==='ready'));
+    return boxes;
+  },
+  orderData() { const c=this.context(),b=this.box(); return c.order_id && (!b.id || b.external_order_id===String(c.order_id)) ? c.order || {} : {}; },
   box() { return this.boxes().find(b=>b.id===tblShippingBoxes.selectedRow?.id) || {}; },
   assignments() { return this.result(qShippingList.data).assignments || []; },
   async refresh() { return qShippingList.run(); },
@@ -30,7 +38,9 @@ export default {
     return this.action('units',{references:refs});
   },
   async prepare() {
-    const order=this.context().order || {};
+    const order=this.orderData();
+    if (String(order.order_id || '')!==String(this.box().external_order_id || '')) throw new Error('Select this order in Product Fulfillment before editing its destination/package details.');
+    if (order.shipping_address?.country && order.shipping_address.country!=='US') throw new Error('Domestic US shipping only.');
     const weight=Number(inpShipPounds.text || 0)*16+Number(inpShipOunces.text || 0);
     return this.action('prepare',{details:{weight_oz:weight,length:Number(inpShipLength.text),width:Number(inpShipWidth.text),height:Number(inpShipHeight.text),
       service:selShipService.selectedOptionValue,mailing_date:inpShipDate.text,
@@ -40,8 +50,8 @@ export default {
         city:inpShipCity.text,state:inpShipState.text,ZIPCode:inpShipZip.text}}});
   },
   quoteText() {
-    const b=this.box(), q=b.quote || {}, c=this.context().order || {};
-    return `Checkout service: ${c.checkout_service || b.details?.checkout_service || 'review required'} · Customer shipping charge: $${c.shipping_charge || b.details?.checkout_charge || '0.00'}\n`+
+    const b=this.box(), q=b.quote || {}, c=this.orderData();
+    return `Checkout service: ${b.details?.checkout_service || c.checkout_service || 'review required'} · Customer shipping charge: $${b.details?.checkout_charge || c.shipping_charge || '0.00'}\n`+
       `Actual USPS quote: ${q.amount ? '$'+q.amount : 'not quoted'} · Service: ${q.service || b.service || ''}\n`+
       `Validated destination: ${JSON.stringify(q.validated_address || b.details?.to_address || {})}\n`+
       `Postage: ${b.postage || ''} · Print: ${b.print_state || ''} · ${b.last_error || ''}`;
