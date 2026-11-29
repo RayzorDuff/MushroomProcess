@@ -321,3 +321,5 @@ The system ties together:
 - Iterate on automations and interfaces to match your exact cultivar mix, packaging formats, and QA steps.
 
 Woo fulfillment installation and operator flow: [inventory assignment](doc/woo-fulfillment-assignment.md).
+
+Shipping stages and isolated deployment/rollback: [Shipping operations](doc/shipping-operations.md) (#127).

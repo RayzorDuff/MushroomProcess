@@ -1,0 +1,96 @@
+{
+  "name": "MushroomProcess - Shipping Print - PGSQL",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Shipping print",
+      "id": "4b28f438-3b1d-5ec6-b767-a73dd5403cd4",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mushroomprocess/shipping/print",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "MP Shipping Print (X-MP-Shipping-Print)"
+        }
+      }
+    },
+    {
+      "name": "Atomic print claim or receipt",
+      "id": "732a38e1-ed64-51d9-b941-11b7280a35e4",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.mp_shipping_print($1::jsonb) AS result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.body) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "MP Shipping Print (restricted daemon role)"
+        }
+      }
+    },
+    {
+      "name": "Print response",
+      "id": "28576425-c042-5833-8989-7654b4b47702",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.result }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Shipping print": {
+      "main": [
+        [
+          {
+            "node": "Atomic print claim or receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atomic print claim or receipt": {
+      "main": [
+        [
+          {
+            "node": "Print response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}
