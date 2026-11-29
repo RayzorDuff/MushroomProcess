@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '20'}
       - run: npm install --prefix /tmp/print-test-deps --no-save --ignore-scripts --no-audit --no-fund dotenv axios pdfkit qrcode pdf-lib
+      - run: python3 -m unittest discover -s integrations/shipping/tests -v
       - run: python3 -m unittest discover -s scripts/tests -p test_shipping_appsmith.py -v
       - run: python3 scripts/render_shipping_appsmith.py --output /tmp/shipping-appsmith.json
       - name: Existing and carrier label contracts

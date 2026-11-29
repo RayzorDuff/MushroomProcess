@@ -53,6 +53,7 @@ BEGIN
  IF public.mp_shipping_worker('{"action":"next"}')<>'{}'::jsonb THEN RAISE EXCEPTION 'Uncertain purchase retried'; END IF;
  receipt:=jsonb_build_object('action','purchased','id',b1,'purchase_id',claim->>'purchase_id','tracking','SYNTHETIC-TRACK-1','carrier_reference','synthetic-receipt','amount','7.50','pdf_base64',encode(convert_to('%PDF-synthetic-test-only','UTF8'),'base64'));
  PERFORM public.mp_shipping_worker(receipt);
+ PERFORM public.mp_shipping_worker(receipt);
  PERFORM public.mp_shipping_action(packet||'{"action":"print"}');
  claim:=public.mp_shipping_print('{"action":"claim","daemon":"synthetic-printer"}');
  IF claim->>'queue_id' IS NULL THEN RAISE EXCEPTION 'Shipping print claim missing'; END IF;

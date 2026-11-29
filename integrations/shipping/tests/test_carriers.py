@@ -1,0 +1,100 @@
+"""Synthetic USPS endpoints and durable-worker contract tests. No network/accounts."""
+import base64
+import json
+from pathlib import Path
+import sys
+import unittest
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from carriers import USPS, label_response, money
+from worker import run_one, reconcile
+
+PDF=b'%PDF-1.4\nSynthetic adapter fixture; actual media validation is tested in the daemon.'
+
+
+def multipart():
+    body=b'--test\r\nContent-Type: application/json\r\nContent-Disposition: form-data; name="labelMetadata"\r\n\r\n'+json.dumps({'trackingNumber':'SYNTHETIC-TRACK','postage':7.50}).encode()
+    body+=b'\r\n--test\r\nContent-Type: application/pdf\r\nContent-Disposition: form-data; name="labelImage"\r\n\r\n'+base64.b64encode(PDF)+b'\r\n--test--\r\n'
+    return 'multipart/form-data; boundary=test',body
+
+
+class MockEndpoints:
+    def __init__(self): self.requests=[];self.fail_purchase=False
+    def __call__(self,method,url,headers,payload=None):
+        self.requests.append((method,url,headers,payload))
+        if url.endswith('/oauth2/v3/token'): result={'access_token':'SYNTHETIC-OAUTH'}
+        elif url.endswith('/payments/v3/payment-authorization'): result={'paymentAuthorizationToken':'SYNTHETIC-PAYMENT'}
+        elif '/addresses/v3/address?' in url: result={'address':{'streetAddress':'45 L ST SW','city':'WASHINGTON','state':'DC','ZIPCode':'20024'}}
+        elif url.endswith('/prices/v3/total-rates/search'): result={'rateOptions':[{'totalPrice':7.50}]}
+        elif url.endswith('/labels/v3/label') and method=='DELETE':result={'status':'CANCELED','trackingNumber':'SYNTHETIC-TRACK'}
+        elif url.endswith('/labels/v3/label') or url.endswith('/labels/v3/label-reprint'):
+            if self.fail_purchase and url.endswith('/label'): raise TimeoutError('synthetic timeout after carrier may have charged')
+            return multipart()
+        elif '/tracking/v3/tracking/' in url:result={'trackingNumber':'SYNTHETIC-TRACK','statusSummary':'Synthetic test status'}
+        else:raise AssertionError('Unexpected endpoint: '+url)
+        return 'application/json',json.dumps(result).encode()
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.http=MockEndpoints()
+        self.config=json.loads((Path(__file__).resolve().parents[1]/'usps.tem.example.json').read_text())
+        self.carrier=USPS(self.config,send=self.http)
+        self.box={'id':'box','purchase_id':'00000000-0000-4000-8000-000000000001','postage':'approved','version':2,
+          'details':{'to_address':self.config['from_address'],'service':'USPS_GROUND_ADVANTAGE','weight_oz':20,'length':9,'width':6,'height':3,'mailing_date':'2026-12-01'}}
+    def test_three_services_and_measurements(self):
+        for service in ['USPS_GROUND_ADVANTAGE','PRIORITY_MAIL','PRIORITY_MAIL_EXPRESS']:
+            self.box['details']['service']=service
+            q=self.carrier.quote(self.box)
+            self.assertEqual(q['amount'],'7.50');self.assertEqual(q['service'],service)
+            self.assertEqual(q['payload']['packageDescription']['weight'],1.25)
+            self.assertEqual(q['payload']['imageInfo']['labelType'],'4X6LABEL')
+    def test_default_access_quote_does_not_request_labels_or_payments(self):
+        self.carrier.quote(self.box)
+        self.assertFalse(any('/payments/' in u or '/labels/' in u for _,u,_,_ in self.http.requests))
+
+    def test_purchase_exact_approved_payload(self):
+        self.box['quote']=self.carrier.quote(self.box)
+        receipt=self.carrier.purchase(self.box)
+        self.assertEqual(base64.b64decode(receipt['pdf_base64']),PDF)
+        req=self.http.requests[-1]
+        self.assertEqual(req[2]['X-Idempotency-Key'],self.box['purchase_id'])
+        self.assertEqual(req[2]['X-Payment-Authorization-Token'],'SYNTHETIC-PAYMENT')
+        self.assertEqual(req[3],self.box['quote']['payload'])
+    def test_timeout_never_retries_purchase(self):
+        self.box['quote']=self.carrier.quote(self.box);self.http.fail_purchase=True
+        packets=[]
+        def call(p):
+            packets.append(p)
+            return self.box if p['action']=='next' else {'ok':True}
+        with self.assertRaises(TimeoutError):run_one(call,self.carrier)
+        self.assertEqual(packets[0],{'action':'next'})
+        self.assertEqual(packets[-1]['action'],'error')
+        self.assertEqual(sum(url.endswith('/labels/v3/label') for _,url,_,_ in self.http.requests),1)
+    def test_reconcile_only_retrieves(self):
+        packets=[]
+        reconcile(lambda p:packets.append(p),self.carrier,self.box)
+        self.assertTrue(self.http.requests[-1][1].endswith('/labels/v3/label-reprint'))
+        self.assertEqual(packets[-1]['action'],'purchased')
+        self.assertFalse(any(url.endswith('/labels/v3/label') for _,url,_,_ in self.http.requests))
+    def test_purchase_persisted_before_return(self):
+        self.box['quote']=self.carrier.quote(self.box)
+        packets=[]
+        def call(p):
+            packets.append(p)
+            return self.box if p['action']=='next' else {'ok':True}
+        self.assertTrue(run_one(call,self.carrier));self.assertEqual(packets[-1]['action'],'purchased')
+        self.assertEqual(packets[-1]['purchase_id'],self.box['purchase_id'])
+    def test_no_job_no_network(self):
+        self.assertFalse(run_one(lambda p:{},self.carrier));self.assertEqual(self.http.requests,[])
+    def test_cancel_and_tracking(self):
+        self.assertEqual(self.carrier.cancel(self.box['purchase_id'])['status'],'CANCELED')
+        self.assertEqual(self.carrier.tracking('SYNTHETIC-TRACK')['trackingNumber'],'SYNTHETIC-TRACK')
+    def test_production_blocked(self):
+        with self.assertRaises(ValueError):USPS(self.config|{'environment':'production'})
+    def test_bad_media_requires_reconciliation(self):
+        with self.assertRaises(ValueError):label_response('application/json',b'{}')
+    def test_money_is_exact(self):
+        for value in ['NaN','-1','1.001','Infinity']:
+            with self.assertRaises(ValueError):money(value)
+
+if __name__=='__main__':unittest.main()
