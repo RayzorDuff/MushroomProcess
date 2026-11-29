@@ -56,9 +56,9 @@ assert.strictEqual(
 );
 
 assert.strictEqual(context.printTargetForSource('steri_sheet', ''), 'ZEBRA');
-assert.strictEqual(context.printTargetForSource('product', 'freezer_tray'), 'TRAYS');
-assert.strictEqual(context.printTargetForSource('product', 'fresh_tray'), 'TRAYS');
-assert.strictEqual(context.printTargetForSource('product', 'fresh_mushrooms'), 'TRAYS');
+assert.strictEqual(context.printTargetForSource('product', 'freezer_tray'), 'ZEBRA');
+assert.strictEqual(context.printTargetForSource('product', 'fresh_tray'), 'ZEBRA');
+assert.strictEqual(context.printTargetForSource('product', 'fresh_mushrooms'), 'ZEBRA');
 assert.strictEqual(context.printTargetForSource('product', 'freezedriedmushrooms'), 'ZEBRA');
 assert.strictEqual(context.printTargetForSource('lot', 'fruiting_block'), 'ZEBRA');
 

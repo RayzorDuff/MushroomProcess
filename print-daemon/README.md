@@ -318,7 +318,7 @@ NOCODB_AUTO_RESOLVE_IDS=true
 PRINT_QUEUE_WRITE_ID_FIELD=nocopk
 
 PRINT_TARGET_FIELD=print_target
-PRINT_TARGET_VALUE=TRAYS
+PRINT_TARGET_VALUE=ZEBRA
 PRINTER_NAME=Your_CUPS_Printer_Queue_Name
 
 LABEL_WIDTH_IN=4
@@ -375,42 +375,33 @@ Notes:
 From PowerShell in the daemon directory on Windows, or from Terminal on macOS:
 ### Multi-instance (two printers / one host)
 
-If you want **two daemons on the same Windows machine** (e.g., one for trays on the JD-268 and one for everything else on the Zebra GK420t), use **two separate env files** and a unique `DAEMON_INSTANCE_ID` for each.
+All production labels, including freezer trays and fresh mushrooms, now share the
+existing `ZEBRA` queue token (4 × 2 production media). Use one production instance:
 
-Example:
+```dotenv
+DAEMON_INSTANCE_ID=production-labels
+QUEUE_VIEW=Queue_All
+PRINT_TARGET_FIELD=print_target
+PRINT_TARGET_VALUE=ZEBRA
+PRINTER_NAME=Zebra GK420t
+ENABLE_STERI_SHEETS=true
+STERI_SHEET_PRINTER=Your Letter Printer
+```
 
-- `.env.trays`  
-  - `DAEMON_INSTANCE_ID=trays`
-  - `QUEUE_VIEW=Queue_All_Trays` *(or)* `PRINT_TARGET_VALUE=TRAYS`
-  - `PRINTER_NAME=JD-268BT_Bluetooth`
-  - `ENABLE_STERI_SHEETS=false`
-
-- `.env.labels`  
-  - `DAEMON_INSTANCE_ID=labels`
-  - `QUEUE_VIEW=Queue_All_but_Trays` *(or)* `PRINT_TARGET_VALUE=ZEBRA`
-  - `PRINTER_NAME=Zebra GK420t`
-  - `ENABLE_STERI_SHEETS=true`
-  - `STERI_SHEET_PRINTER=Your Letter Printer`
-
-Run each instance:
+Stop the old tray instance before applying migration 065. Remove category-excluding
+view/filter settings from the Zebra instance. The JD-268BT remains stopped and
+reserved for future 4 × 6 shipping stock; this change does not enable shipping.
+Do not run two consumers of the same queue. Existing printer locks, rendering,
+status updates and Error → Queued retry behavior are unchanged.
 
 ```powershell
-.\Start-PrintDaemon.ps1 -EnvFile .env.trays  -InstanceId trays
-.\Start-PrintDaemon.ps1 -EnvFile .env.labels -InstanceId labels
+.\Start-PrintDaemon.ps1 -EnvFile .env.labels -InstanceId production-labels
 ```
 
-The daemon creates per-instance log/PDF directories and uses lock files to prevent printer collisions. On macOS, the same `--env-file` argument works from Terminal; the PowerShell helper scripts are not required for foreground use.
+See [printer reassignment runbook](../doc/production-printer-reassignment.md) for
+staging acceptance, deployment and rollback. `Printed` is the existing driver
+submission status; verify the physical label separately.
 
-
-```powershell
-node .\print-daemon.js
-```
-
-macOS:
-
-```bash
-node ./print-daemon.js --env-file .env.trays
-```
 
 The script:
 
