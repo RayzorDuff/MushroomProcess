@@ -134,9 +134,12 @@ No Docker/Appsmith/native PostgreSQL executable is available in this development
 environment. The actual application was rendered and contract-tested, but has not
 been imported or clicked in a running Appsmith instance. This remains an acceptance
 blocker, not a claim of completed browser testing. Physical JD-268BT compatibility,
-4 × 6 stock, readable barcode and Zebra regression acceptance require authorization.
-USPS business account, OAuth, Labels/Payments privileges, payment arrangement,
-credit-card funding eligibility and TEM/production approval remain unverified.
+readable barcode and Zebra regression acceptance require authorization.
+The operator reports the existing approved DANK MUSHROOMS developer application
+(Default Access), Ready to Ship location and available JADENS 4 × 6 stock. Reuse
+existing private credentials without changing Woo rates. Labels/Payments/Pickup
+access, payment-account confirmation and TEM/production acceptance remain pending;
+see integrations/shipping/README.md for the full November 29 onboarding update.
 No real purchase, pickup, printer or production service was touched.
 
 ## Backup, restore and rollback

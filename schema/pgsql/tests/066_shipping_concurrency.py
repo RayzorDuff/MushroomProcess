@@ -53,9 +53,22 @@ with psycopg.connect(autocommit=True) as db:
         try:
             with tempfile.TemporaryDirectory() as work:
                 dump=Path(work)/'synthetic.dump'
-                subprocess.run(['pg_dump','-Fc','--no-owner','--no-privileges','-f',str(dump)],check=True,capture_output=True)
+                container=os.environ.get('MP_TEST_POSTGRES_CONTAINER')
+                if container:
+                    prefix=['docker','exec','-i',container]
+                    result=subprocess.run(prefix+['pg_dump','-U',os.environ['PGUSER'],'-d',os.environ['PGDATABASE'],'-Fc','--no-owner','--no-privileges'],capture_output=True,check=True)
+                    dump.write_bytes(result.stdout)
+                else:
+                    subprocess.run(['pg_dump','-Fc','--no-owner','--no-privileges','-f',str(dump)],check=True,capture_output=True)
                 subprocess.run(['createdb',restored],check=True,capture_output=True);created=True
-                subprocess.run(['pg_restore','--exit-on-error','--no-owner','--no-privileges','-d',restored,str(dump)],check=True,capture_output=True)
+                try:
+                    if container:
+                        subprocess.run(prefix+['pg_restore','-U',os.environ['PGUSER'],'--exit-on-error','--no-owner','--no-privileges','-d',restored],input=dump.read_bytes(),check=True,capture_output=True)
+                    else:
+                        subprocess.run(['pg_restore','--exit-on-error','--no-owner','--no-privileges','-d',restored,str(dump)],check=True,capture_output=True)
+                except subprocess.CalledProcessError as error:
+                    print(error.stderr.decode(errors='replace')[-4000:])
+                    raise
                 query="SELECT b.id,b.purchase_id,b.postage,b.print_state,b.label_sha256,encode(digest(b.label_pdf,'sha256'),'hex'),j.token,c.amount FROM mp_shipping_boxes b JOIN mp_shipping_print_jobs j ON j.box_id=b.id JOIN mp_shipping_cost_events c ON c.box_id=b.id WHERE b.id=%s"
                 original=db.execute(query,(box,)).fetchone()
                 with psycopg.connect(dbname=restored,autocommit=True) as copy:
