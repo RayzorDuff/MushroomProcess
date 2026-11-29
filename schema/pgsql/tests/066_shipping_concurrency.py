@@ -50,6 +50,7 @@ with psycopg.connect(autocommit=True) as db:
         # and label checksum. No worker runs on the restored database.
         restored='shipping_restore_066'
         created=False
+        roles=[]
         try:
             with tempfile.TemporaryDirectory() as work:
                 dump=Path(work)/'synthetic.dump'
@@ -73,10 +74,20 @@ with psycopg.connect(autocommit=True) as db:
                 original=db.execute(query,(box,)).fetchone()
                 with psycopg.connect(dbname=restored,autocommit=True) as copy:
                     assert copy.execute(query,(box,)).fetchone()==original
+                    for name in ['shipping_operator_066','shipping_worker_066','shipping_daemon_066']:
+                        db.execute('CREATE ROLE '+name+' NOLOGIN');roles.append(name)
+                    grants=Path(__file__).resolve().parents[1]/'operations/066_shipping_grants.sql'
+                    subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-d',restored,
+                        '-v','operator_role='+roles[0],'-v','worker_role='+roles[1],'-v','daemon_role='+roles[2],'-f',str(grants)],check=True,capture_output=True)
+                    for function in ['mp_shipping_action','mp_shipping_worker','mp_shipping_print']:
+                        assert not copy.execute("SELECT has_function_privilege('public',%s,'EXECUTE')",(function+'(jsonb)',)).fetchone()[0]
+                    assert copy.execute("SELECT has_function_privilege('shipping_worker_066','mp_shipping_worker(jsonb)','EXECUTE')").fetchone()[0]
+                    assert not copy.execute("SELECT has_function_privilege('shipping_operator_066','mp_shipping_worker(jsonb)','EXECUTE')").fetchone()[0]
                     assert copy.execute("SELECT mp_shipping_worker('{\"action\":\"next\"}')").fetchone()[0]=={}
                     assert copy.execute("SELECT mp_shipping_print('{\"action\":\"claim\",\"daemon\":\"restored\"}')").fetchone()[0]=={}
         finally:
             if created:subprocess.run(['dropdb',restored],check=True,capture_output=True)
+            for role in roles:db.execute('DROP ROLE '+role)
         for function in ['mp_shipping_action','mp_shipping_worker','mp_shipping_print']:
             assert not db.execute("SELECT has_function_privilege('public',%s,'EXECUTE')",(function+'(jsonb)',)).fetchone()[0]
         print('Concurrent approval/purchase/print claims, native backup/restore identities/checksum and PUBLIC privilege tests passed.')
