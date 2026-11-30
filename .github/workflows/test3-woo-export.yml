@@ -1,0 +1,39 @@
+name: Regenerate reviewed Test3 Woo export
+on:
+  push:
+    branches: ['feature/test3-woo-edit-origin']
+    paths:
+      - 'appsmith/woo_fulfillment_ui.js'
+      - 'appsmith/woo_fulfillment_smoke.js'
+      - 'scripts/render_woo_fulfillment_page.py'
+      - '.github/workflows/test3-woo-export.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  regenerate:
+    if: github.ref == 'refs/heads/feature/test3-woo-edit-origin'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify reviewed source and regenerate its canonical export
+        run: |
+          node appsmith/woo_fulfillment_smoke.js
+          node appsmith/fulfillment_provider_neutral_smoke.js
+          python3 scripts/render_woo_fulfillment_page.py --output /tmp/test3-woo.json
+          cp /tmp/test3-woo.json appsmith/MushroomProcess.json
+          python3 scripts/render_woo_fulfillment_page.py --output /tmp/test3-woo-repeat.json
+          cmp appsmith/MushroomProcess.json /tmp/test3-woo-repeat.json
+          git diff --check
+      - name: Publish only the reviewed development artifact
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add appsmith/MushroomProcess.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: regenerate reviewed Test3 Woo export'
+            git push
+          fi

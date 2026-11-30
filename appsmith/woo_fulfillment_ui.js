@@ -106,8 +106,12 @@ export default {
     try {
       const result = await apiWooOpenOrder.run({external_order_id: orderId});
       const link = typeof result === 'string' ? JSON.parse(result) : result;
+      // A Test3 UI must open only the isolated store, never the production store.
+      const appHost = String(appsmith.URL?.hostname || '').toLowerCase();
+      const wordpressOrigin = ['appsmith-test3.dankmushrooms.net', '127.0.0.1', 'localhost'].includes(appHost)
+        ? 'https://shop-test3.dankmushrooms.net' : 'https://dankmushrooms.net';
       if (!link || String(link.id) !== orderId ||
-          typeof link.edit_url !== 'string' || !link.edit_url.startsWith('https://dankmushrooms.net/wp-admin/')) {
+          typeof link.edit_url !== 'string' || !link.edit_url.startsWith(wordpressOrigin + '/wp-admin/')) {
         throw new Error('The Woo order link service did not return a valid link for this order.');
       }
       if (String(this.order().order_id) !== orderId) return showAlert('Order selection changed. Click Open order again.','warning');
