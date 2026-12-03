@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Route tray and fresh production labels to the existing Zebra production queue, reserving the shipping printer for separate 4 × 6 media.
+
 - Reconcile the product overview, installation, production user guide, administration and maintained engineering contracts under one docs/ tree.
 - Preserve original source records and phase release notes with indexed hashes/revisions; remove obsolete doc/ and active page-planning copies after updating consumers.
 - Move the canonical changelog and deployment inventory consumers atomically; add documentation/source/archive integrity checks. Runtime version and application artifacts remain unchanged.

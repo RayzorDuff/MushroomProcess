@@ -31,3 +31,46 @@ This contacts NocoDB for table resolution but does not claim/change jobs. Once a
 Labels derive stable Product/Lot scan identifiers, not old Airtable public-link fields. Configure a reviewed `QR_RESOLVER_BASE_URL` for the environment and the corresponding authenticated/internal versus public routing. The resolver needs published Appsmith Lot/Product destinations and provider mappings. Missing/ambiguous mappings must fail visibly rather than route arbitrarily. Label creation does not prove every public QR route is accepted.
 
 If output is missing, inspect queue status, NocoDB access, read/write table identities, exact printer name, media and OS job/error state. Preserve failed PDFs/logs privately. Resolve the cause before a deliberate retry; a spooler retry and a new queue job can both print the same label.
+
+## Production printer routing
+
+All production lot, product, freezer tray and fresh mushroom labels share the `ZEBRA` queue route and 4 × 2 media. The JD-268BT is reserved for carrier-issued 4 × 6 labels; this routing change does not enable shipping. Preserve the separate sterilizer sheet printer.
+
+### Deployment after authorization
+
+Do this on isolated staging first. Back up the database and both daemon env files.
+Stop both tray and Zebra daemon services and let in-flight work finish. Keep the
+former tray service stopped. Apply only the incremental migration to an installed
+database; never rebuild it from the baseline scripts.
+
+```sh
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/065_production_printer_routing.sql
+```
+
+Use `QUEUE_VIEW=Queue_All`, `PRINT_TARGET_VALUE=ZEBRA`, and the installed spooler
+name for `PRINTER_NAME` (normally `Zebra GK420t`). Remove filters that exclude trays.
+Preserve the existing 4 × 2 media, orientation, sheet printer and rendering settings.
+For NocoDB v3 refresh its external-view metadata if necessary. Recheck configuration:
+
+```powershell
+node .\print-daemon\print-daemon.js --env-file .env.labels --check-config
+```
+
+Start just the Zebra production instance. The old `TRAYS` Appsmith filter will be
+empty; use All or Zebra. Airtable is retained compatibility only: if it is still in
+use, update its computed routing to ZEBRA before enabling this daemon version.
+
+### Acceptance and rollback
+
+Physical acceptance is pending explicit authorization: verify tray, fresh, lot,
+standard and info labels on Zebra, scan barcodes, force a printer error, then retry
+the same job through the existing queue action. Confirm JD-268BT receives no jobs.
+Queue `Printed` means driver submission, not confirmed physical output.
+
+To roll back, stop the daemon, run the scoped SQL below and restore both prior env
+files and the previous daemon version. The SQL refuses to overwrite later view
+changes. Restart the former services only after their old routing is restored.
+
+```sh
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/065_production_printer_routing.sql
+```

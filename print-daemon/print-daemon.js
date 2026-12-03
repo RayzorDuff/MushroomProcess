@@ -502,11 +502,8 @@ function buildNocoV3QueueWhere(
 }
 
 function printTargetForSource(sourceKind, itemCategory) {
-  const kind = String(sourceKind || '').trim().toLowerCase();
-  const category = String(toFlat(itemCategory) || '').trim().toLowerCase();
-
-  if (kind === 'steri_sheet') return 'ZEBRA';
-  if (['fresh_mushrooms', 'freezer_tray', 'fresh_tray'].includes(category)) return 'TRAYS';
+  // ZEBRA is the existing queue token for all 4x2 production media.
+  // Keep it stable for installed filters; JD-268BT is reserved for shipping.
   return 'ZEBRA';
 }
 
