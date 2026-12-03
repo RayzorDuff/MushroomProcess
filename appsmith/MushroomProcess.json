@@ -39047,31 +39047,79 @@
                   "parentColumnSpace": 20.25,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "groupButtons.groupButton1.buttonColor"
+                    },
+                    {
+                      "key": "groupButtons.groupButton1.onClick"
                     },
                     {
                       "key": "groupButtons.groupButton2.buttonColor"
                     },
                     {
+                      "key": "groupButtons.groupButton2.onClick"
+                    },
+                    {
                       "key": "groupButtons.groupButton3.buttonColor"
+                    },
+                    {
+                      "key": "groupButtons.groupButton3.menuItems.menuItem1.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton3.menuItems.menuItem2.onClick"
                     },
                     {
                       "key": "groupButtons.groupButton4.buttonColor"
                     },
                     {
+                      "key": "groupButtons.groupButton4.menuItems.menuItem1.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton4.menuItems.menuItem2.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton4.menuItems.menuItem3.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton4.menuItems.menuItem4.onClick"
+                    },
+                    {
                       "key": "groupButtons.groupButton5.buttonColor"
+                    },
+                    {
+                      "key": "groupButtons.groupButton5.onClick"
                     },
                     {
                       "key": "groupButtons.groupButton6.buttonColor"
                     },
                     {
+                      "key": "groupButtons.groupButton6.menuItems.menuItem1.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton6.menuItems.menuItem2.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton6.menuItems.menuItem3.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton6.menuItems.menuItem4.onClick"
+                    },
+                    {
                       "key": "groupButtons.groupButton7.buttonColor"
+                    },
+                    {
+                      "key": "groupButtons.groupButton7.onClick"
                     },
                     {
                       "key": "groupButtons.groupButton8.buttonColor"
                     },
                     {
-                      "key": "borderRadius"
+                      "key": "groupButtons.groupButton8.menuItems.menuItem1.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton8.menuItems.menuItem2.onClick"
                     }
                   ],
                   "leftColumn": 0.0,
@@ -43427,31 +43475,79 @@
                   "parentColumnSpace": 20.25,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "groupButtons.groupButton1.buttonColor"
+                    },
+                    {
+                      "key": "groupButtons.groupButton1.onClick"
                     },
                     {
                       "key": "groupButtons.groupButton2.buttonColor"
                     },
                     {
+                      "key": "groupButtons.groupButton2.onClick"
+                    },
+                    {
                       "key": "groupButtons.groupButton3.buttonColor"
+                    },
+                    {
+                      "key": "groupButtons.groupButton3.menuItems.menuItem1.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton3.menuItems.menuItem2.onClick"
                     },
                     {
                       "key": "groupButtons.groupButton4.buttonColor"
                     },
                     {
+                      "key": "groupButtons.groupButton4.menuItems.menuItem1.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton4.menuItems.menuItem2.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton4.menuItems.menuItem3.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton4.menuItems.menuItem4.onClick"
+                    },
+                    {
                       "key": "groupButtons.groupButton5.buttonColor"
+                    },
+                    {
+                      "key": "groupButtons.groupButton5.onClick"
                     },
                     {
                       "key": "groupButtons.groupButton6.buttonColor"
                     },
                     {
+                      "key": "groupButtons.groupButton6.menuItems.menuItem1.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton6.menuItems.menuItem2.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton6.menuItems.menuItem3.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton6.menuItems.menuItem4.onClick"
+                    },
+                    {
                       "key": "groupButtons.groupButton7.buttonColor"
+                    },
+                    {
+                      "key": "groupButtons.groupButton7.onClick"
                     },
                     {
                       "key": "groupButtons.groupButton8.buttonColor"
                     },
                     {
-                      "key": "borderRadius"
+                      "key": "groupButtons.groupButton8.menuItems.menuItem1.onClick"
+                    },
+                    {
+                      "key": "groupButtons.groupButton8.menuItems.menuItem2.onClick"
                     }
                   ],
                   "leftColumn": 0.0,
