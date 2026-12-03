@@ -1,0 +1,19 @@
+name: Documentation integrity
+on:
+  pull_request:
+    paths: ['**/*.md', 'docs/**', 'doc/**', '**/*HANDOFF*', 'appsmith/spec/**', 'config/deployment/**', 'releases/**', 'scripts/check_documentation.py', 'scripts/prepare_release.py', '.github/workflows/documentation.yml']
+permissions:
+  contents: read
+jobs:
+  documentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 scripts/check_documentation.py
+      - run: python3 scripts/prepare_release.py --check
+      - run: git diff --check

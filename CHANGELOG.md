@@ -1,0 +1,28 @@
+# Changelog
+
+Meaningful milestones are summarized here. The [complete original changelog](docs/engineering/archive/source/doc/CHANGELOG.md) retains every earlier entry and its wording; [release records](releases/README.md) preserve exact phase identities and provenance.
+
+## [Unreleased]
+
+- Reconcile the product overview, installation, production user guide, administration and maintained engineering contracts under one docs/ tree.
+- Preserve original source records and phase release notes with indexed hashes/revisions; remove obsolete doc/ and active page-planning copies after updating consumers.
+- Move the canonical changelog and deployment inventory consumers atomically; add documentation/source/archive integrity checks. Runtime version and application artifacts remain unchanged.
+
+## [1.3.0] - 2026-12-03
+
+- Consolidate provider-neutral commerce admission, shared inventory publication and replay/partial-fulfillment safeguards.
+- Add current Woo order/item selection, matching inventory search and atomic physical Product/whole-Lot assignment while retaining lineage and reservation integrity.
+- Harden Product identifiers, fulfillment search/performance, prepared direct SQL and explicit environment-aware WordPress order links.
+- Preserve cultivation, recipes, reporting and labeling; repair Products navigation registrations without changing action identity.
+- Keep carrier handoff, financial posting and full provider lifecycle acceptance separate from assignment.
+
+## [1.2.0] - 2026-08-13
+
+- Establish a PostgreSQL/Appsmith operational baseline beyond the final Airtable reference, with recipe administration, reconciliation, stable QR routing and canonical reporting.
+- Retain Ecwid/Clover compatibility while defining provider-neutral integration boundaries.
+
+## [1.1.0] - 2026-08-05
+
+- Preserve the final Airtable migration/parity boundary and the PostgreSQL operational foundation.
+
+Detailed cultivation, harvest, printing and historical test/acceptance work remains in the original changelog rather than a competing current deployment chronology.
