@@ -1,15 +1,40 @@
-# Shipping stages — issue #127
+# Orders and fulfillment
 
-## Scope and release gates
+MushroomProcess owns physical inventory, lineage and operational availability. ERPNext owns reviewed commercial content and accounting documents; storefronts capture orders and customer-facing delivery information. RootedOps owns the shared authenticated intake/accounting adapters. Use its [commerce guide](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md) for that side of the integration.
 
-Printer routing is independently reviewed in #128. Migration 066 and the shipping
-renderer are independently based on main, with no dependency on migration 065.
-They add operational boxes around the existing 064 assignment ledger. No second
-stock authority exists: preparation, postage, printing, handover and delivery do
-not call inventory movement functions. Existing reservation and lineage records
-remain authoritative. The legacy `fulfilled` flag means inventory assignment is
-complete; it is not carrier delivery. Commerce dispatch receipts start at actual
-handover only, for each assignment in the physical box.
+## Assign inventory to a Woo order
+
+1. On **Fulfillment**, choose **Load Woo orders** and select the intended order. Review customer, date and purchased items. The current list shows at most the newest 100 orders and warns when truncated.
+2. Select a purchased item and review required, assigned and remaining quantities. An intake/payment/accounting review warning blocks assignment; it is not a request to recreate or manually mark the order paid.
+3. Select the actual delivery method: shipping, pickup or local delivery. Use **Search matching stock**, select the correct eligible unit and **Assign selected product**, or **Scan QR and assign** for a Product/sellable whole Lot.
+4. Review the assignment result and refreshed progress. Partial assignment leaves remaining units open. The order and purchased line are retained for repeated scans where still applicable.
+5. On the rendered shipping application, use **Continue fulfillment** to move to the appropriate shipment stage. The published baseline retains **Open order in WordPress** until the rendered application is separately accepted and promoted.
+
+Assignment revalidates the order, line, pool/specification and current unit availability. It moves that unit to MP's Shipped location and converts its reservation in the same transaction, recording unit/operator/time and a stable receipt. Retrying the same unit/order/line/method returns the existing assignment; changing identity fails. Do not assign an additional unit after an uncertain response before inspecting the receipt.
+
+**Shipped in MP is the inventory boundary here, not proof of carrier handoff or delivery.** Assignment leaves `handoff_at` unset, enqueues no Woo/ERP delivery, posts no payment/accounting and buys no postage; the shipping extension queues delivery receipts at actual handover. The old dispatch API's label/tracking checks remain for existing callers; they are not a new action on this page. Do not bypass Woo completion-proof guards merely to make an order appear complete.
+
+Cash receipt, Clover matching and detailed legacy shipment forms are absent from the current canonical Fulfillment page. Cash orders need their independently reviewed receipt/accounting flow before inventory assignment becomes eligible. Unlike-product substitutions, destructive unassignment and automatic returns are not supported by this interface.
+
+## Maintain catalogs and availability
+
+Maintain reviewed ERP Item/SKU and MP ecommerce mappings before enabling publication. A MushroomProcess Item alone cannot identify every sellable strain/packaging variant. The ecommerce administration navigation destination is disabled; use reviewed administration and native ERP forms, not a promised mapping wizard.
+
+Shared inventory uses reviewed specification pools and a selected owner. Keep gross physical counts, ledger reservations, legacy holds and published provider stock distinct. The current Ecwid compatibility path uses initialized finite-stock readback and durable delta receipts. Do not reset its baseline after sales, resend uncertain deltas or enable an old absolute-stock writer beside it. Unknown provider outcome requires reconciliation against its existing receipt. Switching a pool owner is a guarded reviewed operation, not an operator stock adjustment.
+
+Woo order snapshots and payment/accounting evidence arrive through trusted adapters. A Woo completed flag does not create inventory movement; a refund does not restock a Product. Partial refunds, changed commercial lines, ambiguous mapping and identity drift require review. Keep outstanding holds and assignments while diagnosing a failed worker.
+
+## Legacy and financial boundaries
+
+Legacy Ecwid allocation and explicit dispatch functions remain for established callers. Allocation does not itself move a unit; dispatch uses its stable movement reference and audited transaction. These semantics differ from current Woo assignment. Do not revive the old auto-ship-on-Assign API from archived instructions.
+
+Cash receipts are explicit full-amount evidence, separate from packing, dispatch and Clover capture. A trusted accounting worker acknowledges committed ERP references; a bank deposit is later cash transfer/reconciliation, not another sale. Split tender, refunds, fees, settlement, carrier authorization and unattended complete end-to-end operation are not established merely by these contracts. Configure roles, credentials, workers and provider acceptance separately. Never test with completed real orders or historical stock movements.
+
+Implementation and retry/locking invariants are in [commerce specifications](../engineering/specifications/commerce.md); upgrades follow [Upgrading](../UPGRADING.md).
+
+## Shipment preparation and handover
+
+The shipping extension requires separate staging acceptance before production adoption. Manual shipment recording does not require carrier credentials.
 
 Four interfaces use the actual existing Appsmith application:
 
@@ -34,23 +59,7 @@ Manual pickup notes never imply handover. Local delivery/collection needs no USP
 access. Replacement requires confirmed cancellation/refund, release of unused box
 membership with a reason, then a new box/purchase identity and fresh approval.
 
-## Inspection baseline
-
-Inspected MushroomProcess `80aeb1d` and RootedOps `f05e039` at main: migrations
-052/054–064, the full 9.6 MB Appsmith export and its Woo renderer, native n8n Woo
-list/pick/dispatch workflows, daemon printer backends/retry behavior, RootedOps
-`mp_publication.py`, shipment reconciliation, ERP fulfillment receipts and
-`rootedops-fulfillment.php`. Existing Woo compatibility bridge supports per-movement
-quantities/tracking and partial completion. The installed Woo version/native
-fulfillment API has not been inspected: no production access was used. Keep the
-existing bridge until isolated installed-version acceptance chooses otherwise.
-
-The authorized server-side Woo order list supplies shipping address, checkout
-service title and customer shipping charge. No extra WordPress operator sign-in.
-The legacy `danks.store` values remaining in queries are existing ledger site keys,
-not new hostnames. No domain is created and no DNS is changed.
-
-## Isolated installation only
+### Isolated installation and configuration
 
 The following are commands to review/run on a disposable staging deployment after
 its normal baseline through 064. Do not run the baseline on an installed database.
@@ -96,7 +105,7 @@ one-page media validation and no scaling. Production queue consumers skip shippi
 artifacts; the shipping callback claims them atomically. Do not run an old daemon
 version against a queue containing shipping jobs.
 
-## Retry and recovery
+### Retry and recovery
 
 Postage approval is a durable separate transition. A server worker commits a
 purchase claim before HTTP. `purchasing` and `uncertain` are never selected for
@@ -119,27 +128,7 @@ refund was requested. Confirmed refunds require carrier evidence. ERP posting an
 account mapping are a separate RootedOps integration gate; inspect acknowledgement
 and error fields before treating them as accounted.
 
-## Verification and blockers
-
-Supplemental isolated PGlite PostgreSQL tests exercise a clean schema build, two
-boxes, partial order handover, prevention of shared unit membership, stale/changed
-amount rejection, one purchase claim, uncertain recovery, failed printing/reprint,
-manual purchase, local delivery/collection, cancellation/refund replay, no extra
-stock decrement and absence of PUBLIC callback permissions. Native PostgreSQL 16
-CI runs the lifecycle and simultaneous approval/claim tests. Six tests render the
-actual Appsmith export, execute its next-stage collection and compare all unrelated
-source pages/actions/datasources. Existing production smoke suites remain required.
-
-No Docker/Appsmith/native PostgreSQL executable is available in this development
-environment. The actual application was rendered and contract-tested, but has not
-been imported or clicked in a running Appsmith instance. This remains an acceptance
-blocker, not a claim of completed browser testing. Physical JD-268BT compatibility,
-4 × 6 stock, readable barcode and Zebra regression acceptance require authorization.
-USPS business account, OAuth, Labels/Payments privileges, payment arrangement,
-credit-card funding eligibility and TEM/production approval remain unverified.
-No real purchase, pickup, printer or production service was touched.
-
-## Backup, restore and rollback
+### Backup, restore and rollback
 
 All authoritative label bytes, box/unit membership, costs, print-attempt links and
 audit data live in the MP PostgreSQL database. RootedOps' existing complete
@@ -157,3 +146,7 @@ the private webhook, restore the prior Appsmith/n8n exports and daemon version
 for paid labels, refunds and audits; revoking callback grants disables use without
 deleting evidence. The rollback SQL permits schema removal only when no boxes
 exist. Never restore an old whole database over live inventory to undo this feature.
+
+### Acceptance before promotion
+
+Verify actual Appsmith import/browser navigation, installed Woo API compatibility, isolated restore, physical 4 × 6 barcode output and Zebra regression. Native PostgreSQL lifecycle/concurrency and synthetic renderer tests do not establish those gates. Carrier account, OAuth, payment arrangement, Labels/Payments privileges and TEM/production approval are separate. Automated pickup and tracking polling are not included.

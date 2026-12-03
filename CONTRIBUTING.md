@@ -1,82 +1,25 @@
-# Contributing
+# Contributing to MushroomProcess
 
-This repository maintains the MushroomProcess Airtable parity implementation, PostgreSQL schema and workflow functions, Appsmith application, n8n integrations, and print tooling.
+Start with [Development](docs/DEVELOPMENT.md), [Architecture](docs/ARCHITECTURE.md) and the maintained [specifications](docs/SPEC.md). Current production behavior is PostgreSQL/Appsmith/n8n; Airtable material is historical parity reference.
 
-git clone https://github.com/RayzorDuff/MushroomProcess.git
+## Branches and review
 
-## Branching
-- **main**: stable, reviewed scripts (deploy-ready).
-- **production**: the current deployed operational codebase (PostgreSQL, Appsmith, n8n, print tooling and retained Airtable compatibility).
-- **feature/***: proposals or updates; open PRs into **main**.
+`main` contains reviewed development source. `production` represents operational promotion history; it is not automatically the same as main or the installed host. Compare both and preserve unreconciled operational fixes before new runtime changes. Check patch equivalence before replaying commits with different identities. Use topic branches from current main; substantial/high-risk work requires a PR and final owner merge. Never replace production with an older snapshot or change it directly for ordinary features.
 
-## Workflow
-1. Branch from `main`: `git checkout -b feature/<short-topic>`
-2. Change the appropriate component. Airtable parity work lives under `/airtable`, database work under `/schema/pgsql`, Appsmith under `/appsmith`, and external workflows under `/n8n`. Do not change table or field names casually; update documentation when you do.
-3. Run formatting: `npm run lint:fix` (see ESLint/Prettier config).
-4. Commit with Conventional Commits, e.g., `feat(lc): validate syringe_count as integer ≥ 1`.
-5. Open a PR to **main** using the template. Assign a reviewer.
-6. After merge, cherry-pick to **production** or open a PR from `main` → `production` when ready to deploy.
+Choose review by risk/scope, not line count. Trivial prose and small localized low-risk fixes may use direct main commits after inspection. Features, broad restructuring/deletions, schema/data changes, integration/authentication, payments, deployment and operational changes require a topic branch and PR. Before submission inspect the complete modified/deleted/renamed list, `git diff --stat`, `git diff --check` and appropriate tests. Preserve unrelated files; document validation and rollback limits. Open ready for review and leave final merge to the owner; do not self-merge. Source merge does not authorize deployment.
 
-## Operational Workflow Architecture
+Repository workflow conventions must not be misrepresented as GitHub-enforced branch protection. If rules change, inspect actual repository enforcement rather than assuming CI/review is mandatory at the platform level.
 
-New operational workflows should prefer:
+## Implementation discipline
 
-- Postgres SQL functions
-- Appsmith-driven UI
-- explicit event logging
-- lineage preservation
+Business rules and multi-row operational effects belong in PostgreSQL functions. Preserve events, lineage, unit IDs, shared inventory locks and idempotent receipts. Use additive exact-named migrations and installed-state reconciliation; do not rebuild production from historical generated schema or data. Appsmith owns interaction/prepared inputs, n8n external/asynchronous work. Preserve published/editor parity, application/datasource/workflow identity and private bindings.
 
-Legacy Airtable automation code and discarded migration prototypes should be treated as reference material rather than primary operational logic.
+Run `make validate`, `make release-check`, `python3 scripts/check_documentation.py` and affected existing smoke/concurrency suites. Database tests use isolated synthetic targets; no real order, Product, printer or provider transaction is a general fixture. Remove obsolete advice to run a nonexistent root npm lint script; use actual CI/scripts documented in Development.
 
-Avoid duplicating business logic between:
+## Documentation and release policy
 
-- Appsmith JS
-- automation scripts
-- SQL functions
+Keep one primary `docs/` tree and update the authoritative guide when behavior changes. Current user instructions must work without previous chats or issue history. Maintain specifications, decisions, scoped acceptance and archived evidence separately. Use descriptive topic names, not a permanent rollout file per issue.
 
-Business rules should preferentially live in Postgres functions.
+Do not create CHATGPT_HANDOFF or equivalent development-session files. AI development instructions belong in AGENTS.md with linked maintained contracts. Preserve historical originals with source identities/hashes; use the consolidated lookup, not individual retired-path pointers. Keep code-adjacent technical references, schemas/fixtures and deliberate machine contracts where their consumers need them, updating dependencies atomically on relocation. Archive completed release working packets away from prominent software version notes. Credentials and private evidence remain outside Git.
 
-## Headers
-Each script has a succinct header:
-```js
-/**
- * Script: <file>
- * Version: YYYY-MM-DD.1
- * Summary: <one line>
- * Notes: Production behavior preserved; includes resilience guards.
- */
-```
-
-## Schema changes
-- If table/field names change, update `/doc/FIELD_MAP.md` and bump the version in all impacted scripts.
-- Prefer additive changes and deprecate old fields gracefully.
-
-## Testing
-- Dry-run scripts in Airtable's automation tester with realistic records.
-- For print queue logic, use a staging printer and the `Queued_Staging` view.
-
-
-## Change size, risk, and review policy
-
-Decide whether a change needs a pull request (PR) by **risk and scope**, not by a fixed line-count threshold.
-
-- **Trivial:** spelling, comments, README/CONTRIBUTING clarifications, formatting — a direct commit to `main` is allowed after checking the diff.
-- **Small, localized:** a focused syntax correction or narrow bug fix, even across a few scripts — a direct commit to `main` is allowed after relevant validation.
-- **Substantial:** features, multiple subsystems, or changes whose side effects are hard to review — use a topic branch and PR, then notify the repository owner and leave the final merge to them.
-- **High risk, regardless of lines changed:** significant file deletion/renaming, Docker/infrastructure, deployment, bootstrap/restore or backup workflows, database schema/data migration, authentication/permissions, payroll/financial processing, or production security — use a topic branch and PR. Do not push such changes straight to `main`.
-
-For any substantial/high-risk PR:
-
-1. Branch from current `main`, keep unrelated changes out, and document the scope and risk.
-2. Inspect `git diff --stat`, `git diff --check`, and the complete changed/deleted/renamed file list. Specifically verify that all deletions are intended. For broad cleanup, compare against the pre-change tree before committing.
-3. Run applicable lint, tests, validation, and build checks; record what passed and what could not be run.
-4. Open the PR, make it ready for review (not a draft), include issue references and a concise validation/rollback summary, and notify the owner with its link.
-5. **Do not self-merge:** the repository owner reviews and performs the final merge. Respond to PR review comments and revalidate as needed.
-
-## Branch protection and review limitations
-
-The `main` ruleset is intended to block branch deletion and force pushes, with active enforcement and no bypass. The baseline ruleset does **not** itself mandate PRs for substantial changes, CI checks, or conversation resolution. Those requirements above are contributor workflow conventions; do not represent them as GitHub-enforced. If CI status checks are subsequently required, configure actual reliable checks for this repository and verify the effect on direct commits. Do not rewrite protected branch history to repair a mistake.
-
-## MushroomProcess production branch policy
-
-The rules above apply to `main`. The `production` branch represents the current deployed operational codebase and requires a deliberate promotion step: make implementation changes on a topic branch from `main`, submit substantial/high-risk changes through a PR into `main`, and only then cherry-pick or promote reviewed changes into `production` when they are ready to deploy. The repository owner controls final PR merges and production promotion. Do not make feature/deployment changes directly on `production`; narrowly scoped emergency corrections require clear documentation and subsequent reconciliation to `main`. Before starting new work, compare `main` with `production`. If production contains unreconciled operational fixes, reconcile production back into main through a reviewed merge PR first, preserving newer reviewed main features. Do not replace production files with an older main snapshot. Git reconciliation does not itself deploy services or apply database migrations.
+Routine work uses Git SHAs and an Unreleased changelog entry. Only a separately reviewed formal milestone changes VERSION and versioned notes. Human release notes become the proposed GitHub announcement; engineering closeout is not its body. Published tags, source history and assets are immutable. Owner approval is required for final tagging/publication or existing release-body edits.
