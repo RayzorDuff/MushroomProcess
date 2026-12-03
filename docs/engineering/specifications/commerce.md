@@ -37,3 +37,35 @@ Tests include rollback-protected commerce SQL 052–064, admission/fulfillment/P
 Migration 066 adds physical boxes linked to existing 064 assignments; migration 065 is independent. Preparation, approval, postage, printing, handover and delivery do not create another inventory movement. Unit membership is exclusive; existing reservation/lineage identities remain authoritative. Actual handover queues per-assignment Woo/ERP receipts, not another stock decrement. The legacy fulfilled flag describes assignment, not delivery. The Woo compatibility bridge supports per-movement quantities and tracking; replacement requires installed-version acceptance. Server-side Woo order metadata supplies address, checkout service and customer shipping charge. Existing site keys must not be changed merely to rename domains.
 
 Purchase claims commit before HTTP; purchasing/uncertain cannot be reclaimed for another purchase. Approved amount mismatch blocks printing. Persisted label bytes, digest and purchase identity are immutable; reprint creates an attempt, not postage. Operator, worker and daemon roles are separate; deny PUBLIC callback execution. Cost events and confirmed refunds are independent of customer revenue and inventory; ERP mapping/acknowledgment is a separate contract. See [shipment operations](../../operations/commerce.md#shipment-preparation-and-handover). Implementation: migration 066, `appsmith/shipping_ops.js`, `scripts/render_shipping_appsmith.py`, shipping workflows and daemon. Lifecycle, concurrency and renderer tests cover synthetic behavior; browser, physical printer and carrier acceptance remain separate.
+
+## USPS adapter and purchase recovery
+
+The server-side adapter implements OAuth, address validation, three domestic service quotes, approved purchase, multipart PDF receipt extraction, original-label retrieval, cancellation and tracking. Production origins are blocked. Quote requests do not call Payments or Labels. USPS create-label is not idempotent even with the original UUID: after an uncertain outcome, retrieve the original label only. Migration 067 separates refund dispute identity from purchase identity and provides restricted worker inspection and receipt replay. Persisted bytes are reused for printing. A pending refund request is not confirmed returned funds. Grouped pickup and automatic tracking polling remain outside this increment.
+
+### Tests and provider references
+
+```sh
+python3 -m unittest discover -s integrations/shipping/tests -v
+```
+
+Synthetic endpoint tests cover all three requested domestic services, OAuth and
+Payments separation, exact approved request/UUID, multipart label extraction,
+purchase timeout without repeat, retrieval-only recovery, cancellation and tracking.
+No TEM calls with real credentials have been made. API compatibility, account
+permissions and funding remain acceptance gates; mocked success is not proof of
+USPS authorization. Native PostgreSQL lifecycle/concurrency and restored-data
+tests are separate from carrier mocks. The Appsmith runtime import, actual printer
+barcode and fresh-host restore/operator workflow still need isolated acceptance.
+
+Official specifications consulted November 29, 2026:
+
+- [Getting started and TEM](https://developers.usps.com/getting-started)
+- [Domestic Labels v3: multipart response, purchase/reprint/cancel and UUID behavior](https://developers.usps.com/domesticlabelsv3)
+- [Domestic Prices v3](https://developers.usps.com/domesticpricesv3)
+- [Payments v3: PAYER/LABEL_OWNER, enrollment and authorization tokens](https://developers.usps.com/paymentsv3)
+- [USPS official request/response examples](https://github.com/USPS/api-examples)
+- [Tracking v3](https://developers.usps.com/trackingv3)
+
+Tracking v3 is now documented as legacy with retirement July 31, 2027. Verify
+v3r2 enrollment/response acceptance before enabling automatic tracking polling;
+do not infer delivery by parsing a free-text summary.

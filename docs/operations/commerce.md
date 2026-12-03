@@ -150,3 +150,56 @@ exist. Never restore an old whole database over live inventory to undo this feat
 ### Acceptance before promotion
 
 Verify actual Appsmith import/browser navigation, installed Woo API compatibility, isolated restore, physical 4 × 6 barcode output and Zebra regression. Native PostgreSQL lifecycle/concurrency and synthetic renderer tests do not establish those gates. Carrier account, OAuth, payment arrangement, Labels/Payments privileges and TEM/production approval are separate. Automated pickup and tracking polling are not included.
+
+## USPS carrier adapter (TEM staging)
+
+Manual shipment recording remains independent of USPS. Reuse an approved developer application and private credentials without changing Woo checkout rates. Default Access supports quote development; label purchases and cancellations require additional API privileges and confirmed payment arrangements. Use the [RootedOps commerce guide](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md) for credential-presence inventory when available. Do not expose keys in Appsmith, logs or issue comments.
+
+### Worker configuration and approval
+
+After installing reviewed migration 066, apply incremental migration 067 in isolated staging:
+
+```sh
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/067_usps_worker_recovery.sql
+python3 -m pip install 'psycopg[binary]>=3.2,<4'
+# Inject MP_SHIPPING_DATABASE_URL for the restricted worker role, and a private
+# config based on usps.tem.example.json using the EXISTING developer application.
+python3 integrations/shipping/worker.py --config /PRIVATE/usps-tem.json --enabled-tem
+```
+
+Run one invocation after a request/approval, or wire it to the existing private
+staging job runner. No recurring schedule, new HTTP listener or printing service is
+created. Quote requests do not call Payments or Labels. Label purchase/cancellation
+requires the additional privileges and a confirmed USPS payment arrangement.
+Review sender, account type, rate indicator, processing category, mailing date and
+USPS Ship/MID enrollment against the account's actual capabilities. The example
+does not establish an EPS account or assume the submitted credit card funds it.
+
+The worker commits a DB claim before purchase, uses the original purchase UUID and
+approved payload, persists returned PDF/receipt/cost before printing, and never
+automatically retries a purchase on any HTTP/transport/parse/DB error. Production
+API origins are deliberately disabled. This remains true even with working keys.
+User authorization and acceptance must precede any future production implementation.
+
+USPS explicitly documents that its create-label endpoint is **not idempotent**:
+resubmitting the UUID can produce another charged label. Use retrieval for an
+uncertain original purchase, never a second purchase:
+
+```sh
+python3 integrations/shipping/worker.py --config /PRIVATE/usps-tem.json \
+  --enabled-tem --reconcile-id ORIGINAL_BOX_UUID
+```
+
+USPS label-reprint retrieval has limits (mailing date and number of retrievals).
+Normal local print retry reads persisted bytes and consumes no carrier retrieval.
+If retrieval fails, keep the package uncertain and reconcile with USPS; do not
+reset it to approved. A cancellation timeout stays refund_pending. Confirm its
+result using USPS evidence and the restricted worker callback; do not repeat it
+blindly. A refund request/dispute is separate from confirmation that funds returned.
+Actual paid amount changes are recorded and block printing until operator review.
+
+The callback's durable identity makes a replayed identical receipt a no-op.
+Migration 067 separates refund dispute identifiers from the original purchase
+reference and adds worker-only inspect/recovery. To roll back adapter use, stop the
+worker and revoke its EXECUTE grant; retain migration 067 and all evidence. No
+destructive down migration resets pending purchases or removes paid artifacts.

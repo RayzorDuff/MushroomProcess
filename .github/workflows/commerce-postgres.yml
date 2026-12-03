@@ -106,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           for file in schema/pgsql/0*.sql; do
-            case "$file" in *054*|*055*|*056*|*057*|*058*|*059*|*060*|*061*|*063*|*064*|*066*) continue ;; esac
+            case "$file" in *054*|*055*|*056*|*057*|*058*|*059*|*060*|*061*|*063*|*064*|*066*|*067*) continue ;; esac
             psql -X -v ON_ERROR_STOP=1 -f "$file"
           done
       - name: Rollback-only preview, apply, lifecycle tests and scoped rollback

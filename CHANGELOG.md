@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add USPS TEM address/quote and approved label adapter with retrieval-only recovery of uncertain purchases; production origins remain disabled.
+
 - Add staged shipment preparation, manual shipping records, separate 4 × 6 print attempts, actual handover and delivery tracking, preserving existing inventory assignments. Production browser, printer and carrier acceptance remain separate.
 
 - Reconcile the product overview, installation, production user guide, administration and maintained engineering contracts under one docs/ tree.

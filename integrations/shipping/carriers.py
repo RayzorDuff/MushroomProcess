@@ -1,0 +1,144 @@
+"""Minimal carrier boundary. USPS TEM only until production acceptance is recorded.
+
+Official contract: developers.usps.com/domesticlabelsv3 and USPS/api-examples.
+The create-label endpoint is NOT idempotent; the worker must durably claim first.
+"""
+import base64
+from decimal import Decimal
+from email import policy
+from email.parser import BytesParser
+import json
+from pathlib import Path
+from typing import Protocol
+from urllib.parse import urlencode, quote
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from uuid import uuid4
+
+SERVICES = {'USPS_GROUND_ADVANTAGE', 'PRIORITY_MAIL', 'PRIORITY_MAIL_EXPRESS'}
+
+
+def money(value):
+    amount = Decimal(str(value))
+    if not amount.is_finite() or amount < 0 or amount != amount.quantize(Decimal('.01')):
+        raise ValueError('Invalid carrier amount')
+    return format(amount, '.2f')
+
+
+class Carrier(Protocol):
+    def address(self, address): ...
+    def quote(self, box): ...
+    def purchase(self, box): ...
+    def retrieve(self, purchase_id): ...
+    def cancel(self, purchase_id): ...
+    def tracking(self, tracking_number): ...
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise ValueError('Carrier redirect refused')
+
+
+def transport(method, url, headers, payload=None):
+    data = None if payload is None else json.dumps(payload).encode()
+    request = Request(url, data=data, headers=headers, method=method)
+    with build_opener(NoRedirect).open(request, timeout=30) as response:
+        body = response.read(3 * 1024 * 1024 + 1)
+        if len(body) > 3 * 1024 * 1024:
+            raise ValueError('Carrier response too large')
+        return response.headers.get('Content-Type', ''), body
+
+
+def label_response(content_type, body):
+    message = BytesParser(policy=policy.default).parsebytes(
+        b'Content-Type: ' + content_type.encode() + b'\r\nMIME-Version: 1.0\r\n\r\n' + body)
+    if not message.is_multipart():
+        raise ValueError('USPS multipart label response required; reconcile purchase')
+    metadata, pdf = None, None
+    for part in message.iter_parts():
+        name = part.get_param('name', header='content-disposition')
+        if name == 'labelMetadata':
+            metadata = json.loads(part.get_payload(decode=True))
+        elif name == 'labelImage':
+            # USPS documents Base64 even when transfer-encoding headers disagree.
+            pdf = base64.b64decode(''.join(part.get_payload().split()), validate=True)
+    if not metadata or not pdf or not pdf.startswith(b'%PDF-') or len(pdf) > 2 * 1024 * 1024:
+        raise ValueError('Missing label image/receipt; reconcile purchase')
+    return {'tracking': metadata['trackingNumber'], 'carrier_reference': metadata['trackingNumber'],
+            'amount': money(metadata['postage']), 'pdf_base64': base64.b64encode(pdf).decode()}
+
+
+class USPS:
+    """Server-side OAuth/payment tokens, no tokens or payment accounts in Appsmith."""
+    base = 'https://apis-tem.usps.com'
+
+    def __init__(self, config, send=transport):
+        if config.get('environment', 'tem') != 'tem':
+            raise ValueError('Only USPS TEM is enabled pending production authorization')
+        self.config, self.send, self.token, self.payment_token = config, send, None, None
+
+    def request(self, method, path, payload=None, *, payment=False, purchase_id=None):
+        if self.token is None:
+            _, raw = self.send('POST', self.base + '/oauth2/v3/token', {'Content-Type': 'application/json'},
+                {'grant_type': 'client_credentials', 'client_id': self.config['client_id'],
+                 'client_secret': self.config['client_secret']})
+            self.token = json.loads(raw)['access_token']
+        headers = {'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json', 'Accept': 'application/json'}
+        if payment:
+            if self.payment_token is None:
+                _, raw = self.request('POST', '/payments/v3/payment-authorization', self.config['payment'])
+                self.payment_token = json.loads(raw)['paymentAuthorizationToken']
+            headers['X-Payment-Authorization-Token'] = self.payment_token
+        if purchase_id:
+            headers['X-Idempotency-Key'] = str(purchase_id)
+        # No automatic retry, including 429, 401, 5xx or transport failure.
+        return self.send(method, self.base + path, headers, payload)
+
+    def json(self, *args, **kwargs):
+        _, raw = self.request(*args, **kwargs)
+        return json.loads(raw)
+
+    def address(self, address):
+        params = {k: address[k] for k in ['streetAddress', 'secondaryAddress', 'city', 'state', 'ZIPCode'] if address.get(k)}
+        result = self.json('GET', '/addresses/v3/address?' + urlencode(params))
+        return address | result['address']
+
+    def quote(self, box):
+        d = box['details']
+        if d['service'] not in SERVICES:
+            raise ValueError('Unsupported USPS domestic service')
+        destination = self.address(d['to_address'])
+        description = {
+            'mailClass': d['service'], 'weightUOM': 'lb', 'weight': float(Decimal(str(d['weight_oz'])) / 16),
+            'dimensionsUOM': 'in', 'length': float(d['length']), 'width': float(d['width']), 'height': float(d['height']),
+            'mailingDate': d['mailing_date'], 'processingCategory': self.config.get('processing_category', 'MACHINABLE'),
+            'rateIndicator': self.config.get('rate_indicator', 'SP'), 'destinationEntryFacilityType': 'NONE', 'extraServices': []}
+        pricing = {k: v for k, v in description.items() if k not in ('weightUOM', 'dimensionsUOM')}
+        pricing.update(originZIPCode=self.config['from_address']['ZIPCode'], destinationZIPCode=destination['ZIPCode'],
+                       priceType='COMMERCIAL', accountType=self.config['account_type'], accountNumber=self.config['account_number'])
+        result = self.json('POST', '/prices/v3/total-rates/search', pricing)
+        options = result.get('rateOptions', [])
+        if len(options) != 1:
+            raise ValueError('Ambiguous USPS rates; review configured rate ingredients before purchase')
+        amount = money(options[0]['totalPrice'])
+        payload = {'toAddress': destination, 'fromAddress': self.config['from_address'],
+                   'packageDescription': description, 'imageInfo': {'imageType': 'PDF', 'labelType': '4X6LABEL', 'receiptOption': 'SEPARATE_PAGE'}}
+        return {'id': str(uuid4()), 'amount': amount, 'service': d['service'], 'validated_address': destination, 'payload': payload}
+
+    def purchase(self, box):
+        # Reuse exactly the approved quote payload. Never generate a new UUID here.
+        content_type, raw = self.request('POST', '/labels/v3/label', box['quote']['payload'], payment=True, purchase_id=box['purchase_id'])
+        return label_response(content_type, raw)
+
+    def retrieve(self, purchase_id):
+        content_type, raw = self.request('POST', '/labels/v3/label-reprint',
+            {'imageInfo': {'imageType': 'PDF', 'labelType': '4X6LABEL'}}, payment=True, purchase_id=purchase_id)
+        return label_response(content_type, raw)
+
+    def cancel(self, purchase_id):
+        return self.json('DELETE', '/labels/v3/label', payment=True, purchase_id=purchase_id)
+
+    def tracking(self, tracking_number):
+        return self.json('GET', '/tracking/v3/tracking/' + quote(tracking_number, safe=''))
+
+    def pickup(self, *args):
+        raise NotImplementedError('Carrier pickup scheduling follows USPS access/eligibility acceptance; use manual pickup notes/drop-off')
