@@ -41,7 +41,7 @@ Production Ecwid integration uses PostgreSQL-backed n8n workflows. A reviewed pr
   - retains the exact Ecwid nodes and introduces a provider switch defaulting to Ecwid on;
   - combines the reservation-adjusted commercial snapshot with separate default-off ERPNext and WooCommerce branches;
   - ERP writes a non-ledger operational availability read model; Woo updates only reviewed hidden draft simple products on `shop-test.danks.store`;
-  - do not activate the old and new hourly workflows together. See RootedOps `doc/commerce-inventory-sync.md`.
+  - do not activate the old and new hourly workflows together. See [RootedOps commerce operations](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md); the [original sync procedure](https://github.com/RayzorDuff/RootedOps/blob/v1.6.0/doc/commerce-inventory-sync.md) remains available at its immutable release revision.
 
 The scripts under `integrations/ecwid` remain as Airtable-era reference/compatibility utilities and should not be scheduled in the PostgreSQL production path.
 

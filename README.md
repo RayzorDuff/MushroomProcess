@@ -309,7 +309,7 @@ The system ties together:
 
 ## Fresh installation
 
-1. Start PostgreSQL 16, Appsmith and n8n. The [RootedOps fresh-host guide](https://github.com/RayzorDuff/RootedOps/blob/main/doc/fresh-host-recovery.md) describes an isolated test deployment of these services.
+1. Start PostgreSQL 16, Appsmith and n8n. The [RootedOps fresh-host guide](https://github.com/RayzorDuff/RootedOps/blob/main/GETTING_STARTED.md) describes an isolated test deployment of these services.
 2. Clone this repository and follow the [PostgreSQL installation](schema/pgsql/README.md#fresh-installation-without-operational-data) to initialize an empty MushroomProcess database.
 3. In Appsmith, follow the [application guide](appsmith/README.md) to import `appsmith/MushroomProcess.json`. Bind the PostgreSQL datasource to the database from step 2 and test the connection. Set up the initial operator using the email of the actual Appsmith login.
 4. Import the PostgreSQL workflows you need from `n8n/workflows/`. Create credentials for this installation and update the imported credential bindings and endpoint URLs. Keep workflows inactive until their credentials, destinations and triggers have been reviewed.

@@ -1,6 +1,6 @@
 # MushroomProcess coordinated production preparation
 
-Source is merged main a914b993861b073e5f39e88c9dc6d92ea31af90e (#131). Canonical Appsmith artifact: `appsmith/MushroomProcess.json`, SHA256 `53036e3bbe61ddbb3c93f00d30427ef75ec87630f108996933d324815c36493d`. This documentation changes no application source, SQL or workflow. Production was not accessed. Follow the common RootedOps `doc/deployment/README.md` approval, discovery and backup gates. The manifest is a candidate inventory, not an apply-all script.
+Source is merged main a914b993861b073e5f39e88c9dc6d92ea31af90e (#131). Canonical Appsmith artifact: `appsmith/MushroomProcess.json`, SHA256 `53036e3bbe61ddbb3c93f00d30427ef75ec87630f108996933d324815c36493d`. This documentation changes no application source, SQL or workflow. Production was not accessed. For current changes, follow [RootedOps upgrading](https://github.com/RayzorDuff/RootedOps/blob/main/docs/UPGRADING.md) and [backup operations](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/backup-and-recovery.md). The [original reviewed discovery procedure](https://github.com/RayzorDuff/RootedOps/blob/v1.6.0/doc/deployment/README.md) is historical evidence; it does not reopen completed release gates. The manifest is a candidate inventory, not an apply-all script.
 
 ## Database reconciliation
 
