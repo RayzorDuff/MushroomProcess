@@ -42,6 +42,22 @@ vm.createContext(context);const ui=vm.runInContext('('+fs.readFileSync('appsmith
  await ui.openOrder();assert(alerts.at(-1)[0].includes('HTTP 401'));assert.strictEqual(navigations.length,1);
  context.apiWooOpenOrder.run=async()=>{store.woo_order={order_id:'215'};return {id:214,edit_url:'https://dankmushrooms.net/wp-admin/'};};
  await ui.openOrder();assert.strictEqual(navigations.length,1);assert.strictEqual(alerts.at(-1)[1],'warning');
+ store.woo_order=presented[0];
+ for(const host of ['', 'appsmith.dankmushrooms.net', 'appsmith-test3.dankmushrooms.net.evil.invalid', 'localhost.evil.invalid',
+                    'appsmith-test3.dankmushrooms.net', '127.0.0.1', 'localhost']) {
+   context.appsmith.URL={hostname:host};
+   const test=['appsmith-test3.dankmushrooms.net','127.0.0.1','localhost'].includes(host);
+   const expected=test?'https://shop-test3.dankmushrooms.net':'https://dankmushrooms.net';
+   const wrong=test?'https://dankmushrooms.net':'https://shop-test3.dankmushrooms.net';
+   for(const origin of [wrong,'https://other.invalid',expected+'.evil.invalid']) {
+     const before=navigations.length;
+     context.apiWooOpenOrder.run=async()=>({id:214,edit_url:origin+'/wp-admin/admin.php?id=214'});
+     await ui.openOrder();assert.strictEqual(navigations.length,before);assert.strictEqual(alerts.at(-1)[1],'error');
+   }
+   context.apiWooOpenOrder.run=async()=>JSON.stringify({id:214,edit_url:expected+'/wp-admin/admin.php?id=214'});
+   assert.strictEqual(await ui.openOrder(),expected+'/wp-admin/admin.php?id=214');
+ }
+ delete context.appsmith.URL;
  store.woo_order=present([{...woo,id:215}])[0];assert.strictEqual(ui.canAssign(),false);
  assert(ui.progress().includes('No matching MP intake order'));
  assert(ui.progress().includes('Order intake review'));

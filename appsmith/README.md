@@ -22,6 +22,17 @@ The removed NocoDB view-creation scripts and REST-automation prototypes are not 
 
 The application generally reads from `vc_*` computed views and performs transactional writes through `mp_*` PostgreSQL functions. Avoid moving multi-row business logic into widget actions when a database function already owns the operation.
 
+### Test3 WordPress order links
+
+The Open Order action requires a matching selected order ID and a WordPress admin
+URL from the current environment. The exact Appsmith host
+`appsmith-test3.dankmushrooms.net`, or a local `127.0.0.1`/`localhost` browser
+rehearsal, accepts only `https://shop-test3.dankmushrooms.net/wp-admin/` links.
+Other hosts retain the production `https://dankmushrooms.net/wp-admin/` guard.
+Test3 rejects production edit links; lookalike domains do not enable test mode.
+The server still generates the link through its authenticated endpoint. This
+mapping does not configure datasource credentials or authorize production access.
+
 ## Normalize an Appsmith export
 
 When Appsmith produces a raw JSON export, normalize it from the repository root with:
