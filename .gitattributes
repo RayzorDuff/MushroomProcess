@@ -1,0 +1,3 @@
+# Original records retain exact whitespace; integrity checks compare original Git bytes.
+docs/engineering/archive/source/** -whitespace
+releases/archive/** -whitespace

@@ -1,0 +1,27 @@
+name: Release integrity
+on:
+  pull_request:
+    paths: ['VERSION', 'README.md', 'CHANGELOG.md', 'releases/**', 'appsmith/MushroomProcess.json', 'scripts/sync_navigation.js', 'scripts/prepare_release.py', '.github/workflows/release-integrity.yml']
+permissions:
+  contents: read
+jobs:
+  release-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: make release-check
+      - run: python3 scripts/check_documentation.py
+      - run: node appsmith/fulfillment_provider_neutral_smoke.js
+      - run: |
+          python3 scripts/render_woo_fulfillment_page.py --output /tmp/export-one.json
+          python3 scripts/render_woo_fulfillment_page.py --output /tmp/export-two.json
+          cmp /tmp/export-one.json /tmp/export-two.json
+      - run: git diff --check

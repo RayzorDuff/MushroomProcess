@@ -4,6 +4,6 @@ The existing Woo installation moves from shop-test.danks.store to dankmushrooms.
 
 Deploy after the pack/dispatch PR (#116), using the versioned workflow import procedure. Set private MP_COMMERCE_WOO_ORIGIN=https://dankmushrooms.net only after HTTPS and the same Woo database are verified. Keep MP_COMMERCE_FULFILLMENT_ENABLED unchanged. The workflow stays inactive by default and resolves the exact current administrative URL from Woo, requiring ordinary WordPress login. Do not rewrite historical orders or construct new order identities from the hostname.
 
-Full owner procedure: [RootedOps hostname runbook](https://github.com/RayzorDuff/RootedOps/blob/feature/commerce-canonical-domain/doc/dankmushrooms-canonical-domain.md). Ecwid public routing remains unchanged until the later cutover; danks.store becomes a deprecated frontend redirect afterward.
+Full owner procedure: [RootedOps hostname runbook](https://github.com/RayzorDuff/RootedOps/blob/v1.6.0/doc/dankmushrooms-canonical-domain.md). Ecwid public routing remains unchanged until the later cutover; danks.store becomes a deprecated frontend redirect afterward.
 
 Verification: node n8n/tests/woo_pack_dispatch_smoke.js executes exact HTTPS host acceptance/rejection and preserves the existing Appsmith overlay behavior. Hosted link opening and workflow deployment await the owner.

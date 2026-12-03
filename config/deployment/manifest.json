@@ -1,0 +1,255 @@
+{
+  "scope": "review inventory; not an executable migration selection or deployed-state assertion",
+  "source_revision": "a914b993861b073e5f39e88c9dc6d92ea31af90e",
+  "production_discovered": false,
+  "migrations": [
+    {
+      "path": "schema/pgsql/051_erp_commerce_catalog.sql",
+      "sha256": "21b7192b6d815c816bc1f4f0979048ce8efca829c2d10b8b54dd5375d3fa4f42",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_ecommerce_catalog_inventory"
+      ]
+    },
+    {
+      "path": "schema/pgsql/052_commerce_order_ledger.sql",
+      "sha256": "2126930a250955832f31814378e3916130822a6b4f260df3bac9e1e1807f9063",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_commit_fulfillment",
+        "mp_commerce_events",
+        "mp_commerce_ingest",
+        "mp_commerce_inventory",
+        "mp_commerce_match_payment",
+        "mp_commerce_orders",
+        "mp_commerce_payment_matches",
+        "mp_commerce_reservations"
+      ]
+    },
+    {
+      "path": "schema/pgsql/053_preserve_product_spawn_timezone.sql",
+      "sha256": "e936cc4fe28b156dcae2b081491e207190d5294aa4ea938dfab64f3a2dd55abc",
+      "owns_transaction": true,
+      "objects_to_reconcile": []
+    },
+    {
+      "path": "schema/pgsql/054_commerce_operational_bridge.sql",
+      "sha256": "4222b4547e4c361cc24d5ada3a6e7cb9ebe544ae06509ed0b70dc24536c06f65",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_acknowledge_products",
+        "mp_commerce_commit_fulfillment",
+        "mp_commerce_confirm_reservation",
+        "mp_commerce_erp_links",
+        "mp_commerce_ingest",
+        "mp_commerce_link_erp",
+        "mp_commerce_shipments",
+        "mp_commerce_shipped_products"
+      ]
+    },
+    {
+      "path": "schema/pgsql/055_commerce_atomic_shipment.sql",
+      "sha256": "e70da3b3c0a54260f2d0797c22421a43ac4c71d759a389b076e2efe1f33f7fb7",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_ship_products"
+      ]
+    },
+    {
+      "path": "schema/pgsql/056_commerce_pack_dispatch.sql",
+      "sha256": "1c75a0b910d6ac8778567eaf153c681e33faeb1bb83af17f90036c42c8a78083",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_dispatch",
+        "mp_commerce_guard_legacy_pick",
+        "mp_commerce_guard_picked_product",
+        "mp_commerce_package_tracking",
+        "mp_commerce_packages",
+        "mp_commerce_pick",
+        "mp_commerce_picks",
+        "mp_commerce_release_picks",
+        "mp_commerce_shipment_delivery"
+      ]
+    },
+    {
+      "path": "schema/pgsql/057_commerce_lot_dispatch.sql",
+      "sha256": "998b2946b1b2f43eb947f39771dbd03d14723612ce340c450933b76597e252b3",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_acknowledge_products",
+        "mp_commerce_dispatch",
+        "mp_commerce_dispatch_request",
+        "mp_commerce_guard_picked_lot",
+        "mp_commerce_ingest",
+        "mp_commerce_lot_eligible",
+        "mp_commerce_lot_picks",
+        "mp_commerce_pick",
+        "mp_commerce_pick_lot",
+        "mp_commerce_picked_units",
+        "mp_commerce_release_picks",
+        "mp_commerce_shipped_lots",
+        "mp_commerce_shipped_units",
+        "mp_commerce_unpick"
+      ]
+    },
+    {
+      "path": "schema/pgsql/058_ecwid_shared_inventory.sql",
+      "sha256": "8f9ce220f6b317768d24b21330740e138b5b5a319c62145fbc8d6689f27470a8",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_inventory",
+        "mp_ecommerce_catalog_inventory",
+        "mp_ecommerce_ecwid_catalog_sync_candidates",
+        "mp_ecwid_inventory_basis",
+        "mp_ecwid_inventory_initial_plan",
+        "mp_ecwid_inventory_initialize",
+        "mp_ecwid_inventory_plan",
+        "mp_ecwid_inventory_publications",
+        "mp_ecwid_inventory_receipts",
+        "mp_ecwid_inventory_resolve",
+        "mp_inventory_058_backup",
+        "mp_inventory_ecwid_order_units",
+        "mp_inventory_item_rules",
+        "mp_inventory_legacy_hold",
+        "mp_inventory_location_eligible",
+        "mp_inventory_product_size",
+        "mp_inventory_reserved",
+        "mp_inventory_specs",
+        "mp_inventory_units"
+      ]
+    },
+    {
+      "path": "schema/pgsql/059_commerce_shared_pool_fulfillment.sql",
+      "sha256": "afa9aa50021607a216922d766ad40cdfb6d64956650f2f09bbceaa0bddf7d265",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_059_backup",
+        "mp_commerce_lot_eligible",
+        "mp_commerce_pool_owner_changes",
+        "mp_commerce_product_eligible",
+        "mp_commerce_restore_inventory_owner",
+        "mp_commerce_select_woo_inventory_owner"
+      ]
+    },
+    {
+      "path": "schema/pgsql/060_fulfillment_allocation.sql",
+      "sha256": "40860586ddaf23d2c427b72433a9578119f99b26b3ca750dbf4cfdde0cee603b",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_fulfillment_allocations",
+        "mp_fulfillment_assign",
+        "mp_fulfillment_cancel_guard",
+        "mp_fulfillment_dispatch",
+        "mp_fulfillment_dispatches",
+        "mp_fulfillment_guard_allocated_product",
+        "mp_fulfillment_lines",
+        "mp_fulfillment_product_eligible",
+        "mp_fulfillment_progress",
+        "mp_fulfillment_release",
+        "mp_fulfillment_search"
+      ]
+    },
+    {
+      "path": "schema/pgsql/061_commerce_cash_receipts.sql",
+      "sha256": "60a7b42c09c72fb697456ea9f39ff57bb734e2939698d6535418bb84cb6a0a29",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_ack_cash",
+        "mp_commerce_cash_receipts",
+        "mp_commerce_cash_woo_backup",
+        "mp_commerce_confirm_cash",
+        "mp_commerce_prepare_cash_packing",
+        "mp_commerce_record_cash"
+      ]
+    },
+    {
+      "path": "schema/pgsql/062_product_id_collision.sql",
+      "sha256": "47209e81ae9aaa1384f8a5ba201335cbc2ce9f7a4ec415308c2ac94da914a8f4",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_product_id_062_backup",
+        "set_autogen_ids_products"
+      ]
+    },
+    {
+      "path": "schema/pgsql/063_fulfillment_search_performance.sql",
+      "sha256": "1154f70125722951184f0fd6290d760208223cb60b555508aa9d2c426d64016c",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_fulfillment_063_backup",
+        "mp_fulfillment_search"
+      ]
+    },
+    {
+      "path": "schema/pgsql/064_woo_inventory_assignment.sql",
+      "sha256": "973dad56c6f06de7d72a1b1051bd64396eb09eeecf32cf1a20ce3bf3a3598e18",
+      "owns_transaction": true,
+      "objects_to_reconcile": [
+        "mp_commerce_assign_inventory",
+        "mp_commerce_assignment_search",
+        "mp_commerce_inventory_assignments"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "path": "n8n/workflows/MushroomProcess - Woo Pack and Dispatch - PGSQL.json",
+      "sha256": "34a369403c5ea2d4378a7f574e500ed155bdab16718d096d199397a2563cedf1",
+      "repository_id": "jWEBkgUXZbvp5GGf",
+      "repository_active": true,
+      "webhook_paths": [
+        "mushroomprocess/fulfillment/woo/list",
+        "mushroomprocess/fulfillment/woo/pick",
+        "mushroomprocess/fulfillment/woo/tracking",
+        "mushroomprocess/fulfillment/woo/dispatch",
+        "mushroomprocess/fulfillment/woo/open-order",
+        "mushroomprocess/fulfillment/woo/unpick"
+      ],
+      "settings": {
+        "executionOrder": "v1",
+        "binaryMode": "separate"
+      },
+      "deployment": "diff existing deployed identity; preserve bindings/state; no wholesale import"
+    },
+    {
+      "path": "n8n/workflows/MushroomProcess - Fulfillment API - PGSQL.json",
+      "sha256": "abe7485273d292c2ac3a346c928aae38d682ec43be65219005858868be7635a8",
+      "repository_id": "vZc252KhBVBv8mY9",
+      "repository_active": false,
+      "webhook_paths": [
+        "mushroomprocess/fulfillment/orders/list",
+        "mushroomprocess/fulfillment/order/detail",
+        "mushroomprocess/fulfillment/products/search",
+        "mushroomprocess/fulfillment/assign-product",
+        "mushroomprocess/fulfillment/reconciliation/accounted",
+        "mushroomprocess/fulfillment/reconciliation/manual-match",
+        "mushroomprocess/fulfillment/dispatch"
+      ],
+      "settings": {
+        "executionOrder": "v1",
+        "binaryMode": "separate"
+      },
+      "deployment": "diff existing deployed identity; preserve bindings/state; no wholesale import"
+    },
+    {
+      "path": "n8n/workflows/MushroomProcess - Cash Receipts - PGSQL.json",
+      "sha256": "a7f1a681cdb5df25db394a09dec6b6dd5091b564191471a7f73d7324d537a90f",
+      "repository_id": null,
+      "repository_active": false,
+      "webhook_paths": [
+        "mushroomprocess/fulfillment/cash/receive"
+      ],
+      "settings": {
+        "executionOrder": "v1",
+        "binaryMode": "separate"
+      },
+      "deployment": "diff existing deployed identity; preserve bindings/state; no wholesale import"
+    }
+  ],
+  "artifact": {
+    "path": "appsmith/MushroomProcess.json",
+    "sha256": "e07e31412b2311f312e0ed71bfa01684fe54a1150706c1ec5929363388737fe5",
+    "source_revision": "a914b993861b073e5f39e88c9dc6d92ea31af90e",
+    "release_metadata_note": "2026.12 repairs Products published/unpublished navigation dynamic registration only; accepted runtime source remains source_revision. Targeted import/navigation acceptance required before optional runtime adoption."
+  }
+}

@@ -1,11 +1,13 @@
-## Summary
-- What changed and why?
+## Problem and resulting behavior
 
-## Checklists
-- [ ] I confirmed field/table names match the current Airtable base.
-- [ ] I tested against sample records in a staging view.
-- [ ] I updated docs if schema changed (FIELD_MAP.md / README).
+Describe the trigger and the final change for a reviewer without prior chat context.
 
-## Risk & Rollback
-- Impacted interfaces/automations:
-- Rollback strategy (one-click revert / disable automation):
+## Validation
+
+- Authoritative source/contracts and affected checks:
+- Documentation and installed-state/migration review where applicable:
+- Checks not executed and their limits:
+
+## Risk and rollback
+
+Identify affected application/database/workflow identities, guarded rollback or forward correction, and production boundaries. Preserve unrelated source, private credentials and historical receipts. Final merge and deployment remain owner-controlled.

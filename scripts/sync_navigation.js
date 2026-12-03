@@ -524,7 +524,9 @@ function main() {
   const output = serializeLikeSource(appsmithDoc.value, appsmithDoc.raw);
   const fileChanged = output !== appsmithDoc.raw;
 
-  if (result.changed.length === 0 && fileChanged) {
+  // Read-only validation compares navigation contracts, not Python-vs-JS JSON
+  // number formatting (e.g. 2.0 vs 2). Retain the write-path preservation guard.
+  if (args.mode !== "check" && result.changed.length === 0 && fileChanged) {
     throw new Error("Navigation widgets are logically synchronized, but serializing the Appsmith export would change unrelated JSON formatting or values. Normalize the export before running this script.");
   }
 

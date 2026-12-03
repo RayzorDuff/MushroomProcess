@@ -20,9 +20,9 @@ def verify(version: str) -> None:
     failures = []
     if not SEMVER.fullmatch(version):
         failures.append(f"VERSION is not semantic versioning: {version!r}")
-    changelog = (ROOT / "doc/CHANGELOG.md").read_text(encoding="utf-8")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     if not re.search(rf"^## \[?v?{re.escape(version)}\]?\s+-\s+\d{{4}}-\d{{2}}-\d{{2}}$", changelog, re.M):
-        failures.append("doc/CHANGELOG.md has no dated heading for VERSION")
+        failures.append("CHANGELOG.md has no dated heading for VERSION")
     notes = ROOT / f"releases/v{version}/RELEASE_NOTES.md"
     if not notes.exists():
         failures.append(f"missing {notes.relative_to(ROOT)}")

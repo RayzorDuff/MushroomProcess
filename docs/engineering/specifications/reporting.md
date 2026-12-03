@@ -1,0 +1,29 @@
+# Reporting contracts
+
+The current Reporting page has three supported modes: Lifecycle Trace, Cohort analytics and Inventory Snapshot. The checker and database tests enforce that current implementation; archived prototype audits describe earlier states.
+
+## Lifecycle and lineage
+
+`v_reporting_lot_lifecycle` is one row per Lot. It combines direct lifecycle fields with dated Events under explicit milestone precedence. Direct fields remain canonical when available; event timestamps, provenance, mismatches and quality flags remain visible. Record creation time is not universally the physical beginning of migrated material. Missing/undated events do not become fabricated dates. Harvest-event weights and flush aggregates provide evidence where direct tray timestamps are historically incomplete.
+
+`v_reporting_lot_lineage` exposes explicit adjacent source/parent, grain/substrate and resulting Product relationships, including Product-to-returned-Lot edges. Do not infer ancestry from equal strain, Item or date. Timeline detail works for canonical rows without an Event ID. The UI is adjacent traversal, not a promised radial full-lineage visualization.
+
+## Shared cohort population
+
+`mp_reporting_cohort(...)` is the single membership boundary, based on `v_reporting_cohort_lifecycle` and normalized dimension options. All cohort KPIs/charts/tables must share the same parameters. Supported date bases cover record creation, lifecycle start, receipt, processing, inoculation, full colonization, spawning, fruiting start, first/last harvest, contamination and terminal state. Ranges are inclusive lower/exclusive upper; invalid bases or reversed/empty ranges fail. Blank text filters are unfiltered; dimensions use exact case-insensitive equality and individual grain/substrate edges, never array-rendering substrings.
+
+The UI stores one applied filter snapshot when **Apply Cohort Filters** is pressed. Reports are manual, initially idle and surface query errors. Visible dimensions are date basis/range, category, Item, Strain, grain and substrate. Recipe, regulation and origin filters exist in the SQL contract but are not all exposed in the current UI. `species_strain` is the preserved strain label; there is no independent normalized species field.
+
+Grain age at spawn uses source inoculation to output spawn; substrate age uses source processing to output spawn. Negative historical deltas remain flagged. A known contamination outcome can count without a dated milestone; duration remains null when the timestamp is unknown.
+
+Yield by Cohort Month sums eventual actual Harvest-event weights but groups them by the selected cohort-basis month. Contamination incidence uses the same population/month basis. Do not present these as physical output by harvest month. Distributions retain sample counts and missing-data scope; the lot-inspection table is bounded to 100, not a complete export of every cohort record.
+
+## Inventory scope and temporal limits
+
+`v_reporting_product_inventory` centralizes active/terminal state. Normalized terminal tray state and terminal locations exclude Products independently from expiration. A Product can be active and expired. `mp_reporting_inventory_expiration_status(...)` classifies expired/expiring/current/unknown using an explicit as-of date/horizon; it does not retire stock.
+
+`mp_reporting_product_inventory(...)` provides shared exact filters for scope/category/Item/Strain/location/expiration. Unknown location is a represented bucket, not a dropped join. All Product tables/KPIs use that filter contract. The in-process Lot stage summary derives independently from `v_reporting_lot_inventory` and is not filtered by finished-Product selectors.
+
+An as-of expiration calculation cannot reconstruct historical mutable tray state/location. Snapshot audit counts are not reproducible live historical inventory after operations change those fields. Preserve data-origin/quality flags and actual source precedence rather than normalizing away inconvenient records.
+
+Sources are migrations 036–039, lineage extension 043, corresponding SQL tests including `040_reporting_integration_smoke.sql`, current Appsmith bindings and `scripts/reporting_appsmith_check.py`. Original audit facts and complete earlier measure explanations remain preserved in the [source archive](../archive/README.md).
