@@ -3143,6 +3143,28 @@ job.target_printer="${jobPrinter}" env.STERI_SHEET_PRINTER="${envPrinter}"`
   }
 }
 
+/* Shipping uses the existing daemon and queue, with a separate authenticated
+ * claim endpoint so production-media consumers cannot claim carrier artifacts. */
+async function shippingCycle() {
+  if (String(process.env.SHIPPING_PRINT_ENABLED || 'false') !== 'true') return;
+  const printer = String(process.env.SHIPPING_PRINTER_NAME || '').trim();
+  const endpoint = String(process.env.SHIPPING_PRINT_API_URL || '').trim();
+  const key = String(process.env.SHIPPING_PRINT_API_KEY || '');
+  if (!printer || !endpoint || key.length < 32) throw new Error('Shipping printer and private print API configuration required');
+  const { pollShipping } = require('./shipping-labels');
+  return pollShipping({
+    daemon: INSTANCE_ID, archiveDir: LOG_DIR, dryRun: PRINT_DRY_RUN,
+    call: async packet => (await axios.post(endpoint, packet, {headers: {'X-MP-Shipping-Print': key}, timeout: 30000, maxRedirects: 0})).data,
+    submit: file => withPrinterLock(printer, async () => {
+      if (IS_POSIX_PRINT) return printWithLpTo(printer, file,
+        [...splitPrinterOptions(process.env.SHIPPING_LP_OPTIONS || 'media=Custom.4x6in,portrait'), 'fit-to-page=false', 'scaling=100']);
+      if (!print) throw new Error('pdf-to-printer unavailable');
+      await print(file, {printer, silent: true, scale: 'noscale', paperSize: {width: 4, height: 6}});
+      return true;
+    })
+  });
+}
+
 /* ---------- Loop ---------- */
 async function cycle() {
   try {
@@ -3152,6 +3174,9 @@ async function cycle() {
         toFlat(rec.fields?.source_kind) || ''
       ).toLowerCase();
     
+      // Shipping artifacts are claimed atomically through shippingCycle only.
+      if (kind === 'shipping') continue;
+
       // Safety net: enforce PRINT_TARGET filtering even if the backend view/formula was misconfigured.
       if (PRINT_TARGET_VALUE) {
         const v = toFlat(rec.fields?.[PRINT_TARGET_FIELD]);
@@ -3184,6 +3209,7 @@ async function cycle() {
   } catch (e) {
     log.error('Cycle error', { err: e?.message || String(e), ...httpErrorMeta(e) });
   } finally {
+    try { await shippingCycle(); } catch (e) { log.error('Shipping print cycle failed; inspect claimed job before reprint', {error: e.message}); }
     setTimeout(cycle, POLL_MS);
   }
 }

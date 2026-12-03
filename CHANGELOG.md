@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add staged shipment preparation, manual shipping records, separate 4 × 6 print attempts, actual handover and delivery tracking, preserving existing inventory assignments. Production browser, printer and carrier acceptance remain separate.
+
 - Reconcile the product overview, installation, production user guide, administration and maintained engineering contracts under one docs/ tree.
 - Preserve original source records and phase release notes with indexed hashes/revisions; remove obsolete doc/ and active page-planning copies after updating consumers.
 - Move the canonical changelog and deployment inventory consumers atomically; add documentation/source/archive integrity checks. Runtime version and application artifacts remain unchanged.

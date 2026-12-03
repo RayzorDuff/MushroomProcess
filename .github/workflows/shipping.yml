@@ -1,0 +1,42 @@
+name: Shipping isolated acceptance
+on:
+  pull_request:
+    paths: ['schema/pgsql/**', 'appsmith/shipping_ops.js', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
+  push:
+    paths: ['schema/pgsql/**', 'appsmith/shipping_ops.js', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '20'}
+      - run: npm install --prefix /tmp/print-test-deps --no-save --ignore-scripts --no-audit --no-fund dotenv axios pdfkit qrcode pdf-lib
+      - run: python3 -m unittest discover -s scripts/tests -p test_shipping_appsmith.py -v
+      - run: python3 scripts/render_shipping_appsmith.py --output /tmp/shipping-appsmith.json
+      - name: Existing and carrier label contracts
+        env: {NODE_PATH: /tmp/print-test-deps/node_modules}
+        run: |
+          set -euo pipefail
+          for f in print-daemon/tests/*smoke*; do node "$f"; done
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_DB: commerce_test, POSTGRES_USER: commerce_test, POSTGRES_PASSWORD: synthetic-only}
+        ports: ['5432:5432']
+        options: --health-cmd="pg_isready -U commerce_test" --health-interval=5s --health-retries=12
+    env: {PGHOST: localhost, PGPORT: '5432', PGDATABASE: commerce_test, PGUSER: commerce_test, PGPASSWORD: synthetic-only}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clean synthetic schema and lifecycle regressions
+        run: |
+          set -euo pipefail
+          for f in schema/pgsql/0*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$f"; done
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/commerce_ci_seed.sql
+          for f in schema/pgsql/tests/05*.sql schema/pgsql/tests/06*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$f"; done
+      - run: python3 -m pip install 'psycopg[binary]>=3.2,<4'
+      - run: python3 schema/pgsql/tests/066_shipping_concurrency.py

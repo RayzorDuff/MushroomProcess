@@ -10,7 +10,7 @@ Production labels generally use 4×2-inch media. LC syringe output can render cu
 
 ## Configure a daemon
 
-Run the Node.js daemon on a reviewed printer host. Install the modules used by source (`dotenv`, `axios`, `pdfkit`, `qrcode`; Windows printing additionally uses the supported PDF helper). No pinned daemon dependency lockfile is provided, so review versions on an isolated host before production adoption.
+Run the Node.js daemon on a reviewed printer host. Install the modules used by source (`dotenv`, `axios`, `pdfkit`, `qrcode`; Windows printing additionally uses the supported PDF helper). Install the pinned daemon dependencies with `npm ci --prefix print-daemon --ignore-scripts` from the repository root; review them on an isolated host before production adoption.
 
 For current PostgreSQL printing, select NocoDB mode explicitly: `DB_BACKEND=NocoDB`, `NOCODB_API_VERSION=v3`, the private `NOCODB_URL`, token and `NOCODB_BASE_ID`. The daemon otherwise defaults to legacy Airtable mode. Base ID is the first ID after `/api/v3/data/` in the API snippet. Prefer metadata auto-resolution; if metadata permission is unavailable configure exact table IDs privately.
 
@@ -31,3 +31,7 @@ This contacts NocoDB for table resolution but does not claim/change jobs. Once a
 Labels derive stable Product/Lot scan identifiers, not old Airtable public-link fields. Configure a reviewed `QR_RESOLVER_BASE_URL` for the environment and the corresponding authenticated/internal versus public routing. The resolver needs published Appsmith Lot/Product destinations and provider mappings. Missing/ambiguous mappings must fail visibly rather than route arbitrarily. Label creation does not prove every public QR route is accepted.
 
 If output is missing, inspect queue status, NocoDB access, read/write table identities, exact printer name, media and OS job/error state. Preserve failed PDFs/logs privately. Resolve the cause before a deliberate retry; a spooler retry and a new queue job can both print the same label.
+
+## Shipping labels
+
+Shipping printing is disabled by default. Use the private shipping webhook, distinct restricted daemon credentials and installed 4 × 6 printer name. The carrier PDF is a one-page portrait passthrough with SHA-256 and media validation; preserve production label dimensions. Shipping claims are atomic and separate from the generic production queue. Reprint persisted bytes through Shipment Preparation, never the generic Print Queue. Driver submission is not physical confirmation; confirm output and barcode before handover. See [shipment configuration and recovery](commerce.md#shipment-preparation-and-handover).
