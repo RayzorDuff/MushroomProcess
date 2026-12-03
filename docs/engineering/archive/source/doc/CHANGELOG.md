@@ -1,3 +1,9 @@
+## [Unreleased]
+
+## [1.3.0] - 2026-12-03
+
+- Consolidate accepted production into coordinated release 2026.12; see the versioned release notes for behavior, evidence and limitations.
+
 ## v1.2.9 - 2026-11-28
 
 - Replace the visible Ecwid fulfillment flow with Woo order/item selection, named customer/date fields, matching inventory search and the existing QR scanner pattern.

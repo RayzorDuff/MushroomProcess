@@ -1,0 +1,33 @@
+# Commerce and fulfillment contracts
+
+## Identity, admission and trusted roles
+
+Provider/site/external order and source line identities are scoped durable keys. RootedOps authenticates Woo raw-body signatures and normalizes authoritative snapshots; only a trusted worker calls `mp_commerce_ingest(jsonb)` with bound parameters. No caller may fabricate a newer revision to overcome a conflict. Duplicate/stale deliveries are durable; divergent same-revision snapshots, changed commercial lines/totals/currency and established payment-identity drift require authoritative review.
+
+Admission serializes under the shared transaction advisory lock. Reservations conservatively cover the shared Item/Strain/specification pool, not arbitrary individually picked packages. Pending/active order states reserve under the installed rules; cancellation/failure/full refund releases unfulfilled holds, while partial refunds and uncertain changes require review. A storefront completed state never moves inventory; refunds never generate return stock.
+
+Payment verification is a distinct role from order receipt and operational fulfillment. Verified capture, unrefunded state and reviewed ERP document links establish confirmation where required. Names/status alone do not prove accounting. Separate cash receipt UUIDs record explicit full tender and immutable commercial snapshots, with accounting acknowledgment only after ERP commits. Packing is not receipt; cash is not Clover capture; bank deposits are not another sale. Invoker helpers revoke PUBLIC execution; install reviewed minimal rights for actual roles rather than public endpoints or guessed grants.
+
+## Shared stock and publication
+
+ERPNext owns commercial Item/price/content. MP owns unit eligibility, packages and lineage. Human-reviewed `erp_item_code` and SKU/variant mappings are required; one MP Item is insufficient to infer every commercial variant. Storefront stock must not be copied back into physical inventory.
+
+Migration 058 centralizes inventory specifications, eligible units, pool ownership, reservations/legacy holds and Ecwid finite-stock publication. Initialization requires reviewed current-provider readback. Delta planning/resolution uses a durable token, pending basis and outcome; an uncertain provider response cannot be blindly resent or reset after a sale. The delta basis avoids double-subtracting Ecwid's own checkout decrement. One reviewed owner per pool prevents competing public definitions from publishing the same stock independently.
+
+059 extends shared-pool eligibility/admission and guarded Woo owner selection/restoration. Do not run old absolute publication beside the reviewed delta writer or switch ownership by arbitrary mapping edits. Preserve pending receipts, holds and preexisting legacy links during cutover or rollback.
+
+## Movement, acknowledgments and partial operations
+
+The early string-only fulfillment reference is superseded by explicit physical Product acknowledgments. Product/location mutation and acknowledgment must share one transaction; the helper validates actual location, Item/Strain and reuse, decrements only acknowledged holds and preserves committed history through cancellation/refund. Later Product and whole-Lot packing/dispatch contracts retain stable package/movement references, partial quantities and guarded downstream delivery identities. Do not generalize a Product-unit acknowledgment into unsupported fractional/bulk stock movement.
+
+Legacy allocation 060 rechecks eligibility under the shared lock and a unit lock; allocation does not move stock. Explicit dispatch moves inventory, records Events/receipt and retains reference identity on retry. 063 changes search/progress performance with guarded definitions and function-local JIT settings; it does not authorize weaker eligibility or timeout-based success.
+
+Current Woo assignment 064 is a different user contract. `mp_commerce_assignment_search(jsonb)` reads confirmed, active, unrefunded remaining lines and eligible units. `mp_commerce_assign_inventory(jsonb)` revalidates and atomically picks/moves the Product or whole Lot to Shipped, converts the reservation and records unique unit/order/line/method identity. Repeated matching identity returns its receipt; mismatches fail. Assignment creates neither handoff timestamp nor Woo/ERP delivery queue entries or payments. Existing dispatch route label/tracking gates remain for legacy callers.
+
+The canonical page uses prepared direct SQL for search/assignment and authenticated n8n for Woo list/open-order. Live Woo metadata is reconciled against MP identities, quantities and totals; changed/unprocessed orders remain visible for review without assignment. The list is bounded to 100. Unlike substitutions, destructive undo, returns, end-to-end settlement and carrier operations are not inferred from assignment completion.
+
+## Compatibility and deployment
+
+Preserve provider-neutral aliases alongside legacy Ecwid/Clover fields where installed; non-Clover processor rows must not be projected into Clover history. Exact source migration order and existing function definitions matter, especially the two `051` files and non-idempotent 064. Review grants under `ops/` and `operations/`; source installation does not activate gateways, pollers or posting workers. Production promotion remains separately authorized.
+
+Tests include rollback-protected commerce SQL 052–064, admission/fulfillment/Product-ID concurrency, n8n request guards and scoped Appsmith regressions. They establish synthetic contract behavior, not production merchant, refund, settlement, camera or carrier acceptance. Complete historical walkthroughs remain byte-preserved in the [archive lookup](../archive/README.md).
