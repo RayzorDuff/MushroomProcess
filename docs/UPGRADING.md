@@ -22,3 +22,5 @@ Use isolated synthetic fixtures for mutation tests. On the real installation ins
 Rollback scripts under `schema/pgsql/rollback/` have individual guards and dependencies. Later function changes, active allocations, cash receipts or assignment history can make rollback unsafe or intentionally refused. Prefer reverting the affected consumer and a reviewed forward correction. Restoring a pre-sale database is not normal application rollback: account for every write since the snapshot. Retain reservations, IDs, labels and financial/dispatch history; never delete receipts to bypass a guard.
 
 See [application maintenance](operations/application-maintenance.md) for import safeguards and [release records](../releases/README.md) for original historical notes and retained rollback metadata.
+
+The immediate pre-1.3.0 v1.2.9 notes are preserved with the other eight incremental phases in the [1.2.x archive](../releases/archive/1.2.x/README.md). Its index retains original paths, source revision, checksums and rollback context. Archival changes navigation only; it does not remove rollback evidence or authorize replaying those historical instructions.

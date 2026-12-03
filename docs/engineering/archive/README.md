@@ -53,6 +53,6 @@ Files under source/ retain their original bytes, including historical whitespace
 
 `doc/deployment/manifest.json` moved unchanged to [config/deployment/manifest.json](../../../config/deployment/manifest.json); its consumer is deployment-manifest CI. `doc/deployment/readonly.sql` moved unchanged to [the database operations directory](../../../schema/pgsql/operations/deployment_readonly.sql). There are no root doc/ or active page-planning/AI-handoff exceptions.
 
-[Release records](../../../releases/README.md) index eight archived phase directories and retained immediate rollback notes. Original published tags and assets remain untouched. RootedOps owns the completed coordinated packet; no duplicate release packet is invented here. [Inventory and disposition](../context/documentation-review.md) explain the full reconciliation.
+[Release records](../../../releases/README.md) index nine archived phase directories, including indexed immediate-predecessor rollback notes. Original published tags and assets remain untouched. RootedOps owns the completed coordinated packet; no duplicate release packet is invented here. [Inventory and disposition](../context/documentation-review.md) explain the full reconciliation.
 
 Whitespace diagnostics are disabled only for byte-preserved source and release archive subtrees. Integrity validation verifies original Git bytes and hashes instead. Maintained documentation retains normal whitespace checks.

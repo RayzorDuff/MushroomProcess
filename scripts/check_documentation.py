@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 failures = []
 links = snippets = 0
 source_root = ROOT / 'docs/engineering/archive/source'
-for retired in ('doc', 'appsmith/spec'):
+for retired in ('doc', 'appsmith/spec', *(f'releases/v1.2.{n}' for n in range(1, 10))):
     if (ROOT / retired).exists():
         failures.append('Retired directory reintroduced: ' + retired)
 for path in ROOT.rglob('*'):
@@ -56,12 +56,13 @@ for record in index['records']:
     if (ROOT / record['archived_path']).stat().st_size != record['bytes']:
         failures.append('Archive size: ' + record['original_path'])
 archive = json.loads((ROOT / 'releases/archive/1.2.x/index.json').read_text())
-assert len(archive['records']) == 8
+assert {r['version'] for r in archive['records']} == {f'v1.2.{n}' for n in range(1, 10)}
+assert len(archive['records']) == 9
 for record in archive['records']:
     for name, sha in record['files'].items():
         preserved(record['archived_path'] + '/' + name, archive['accepted_tree'], record['original_path'] + '/' + name, sha)
 rollback = archive['retained_rollback']
-preserved(rollback['path'], archive['accepted_tree'], rollback['path'], rollback['sha256'])
+preserved(rollback['path'], rollback['source_revision'], rollback['original_path'], rollback['sha256'])
 for contract in ('config/deployment/manifest.json', 'schema/pgsql/operations/deployment_readonly.sql'):
     if not (ROOT / contract).is_file():
         failures.append('Required machine contract: ' + contract)
@@ -75,4 +76,4 @@ for entry in manifest.get('migrations', []) + manifest.get('workflows', []) + ma
 if failures:
     raise SystemExit('\n'.join(failures))
 print(f'{len(paths)} maintained documents, {links} links/anchors, {snippets} Bash snippets, '
-      f'{len(index["records"])} exact original sources and 8 release archives plus rollback checked; no example executed.')
+      f'{len(index["records"])} exact original sources and 9 release archives including predecessor rollback checked; no example executed.')

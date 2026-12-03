@@ -72,10 +72,21 @@
       "files": {
         "RELEASE_NOTES.md": "8f3d174d5c097d5a01d5af658cdbd6e23e8805ba64d39b25f8fb801cbd7d08b8"
       }
+    },
+    {
+      "version": "v1.2.9",
+      "original_path": "releases/v1.2.9",
+      "archived_path": "releases/archive/1.2.x/v1.2.9",
+      "last_content_commit": "186dc27361f3f92c2c67fb9100f18ea340e324bd",
+      "files": {
+        "RELEASE_NOTES.md": "b62542f1a9747e19a46d5d1fd5378f92ba533446e73256ba110e088ce4b2ddf3"
+      }
     }
   ],
   "retained_rollback": {
-    "path": "releases/v1.2.9/RELEASE_NOTES.md",
-    "sha256": "b62542f1a9747e19a46d5d1fd5378f92ba533446e73256ba110e088ce4b2ddf3"
+    "path": "releases/archive/1.2.x/v1.2.9/RELEASE_NOTES.md",
+    "sha256": "b62542f1a9747e19a46d5d1fd5378f92ba533446e73256ba110e088ce4b2ddf3",
+    "original_path": "releases/v1.2.9/RELEASE_NOTES.md",
+    "source_revision": "cf23e5974fa50d68b5f806aa30f39143d68eb69d"
   }
 }
