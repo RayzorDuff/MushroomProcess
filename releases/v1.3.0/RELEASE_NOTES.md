@@ -1,9 +1,20 @@
-# MushroomProcess 1.3.0
+# v1.3.0 — Production and Commerce
 
-Prepared December 3, 2026; unpublished pending operator review. System release: 2026.12.
+MushroomProcess 1.3.0 connects physical production inventory with a clearer WooCommerce fulfillment workflow while preserving the cultivation, recipe, reporting and labeling capabilities of the existing application.
 
-Provider-neutral commerce identities, reservation-adjusted stock publication, order intake and replay handling consolidate changes since v1.2.0. Woo fulfillment adds order/item selection, inventory search and atomic Product/Lot assignment while preserving lineage and stock ownership safeguards. Assignment remains distinct from dispatch, accounting and delivery.
+## Highlights
 
-The accepted canonical Appsmith JSON includes direct PostgreSQL search/assignment, corrected explicit Woo order links and isolated test-origin navigation. Migration 053 was applied and verified December 3; 064 was already installed and verified. Existing cultivation/production/reporting functionality is preserved. Release preparation repairs missing dynamic navigation registrations on Products in both published/unpublished definitions; existing expressions, IDs and actions are unchanged. This focused runtime metadata repair requires Products navigation acceptance before optional Appsmith adoption. Other changes are release metadata.
+- Select Woo orders and purchased items, search matching inventory, or scan a Product or sellable whole Lot for assignment. Partial assignments retain the order and remaining quantities for continued work.
+- Record physical assignment and reservation conversion atomically, retaining unit identity, production lineage and retry receipts without deducting reserved stock twice.
+- Use provider-neutral order admission and shared inventory safeguards, with explicit handling of duplicate deliveries, conflicting updates and publication ownership.
+- Improve fulfillment search and future Product identifier allocation, preserve existing IDs and QR labels, and correct Products navigation registrations and environment-aware WordPress order links.
 
-Full commerce/payment/refund lifecycle, USPS authorization, carrier operations, QR continuity and the dedicated resettable browser harness remain separate tracked work. New extraction, forecasting, administration and active shipping branches are excluded.
+## Upgrade and compatibility
+
+Review the installed database and application state before applying only missing, reviewed changes. Preserve existing Appsmith and workflow identities, private credentials, stock-publication baselines and historical receipts. Do not rerun baseline data loaders or an already-installed assignment migration. Existing source or version labels alone do not require redeployment.
+
+The coordinated 2026.12 compatibility baseline pairs MushroomProcess **1.3.0** with RootedOps **1.6.0**, SignatureGate **1.3.0** and SignatureGate-Appsmith **1.3.0**.
+
+## Boundaries
+
+Assignment changes MP inventory to Shipped; it does not establish carrier handoff, complete customer delivery, purchase postage or post accounting. Cash receipts and verified financial references remain separate operations. Full payment, refund, return, settlement and carrier workflows require separately configured and accepted integrations. This release does not include unfinished shipping, forecasting or later extraction development.

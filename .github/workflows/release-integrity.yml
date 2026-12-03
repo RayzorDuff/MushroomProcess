@@ -1,7 +1,7 @@
 name: Release integrity
 on:
   pull_request:
-    paths: ['VERSION', 'README.md', 'doc/CHANGELOG.md', 'releases/**', 'appsmith/MushroomProcess.json', 'scripts/sync_navigation.js', '.github/workflows/release-integrity.yml']
+    paths: ['VERSION', 'README.md', 'CHANGELOG.md', 'releases/**', 'appsmith/MushroomProcess.json', 'scripts/sync_navigation.js', 'scripts/prepare_release.py', '.github/workflows/release-integrity.yml']
 permissions:
   contents: read
 jobs:
