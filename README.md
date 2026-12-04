@@ -1,6 +1,6 @@
 # MushroomProcess
 
-Current version: **1.3.0**.
+Current version: **1.4.0**.
 
 MushroomProcess is mushroom cultivation, production and inventory management software. It follows cultures and materials through laboratory work, production lots, harvest, packaging and order fulfillment, retaining the relationships between what went into a batch and what came out.
 

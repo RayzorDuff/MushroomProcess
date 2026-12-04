@@ -4,9 +4,11 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-03
+
 - Reconcile the product overview, installation, production user guide, administration and maintained engineering contracts under one docs/ tree.
 - Preserve original source records and phase release notes with indexed hashes/revisions; remove obsolete doc/ and active page-planning copies after updating consumers.
-- Move the canonical changelog and deployment inventory consumers atomically; add documentation/source/archive integrity checks. Runtime version and application artifacts remain unchanged.
+- Move the canonical changelog and deployment inventory consumers atomically; add documentation/source/archive integrity checks. Application runtime artifacts remain unchanged.
 
 ## [1.3.0] - 2026-12-03
 
