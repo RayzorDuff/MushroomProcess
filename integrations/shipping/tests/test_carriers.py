@@ -90,6 +90,28 @@ class Tests(unittest.TestCase):
         self.carrier.purchase(self.box)
         self.assertFalse(any('/addresses/' in u for _,u,_,_ in self.http.requests))
 
+    def test_zip_plus_four_maps_to_each_endpoint_and_preserves_saved_value(self):
+        address = self.box['details']['to_address'] | {'ZIPCode': '01234-0056'}
+        self.box['details']['to_address'] = address
+        quote = self.carrier.quote(self.box)
+        self.assertEqual(address['ZIPCode'], '01234-0056')
+        self.assertEqual(quote['payload']['toAddress']['ZIPCode'], '01234')
+        self.assertEqual(quote['payload']['toAddress']['ZIPPlus4'], '0056')
+        pricing = next(payload for _, url, _, payload in self.http.requests if '/total-rates/' in url)
+        self.assertEqual(pricing['destinationZIPCode'], '01234-0056')
+        carrier = USPS(self.config | {'address_validation_enabled': True}, send=self.http)
+        validated = carrier.quote(self.box)
+        self.assertTrue(any('ZIPCode=01234&ZIPPlus4=0056' in url for _, url, _, _ in self.http.requests))
+        self.assertEqual(validated['payload']['toAddress']['ZIPCode'], '20024')
+        self.assertNotIn('ZIPPlus4', validated['payload']['toAddress'])
+
+    def test_invalid_zip_rejected_before_http(self):
+        for postal in ('01234-005', '012340056', 12345):
+            self.box['details']['to_address'] = self.config['from_address'] | {'ZIPCode': postal}
+            with self.assertRaisesRegex(ValueError, 'ZIP'):
+                self.carrier.quote(self.box)
+        self.assertEqual(self.http.requests, [])
+
     def test_explicit_address_validation(self):
         carrier=USPS(self.config|{'address_validation_enabled':True},send=self.http)
         q=carrier.quote(self.box)
@@ -120,7 +142,7 @@ class Tests(unittest.TestCase):
         quote = carrier.quote(self.box)
         self.assertEqual(quote['payload']['toAddress']['ZIPPlus4'], '1234')
         self.assertEqual(quote['payload']['toAddress']['ZIPCode'], '20024')
-        self.assertEqual(self.http.requests[-1][3]['destinationZIPCode'], '20024')
+        self.assertEqual(self.http.requests[-1][3]['destinationZIPCode'], '20024-1234')
         self.assertTrue(all(url.startswith('https://apis.usps.com/') for _, url, _, _ in self.http.requests))
 
     def test_purchase_exact_approved_payload(self):
