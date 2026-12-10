@@ -453,12 +453,9 @@ function applyDefinition(widget, definition) {
   widget.dynamicTriggerPathList = definition.dynamicTriggerPathList;
 }
 
-// Shipping stages use the dedicated four-stage navigation from the native export.
+// Shipping stages retain both the global navigation and fulfillment stage shortcuts.
 const SHIPPING_STAGES = ["Fulfillment", "Shipment Preparation", "Carrier Pickup", "Delivery and Completion"];
 function validateShippingStage(pageState, pageName, stateName) {
-  const matches = [];
-  for (const layout of pageState.layouts || []) collectNamedWidgets(layout.dsl, NAV_WIDGET_NAME, matches);
-  if (matches.length) throw new Error(`${pageName}/${stateName}: unexpected duplicate navigation mode`);
   for (const [index, target] of SHIPPING_STAGES.entries()) {
     const buttons = [];
     for (const layout of pageState.layouts || []) collectNamedWidgets(layout.dsl, "btnStage" + index, buttons);
@@ -477,9 +474,7 @@ function synchronize(appsmith, definition) {
     if (SHIPPING_STAGES.slice(1).includes(pageName)) {
       for (const stateName of ["unpublishedPage", "publishedPage"]) {
         validateShippingStage(entry[stateName], pageName, stateName);
-        definitionCount += 1;
       }
-      continue;
     }
     const widgets = {};
 
