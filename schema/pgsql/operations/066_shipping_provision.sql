@@ -1,0 +1,26 @@
+\set ON_ERROR_STOP on
+BEGIN;
+
+-- Start new roles disabled. Configure each login password interactively after review.
+DO $$
+DECLARE
+    role_name text;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['mp_shipping_operator', 'mp_shipping_print', 'mp_shipping_worker'] LOOP
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('CREATE ROLE %I NOLOGIN NOINHERIT', role_name);
+        END IF;
+    END LOOP;
+END $$;
+
+ALTER ROLE mp_shipping_worker NOLOGIN;
+REVOKE ALL ON FUNCTION public.mp_shipping_list(jsonb), public.mp_shipping_action(jsonb),
+    public.mp_shipping_print(jsonb), public.mp_shipping_worker(jsonb)
+    FROM PUBLIC, mp_shipping_operator, mp_shipping_print, mp_shipping_worker;
+GRANT USAGE ON SCHEMA public TO mp_shipping_operator, mp_shipping_print, mp_shipping_worker;
+GRANT EXECUTE ON FUNCTION public.mp_shipping_list(jsonb), public.mp_shipping_action(jsonb) TO mp_shipping_operator;
+GRANT EXECUTE ON FUNCTION public.mp_shipping_print(jsonb) TO mp_shipping_print;
+GRANT EXECUTE ON FUNCTION public.mp_shipping_worker(jsonb) TO mp_shipping_worker;
+
+\ir 066_shipping_verify_roles.inc
+COMMIT;

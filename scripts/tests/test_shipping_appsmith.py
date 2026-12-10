@@ -1,4 +1,3 @@
-import copy
 import json
 from pathlib import Path
 import subprocess
@@ -6,7 +5,7 @@ import sys
 import unittest
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
-from render_shipping_appsmith import render, PAGES
+from render_shipping_appsmith import render, PAGES, SHIPPING_DATASOURCE, walk
 
 
 class AppsmithShipping(unittest.TestCase):
@@ -16,7 +15,10 @@ class AppsmithShipping(unittest.TestCase):
         cls.app=render(cls.original)
 
     def test_preserves_all_unrelated_source(self):
-        self.assertEqual(self.original['datasourceList'],self.app['datasourceList'])
+        self.assertEqual(self.original['datasourceList'],self.app['datasourceList'][:-1])
+        datasource = self.app['datasourceList'][-1]
+        self.assertEqual(datasource['name'], SHIPPING_DATASOURCE)
+        self.assertNotIn('datasourceConfiguration', datasource)
         for before,after in zip(self.original['pageList'],self.app['pageList']):
             if before['unpublishedPage']['name']!='Fulfillment':self.assertEqual(before,after)
         for old in self.original['actionList']:
@@ -34,6 +36,53 @@ class AppsmithShipping(unittest.TestCase):
                 self.assertTrue(a['unpublishedAction']['actionConfiguration']['pluginSpecifiedTemplates'][0]['value'])
             page=next(p for p in self.app['pageList'] if p['unpublishedPage']['name']==name)
             self.assertEqual(page['publishedPage']['layouts'][0]['dsl']['children'],page['unpublishedPage']['layouts'][0]['dsl']['children'])
+
+    def test_native_page_layout_and_git_identities(self):
+        for key in ('pageList', 'actionList', 'actionCollectionList', 'datasourceList'):
+            new = self.app[key][len(self.original[key]):]
+            ids = [entry['gitSyncId'] for entry in new]
+            self.assertEqual(len(ids), len(set(ids)))
+            for identity in ids:
+                self.assertRegex(identity, r'^[0-9a-f]{24}_[0-9a-f-]{36}$')
+        all_new_ids = [
+            entry['gitSyncId'] for key in ('pageList', 'actionList', 'actionCollectionList', 'datasourceList')
+            for entry in self.app[key][len(self.original[key]):]
+        ]
+        self.assertEqual(len(all_new_ids), len(set(all_new_ids)))
+        for page in self.app['pageList'][-3:]:
+            for state in ('publishedPage', 'unpublishedPage'):
+                layout, = page[state]['layouts']
+                self.assertEqual(layout['id'], page[state]['name'])
+                self.assertIs(layout['validOnPageLoadActions'], True)
+                root = layout['dsl']
+                self.assertEqual(root['widgetId'], '0')
+                for widget in list(walk(root))[1:]:
+                    self.assertEqual(widget['parentId'], root['widgetId'])
+                    self.assertEqual(widget['key'], widget['widgetId'])
+
+    def test_shipping_queries_and_js_relationships_in_both_states(self):
+        collections = {c['id']: c for c in self.app['actionCollectionList']}
+        for action in self.app['actionList'][len(self.original['actionList']):]:
+            self.assertEqual(action['publishedAction'], action['unpublishedAction'])
+            definition = action['unpublishedAction']
+            config = definition['actionConfiguration']
+            if action['pluginType'] == 'DB':
+                self.assertEqual(definition['datasource']['id'], SHIPPING_DATASOURCE)
+                self.assertEqual(definition['datasource']['name'], SHIPPING_DATASOURCE)
+                self.assertEqual(definition['dynamicBindingPathList'], [{'key': 'body'}])
+                self.assertTrue(config['pluginSpecifiedTemplates'][0]['value'])
+                self.assertEqual(config['selfReferencingDataPaths'], [])
+                self.assertEqual(len(definition['jsonPathKeys']), config['body'].count('{{'))
+            else:
+                collection = collections[definition['collectionId']]
+                self.assertEqual(collection['publishedCollection'], collection['unpublishedCollection'])
+                native = collection['unpublishedCollection']
+                self.assertEqual(native['pageId'], definition['pageId'])
+                self.assertEqual(definition['fullyQualifiedName'], f"ShippingOps.{definition['name']}")
+                self.assertIn(definition['name'] + '(', native['body'])
+                self.assertEqual(definition['jsonPathKeys'], [config['body']])
+                if definition['name'] == 'action':
+                    self.assertEqual(config['jsArguments'], [{'name': 'action'}, {'name': 'extra'}])
 
     def test_next_stage_does_not_open_wordpress(self):
         action=next(a for a in self.app['actionList'] if a['id']=='Fulfillment_WooFulfillment.openOrder')
