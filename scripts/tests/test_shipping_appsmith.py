@@ -1,4 +1,3 @@
-import copy
 import json
 from pathlib import Path
 import subprocess
@@ -6,17 +5,22 @@ import sys
 import unittest
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
-from render_shipping_appsmith import render, PAGES
+from render_shipping_appsmith import render, PAGES, SHIPPING_DATASOURCE, walk
 
 
 class AppsmithShipping(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.original=json.loads((ROOT/'appsmith/MushroomProcess.json').read_text())
+        if set(PAGES).issubset({p['unpublishedPage']['name'] for p in cls.original['pageList']}):
+            raise unittest.SkipTest('Legacy pre-shipping generation tests; native export contracts run below')
         cls.app=render(cls.original)
 
     def test_preserves_all_unrelated_source(self):
-        self.assertEqual(self.original['datasourceList'],self.app['datasourceList'])
+        self.assertEqual(self.original['datasourceList'],self.app['datasourceList'][:-1])
+        datasource = self.app['datasourceList'][-1]
+        self.assertEqual(datasource['name'], SHIPPING_DATASOURCE)
+        self.assertNotIn('datasourceConfiguration', datasource)
         for before,after in zip(self.original['pageList'],self.app['pageList']):
             if before['unpublishedPage']['name']!='Fulfillment':self.assertEqual(before,after)
         for old in self.original['actionList']:
@@ -34,6 +38,66 @@ class AppsmithShipping(unittest.TestCase):
                 self.assertTrue(a['unpublishedAction']['actionConfiguration']['pluginSpecifiedTemplates'][0]['value'])
             page=next(p for p in self.app['pageList'] if p['unpublishedPage']['name']==name)
             self.assertEqual(page['publishedPage']['layouts'][0]['dsl']['children'],page['unpublishedPage']['layouts'][0]['dsl']['children'])
+
+    def test_native_page_layout_and_git_identities(self):
+        for key in ('pageList', 'actionList', 'actionCollectionList', 'datasourceList'):
+            new = self.app[key][len(self.original[key]):]
+            ids = [entry['gitSyncId'] for entry in new]
+            self.assertEqual(len(ids), len(set(ids)))
+            for identity in ids:
+                self.assertRegex(identity, r'^[0-9a-f]{24}_[0-9a-f-]{36}$')
+        all_new_ids = [
+            entry['gitSyncId'] for key in ('pageList', 'actionList', 'actionCollectionList', 'datasourceList')
+            for entry in self.app[key][len(self.original[key]):]
+        ]
+        self.assertEqual(len(all_new_ids), len(set(all_new_ids)))
+        for page in self.app['pageList'][-3:]:
+            for state in ('publishedPage', 'unpublishedPage'):
+                layout, = page[state]['layouts']
+                self.assertEqual(layout['id'], page[state]['name'])
+                self.assertIs(layout['validOnPageLoadActions'], True)
+                root = layout['dsl']
+                self.assertEqual(root['widgetId'], '0')
+                for widget in list(walk(root))[1:]:
+                    self.assertEqual(widget['parentId'], root['widgetId'])
+                    self.assertEqual(widget['key'], widget['widgetId'])
+
+    def test_shipping_queries_and_js_relationships_in_both_states(self):
+        collections = {c['id']: c for c in self.app['actionCollectionList']}
+        for action in self.app['actionList'][len(self.original['actionList']):]:
+            self.assertEqual(action['publishedAction'], action['unpublishedAction'])
+            definition = action['unpublishedAction']
+            config = definition['actionConfiguration']
+            if action['pluginType'] == 'DB':
+                self.assertEqual(definition['datasource']['id'], SHIPPING_DATASOURCE)
+                self.assertEqual(definition['datasource']['name'], SHIPPING_DATASOURCE)
+                self.assertEqual(definition['dynamicBindingPathList'], [{'key': 'body'}])
+                self.assertTrue(config['pluginSpecifiedTemplates'][0]['value'])
+                self.assertEqual(config['selfReferencingDataPaths'], [])
+                self.assertEqual(len(definition['jsonPathKeys']), config['body'].count('{{'))
+            else:
+                collection = collections[definition['collectionId']]
+                self.assertEqual(collection['publishedCollection'], collection['unpublishedCollection'])
+                native = collection['unpublishedCollection']
+                self.assertEqual(native['pageId'], definition['pageId'])
+                self.assertEqual(definition['fullyQualifiedName'], f"ShippingOps.{definition['name']}")
+                self.assertIn(definition['name'] + '(', native['body'])
+                self.assertEqual(definition['jsonPathKeys'], [config['body']])
+                if definition['name'] == 'action':
+                    self.assertEqual(config['jsArguments'], [{'name': 'action'}, {'name': 'extra'}])
+
+    def test_shipping_tables_bind_only_current_columns_and_theme(self):
+        for page in self.app['pageList'][-3:]:
+            table = next(widget for widget in page['unpublishedPage']['layouts'][0]['dsl']['children']
+                         if widget['widgetName'] == 'tblShippingBoxes')
+            bindings = {path['key'] for path in table['dynamicBindingPathList']}
+            self.assertIn('tableData', bindings)
+            self.assertIn('accentColor', bindings)
+            self.assertEqual(
+                {key for key in bindings if key.startswith('primaryColumns.')},
+                {f'primaryColumns.{column}.computedValue' for column in table['columnOrder']},
+            )
+            self.assertNotIn('tblWoo', json.dumps(table))
 
     def test_next_stage_does_not_open_wordpress(self):
         action=next(a for a in self.app['actionList'] if a['id']=='Fulfillment_WooFulfillment.openOrder')
@@ -68,5 +132,84 @@ boxes=[{method:'pickup',preparation:'ready'}];await obj.openOrder();assert.equal
 assert.equal(appsmith.store.shipping_context.site_key,'synthetic-shipping');})();
 """
         subprocess.run(['node','-e',script,source],check=True)
+
+class NativeShippingExport(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app=json.loads((ROOT/'appsmith/MushroomProcess.json').read_text())
+        if not set(PAGES).issubset({p['unpublishedPage']['name'] for p in cls.app['pageList']}):
+            raise unittest.SkipTest('Native shipping export not yet committed')
+
+    def test_renderer_preserves_native_export(self):
+        self.assertEqual(render(self.app), self.app)
+        incomplete=json.loads(json.dumps(self.app))
+        incomplete['pageList']=[p for p in incomplete['pageList'] if p['unpublishedPage']['name']!=PAGES[0]]
+        with self.assertRaises(ValueError): render(incomplete)
+
+    def test_shipping_page_navigation_and_widgets(self):
+        for name in PAGES:
+            page=next(p for p in self.app['pageList'] if p['unpublishedPage']['name']==name)
+            for state in ('publishedPage','unpublishedPage'):
+                self.assertEqual(page[state]['name'],name)
+                layout,=page[state]['layouts']
+                self.assertIs(layout['validOnPageLoadActions'],True)
+                widgets=list(walk(layout['dsl']))[1:]
+                ids=[w['widgetId'] for w in widgets]
+                names=[w['widgetName'] for w in widgets]
+                self.assertEqual(len(ids),len(set(ids)))
+                self.assertEqual(len(names),len(set(names)))
+                by_name={w['widgetName']:w for w in widgets}
+                for i,target in enumerate(['Fulfillment']+PAGES):
+                    self.assertEqual(by_name[f'btnStage{i}']['onClick'],
+                                     '{{ ShippingOps.stage('+json.dumps(target)+') }}')
+                for name2 in ('tblShippingBoxes','tblShippingCosts','tblShippingAudit','tblShippingSync'):
+                    self.assertIn(name2,by_name)
+                if name==PAGES[0]:
+                    for name2 in ('tblShippingUnits','chkShipApproval','btnShipApprove','btnShipPrint','btnShipConfirm'):
+                        self.assertIn(name2,by_name)
+        for key in ('pages','publishedPages'):
+            ids=[p['id'] for p in self.app['exportedApplication'][key]]
+            for name in PAGES: self.assertEqual(ids.count(name),1)
+
+    def test_restricted_queries_and_collection_source(self):
+        actions={a['id']:a for a in self.app['actionList']}
+        collections={c['id']:c for c in self.app['actionCollectionList']}
+        self.assertEqual(sum(d['name']==SHIPPING_DATASOURCE for d in self.app['datasourceList']),1)
+        pairs=[('Fulfillment','qFulfillmentStage','list')]+[
+            (p,q,fn) for p in PAGES for q,fn in [('qShippingList','list'),('qShippingAction','action')]]
+        for page,query,fn in pairs:
+            a=actions[f'{page}_{query}']
+            self.assertEqual(a['pluginType'],'DB')
+            for side in ('publishedAction','unpublishedAction'):
+                d=a[side]
+                self.assertEqual(d['pageId'],page)
+                self.assertEqual(d['datasource']['name'],SHIPPING_DATASOURCE)
+                self.assertTrue(d['actionConfiguration']['pluginSpecifiedTemplates'][0]['value'])
+                self.assertIn(f'public.mp_shipping_{fn}(',d['actionConfiguration']['body'])
+                if fn=='action' or query=='qFulfillmentStage':
+                    self.assertEqual(d['runBehaviour'],'MANUAL')
+        for page in PAGES:
+            c=collections[page+'_ShippingOps']
+            for side in ('publishedCollection','unpublishedCollection'):
+                self.assertEqual(c[side]['body'],(ROOT/'appsmith/shipping_ops.js').read_text())
+                self.assertEqual(c[side]['pageId'],page)
+        for side in ('publishedCollection','unpublishedCollection'):
+            self.assertEqual(collections['Fulfillment_WooFulfillment'][side]['body'],
+                             (ROOT/'appsmith/woo_fulfillment_ui.js').read_text())
+        for side in ('publishedAction','unpublishedAction'):
+            body=actions['Fulfillment_WooFulfillment.openOrder'][side]['actionConfiguration']['body']
+            self.assertNotIn('apiWooOpenOrder',body)
+            for page in PAGES: self.assertIn(page,body)
+
+    def test_shipping_workflow_is_inactive_and_private(self):
+        workflow=json.loads((ROOT/'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json').read_text())
+        self.assertIs(workflow['active'],False)
+        self.assertFalse(workflow.get('pinData'))
+        for key in ('saveDataSuccessExecution','saveDataErrorExecution'):
+            self.assertEqual(workflow['settings'][key],'none')
+        self.assertIs(workflow['settings']['saveManualExecutions'],False)
+        nodes={n['name']:n for n in workflow['nodes']}
+        self.assertEqual(nodes['Shipping print']['parameters']['authentication'],'headerAuth')
+        self.assertTrue(nodes['Atomic print claim or receipt'].get('credentials'))
 
 if __name__=='__main__':unittest.main()

@@ -1,16 +1,7 @@
 {
   "name": "MushroomProcess - Shipping Print - PGSQL",
-  "active": false,
   "nodes": [
     {
-      "name": "Shipping print",
-      "id": "4b28f438-3b1d-5ec6-b767-a73dd5403cd4",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [
-        0,
-        0
-      ],
       "parameters": {
         "httpMethod": "POST",
         "path": "mushroomprocess/shipping/print",
@@ -18,21 +9,23 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "name": "Shipping print",
+      "id": "41ffd88c-7569-4ed2-a754-114711374085",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "082cc7a0-c3e1-43c4-8a28-52e408481ada",
       "credentials": {
         "httpHeaderAuth": {
-          "name": "MP Shipping Print (X-MP-Shipping-Print)"
+          "id": "Zqpp1Znwrk4aO0vn",
+          "name": "MP Shipping Print Webhook"
         }
       }
     },
     {
-      "name": "Atomic print claim or receipt",
-      "id": "732a38e1-ed64-51d9-b941-11b7280a35e4",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6,
-      "position": [
-        280,
-        0
-      ],
       "parameters": {
         "operation": "executeQuery",
         "query": "SELECT public.mp_shipping_print($1::jsonb) AS result;",
@@ -40,28 +33,38 @@
           "queryReplacement": "={{ [ JSON.stringify($json.body) ] }}"
         }
       },
+      "name": "Atomic print claim or receipt",
+      "id": "88065189-356f-4ecc-8cb5-7e205a4da8a8",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        288,
+        0
+      ],
       "credentials": {
         "postgres": {
-          "name": "MP Shipping Print (restricted daemon role)"
+          "id": "vIiKO9QFUFSWiPEU",
+          "name": "MP Shipping Print"
         }
       }
     },
     {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.result }}",
+        "options": {}
+      },
       "name": "Print response",
-      "id": "28576425-c042-5833-8989-7654b4b47702",
+      "id": "7bdb6be5-536f-4163-a0d8-6a6c8e89d35c",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
         560,
         0
-      ],
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ $json.result }}",
-        "options": {}
-      }
+      ]
     }
   ],
+  "pinData": {},
   "connections": {
     "Shipping print": {
       "main": [
@@ -86,11 +89,19 @@
       ]
     }
   },
+  "active": false,
   "settings": {
     "executionOrder": "v1",
+    "binaryMode": "separate",
     "saveDataSuccessExecution": "none",
     "saveDataErrorExecution": "none",
     "saveManualExecutions": false
   },
-  "pinData": {}
+  "versionId": "4e46eb01-a2d8-4642-b55b-0f8d4d2e3d12",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "80f6db60a29056f4b0d55bd1ef6e213f497428949062f982c496e7b46a37f624"
+  },
+  "id": "BOYLvXoqCpqse7la",
+  "tags": []
 }

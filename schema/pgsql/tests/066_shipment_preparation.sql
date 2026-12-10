@@ -1,12 +1,19 @@
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$
-DECLARE item bigint; loc bigint; terminal bigint; ec bigint; ref1 text; ref2 text; before_stock bigint; after_stock bigint;
+DECLARE item bigint; loc bigint; terminal_count bigint; ec bigint; ref1 text; ref2 text; before_stock bigint; after_stock bigint;
  packet jsonb; assignment jsonb; b1 uuid; b2 uuid; v int; claim jsonb; receipt jsonb;
 BEGIN
  INSERT INTO public.items(item_id,name,category,active) VALUES('SHIP-066','Synthetic shipping','grain',true) RETURNING nocopk INTO item;
  INSERT INTO public.locations(name,active,type) VALUES('Shipping synthetic storage',true,'Storage') RETURNING nocopk INTO loc;
- INSERT INTO public.locations(name,active,type) VALUES('Shipped',true,'Terminal') RETURNING nocopk INTO terminal;
+ -- Match the canonical lookup in mp_commerce_ship_products.
+ SELECT count(*) INTO terminal_count FROM public.locations
+ WHERE active AND regexp_replace(lower(name),'[^a-z0-9]','','g')='shipped';
+ IF terminal_count=0 THEN
+  INSERT INTO public.locations(name,active,type) VALUES('Shipped',true,'Terminal');
+ ELSIF terminal_count<>1 THEN
+  RAISE EXCEPTION 'Expected at most one active Shipped location before fixture setup';
+ END IF;
  INSERT INTO public.products(product_id,item_id,storage_location_id,use_by) VALUES('PROD-SHIP-A',item,loc,CURRENT_DATE+10),('PROD-SHIP-B',item,loc,CURRENT_DATE+10),('PROD-SHIP-C',item,loc,CURRENT_DATE+10),('PROD-SHIP-D',item,loc,CURRENT_DATE+10);
  INSERT INTO public.ecommerce(name,item_id,provider,site_key,external_sku,erp_item_code,sync_enabled,status)
  VALUES('Shipping',item,'woocommerce','synthetic-shipping','SKU-066','ERP-066',true,'Sterilized') RETURNING nocopk INTO ec;
