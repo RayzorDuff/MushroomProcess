@@ -10,7 +10,7 @@ Production labels generally use 4×2-inch media. LC syringe output can render cu
 
 ## Configure a daemon
 
-Run the Node.js daemon on a reviewed printer host. Install the modules used by source (`dotenv`, `axios`, `pdfkit`, `qrcode`; Windows printing additionally uses the supported PDF helper). No pinned daemon dependency lockfile is provided, so review versions on an isolated host before production adoption.
+Run the Node.js daemon on a reviewed printer host. Install the modules used by source (`dotenv`, `axios`, `pdfkit`, `qrcode`; Windows printing additionally uses the supported PDF helper). Install the pinned daemon dependencies with `npm ci --prefix print-daemon --ignore-scripts` from the repository root; review them on an isolated host before production adoption.
 
 For current PostgreSQL printing, select NocoDB mode explicitly: `DB_BACKEND=NocoDB`, `NOCODB_API_VERSION=v3`, the private `NOCODB_URL`, token and `NOCODB_BASE_ID`. The daemon otherwise defaults to legacy Airtable mode. Base ID is the first ID after `/api/v3/data/` in the API snippet. Prefer metadata auto-resolution; if metadata permission is unavailable configure exact table IDs privately.
 
@@ -74,3 +74,7 @@ changes. Restart the former services only after their old routing is restored.
 ```sh
 psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/065_production_printer_routing.sql
 ```
+
+## Shipping labels
+
+Use a dedicated `.env.shipping` with `DAEMON_INSTANCE_ID=shipping`, `SHIPPING_ONLY=true`, `SHIPPING_PRINT_ENABLED=true`, `ENABLE_STERI_SHEETS=false`, and `SHIPPING_PRINTER_NAME` matching the installed 4 × 6 printer. Shipping-only mode skips production queue polling. Set the private shipping API URL and key before starting normal polling; `--check-config` validates configuration without claiming jobs. `--test-shipping-label` prints one clearly marked synthetic 4 × 6 PDF through the same validation and submission path, without contacting the shipping API or purchasing postage. Stop the shipping instance before running this command. Preserve production dimensions and configure the driver for portrait 4 × 6 media. Reprint persisted carrier bytes through Shipment Preparation, never generic Print Queue. Driver submission is not physical confirmation. See [shipment configuration and recovery](commerce.md#shipment-preparation-and-handover).
