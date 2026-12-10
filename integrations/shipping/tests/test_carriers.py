@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from carriers import USPS, label_response, money
+from carriers import USPS, label_response, money, select_single_piece, RateSelectionError
 from worker import run_one, reconcile
 
 PDF=b'%PDF-1.4\nSynthetic adapter fixture; actual media validation is tested in the daemon.'
@@ -17,6 +17,10 @@ def multipart():
     return 'multipart/form-data; boundary=test',body
 
 
+def rate_option(service, description, price):
+    return {'totalBasePrice':price,'rates':[{'description':description,'priceType':'COMMERCIAL','price':price,'mailClass':service,'zone':'01','SKU':'SYNTHETIC'}]}
+
+
 class MockEndpoints:
     def __init__(self): self.requests=[];self.fail_purchase=False
     def __call__(self,method,url,headers,payload=None):
@@ -24,7 +28,10 @@ class MockEndpoints:
         if url.endswith('/oauth2/v3/token'): result={'access_token':'SYNTHETIC-OAUTH'}
         elif url.endswith('/payments/v3/payment-authorization'): result={'paymentAuthorizationToken':'SYNTHETIC-PAYMENT'}
         elif '/addresses/v3/address?' in url: result={'address':{'streetAddress':'45 L ST SW','city':'WASHINGTON','state':'DC','ZIPCode':'20024'}}
-        elif url.endswith('/prices/v3/total-rates/search'): result={'rateOptions':[{'totalPrice':7.50}]}
+        elif url.endswith('/prices/v3/total-rates/search'):
+            service=payload['mailClass']
+            name={'USPS_GROUND_ADVANTAGE':'USPS Ground Advantage','PRIORITY_MAIL':'Priority Mail','PRIORITY_MAIL_EXPRESS':'Priority Mail Express'}[service]
+            result={'rateOptions':[rate_option(service,name+' Machinable Cubic Non-Soft Pack Tier 1',7.25),rate_option(service,name+' Machinable Single-piece',7.50)]}
         elif url.endswith('/labels/v3/label') and method=='DELETE':result={'status':'CANCELED','trackingNumber':'SYNTHETIC-TRACK'}
         elif url.endswith('/labels/v3/label') or url.endswith('/labels/v3/label-reprint'):
             if self.fail_purchase and url.endswith('/label'): raise TimeoutError('synthetic timeout after carrier may have charged')
@@ -41,6 +48,25 @@ class Tests(unittest.TestCase):
         self.carrier=USPS(self.config,send=self.http)
         self.box={'id':'box','purchase_id':'00000000-0000-4000-8000-000000000001','postage':'approved','version':2,
           'details':{'to_address':self.config['from_address'],'service':'USPS_GROUND_ADVANTAGE','weight_oz':20,'length':9,'width':6,'height':3,'mailing_date':'2026-12-01'}}
+    def test_observed_tem_rate_selection(self):
+        for service,name,price in [
+            ('USPS_GROUND_ADVANTAGE','USPS Ground Advantage',8.01),
+            ('PRIORITY_MAIL','Priority Mail',9.44),
+            ('PRIORITY_MAIL_EXPRESS','Priority Mail Express',32.99)]:
+            options=[rate_option(service,name+' Flat Rate Envelope',11.97),
+                     rate_option(service,name+' Machinable Cubic Non-Soft Pack Tier 1',7.85),
+                     rate_option(service,name+' Machinable Single-piece',price)]
+            desc={'rateIndicator':'SP','processingCategory':'MACHINABLE','destinationEntryFacilityType':'NONE','extraServices':[]}
+            amount, selected=select_single_piece({'rateOptions':options},service,desc)
+            self.assertEqual(amount,format(price,'.2f'))
+            self.assertEqual(selected['description'],name+' Machinable Single-piece')
+            for bad in (options[:-1], options+[options[-1]]):
+                with self.assertRaises(RateSelectionError):
+                    select_single_piece({'rateOptions':bad},service,desc)
+            options[-1]['totalPrice']=price+1
+            with self.assertRaises(RateSelectionError):
+                select_single_piece({'rateOptions':options},service,desc)
+
     def test_three_services_and_measurements(self):
         for service in ['USPS_GROUND_ADVANTAGE','PRIORITY_MAIL','PRIORITY_MAIL_EXPRESS']:
             self.box['details']['service']=service
