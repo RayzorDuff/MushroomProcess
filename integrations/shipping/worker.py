@@ -1,9 +1,8 @@
 """One durable carrier job per invocation; run on a private host with DB access.
 
-No HTTP listener or new printing service. Schedule on isolated staging only.
+No HTTP listener or new printing service. Production requires explicit local and database authorization.
 """
 import argparse
-import os
 from pathlib import Path
 from carriers import USPS
 from env_runtime import config_from_file, RuntimeState
@@ -14,6 +13,8 @@ def run_one(call, carrier):
     if not box:
         return False
     receipt = {'id': str(box['id']), 'purchase_id': str(box['purchase_id'])}
+    if box.get('quote_claim_id'):
+        receipt['quote_claim_id'] = box['quote_claim_id']
     try:
         if box['postage'] == 'approved':
             result = carrier.purchase(box)
@@ -40,17 +41,17 @@ def reconcile(call, carrier, box):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file', type=Path, default=Path.home()/'RootedOps/.env')
-    parser.add_argument('--enabled-tem', action='store_true')
+    parser.add_argument('--environment', required=True, choices=('tem','production'))
     parser.add_argument('--reconcile-id',help='Retrieve an uncertain original purchase; never repurchase')
     args = parser.parse_args()
-    if not args.enabled_tem:
-        parser.error('Explicit --enabled-tem required; no production adapter enabled')
     import psycopg
     from psycopg.types.json import Jsonb
-    config = config_from_file(args.env_file, worker=True)
-    with RuntimeState(config) as state, psycopg.connect(os.environ['MP_SHIPPING_DATABASE_URL'], autocommit=True) as db:
+    config = config_from_file(args.env_file, worker=True, environment=args.environment)
+    if not config['database_url']:
+        parser.error('Private MP_SHIPPING_DATABASE_URL required')
+    with RuntimeState(config) as state, psycopg.connect(config['database_url'], autocommit=True) as db:
         def call(packet):
-            return db.execute('SELECT public.mp_shipping_worker(%s)', (Jsonb(packet),)).fetchone()[0]
+            return db.execute('SELECT public.mp_shipping_worker(%s)', (Jsonb(packet | {'environment': args.environment}),)).fetchone()[0]
         carrier=USPS(config, state=state)
         if args.reconcile_id:
             box=call({'action':'inspect','id':args.reconcile_id})
@@ -58,4 +59,5 @@ if __name__ == '__main__':
                 raise ValueError('Only uncertain/purchasing receipts need carrier retrieval')
             reconcile(call,carrier,box)
         else:
+            call({'action': 'heartbeat'})
             run_one(call,carrier)

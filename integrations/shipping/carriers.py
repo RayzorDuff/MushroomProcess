@@ -1,4 +1,4 @@
-"""Minimal carrier boundary. USPS TEM only until production acceptance is recorded.
+"""Minimal carrier boundary. USPS endpoints are selected server-side.
 
 Official contract: developers.usps.com/domesticlabelsv3 and USPS/api-examples.
 The create-label endpoint is NOT idempotent; the worker must durably claim first.
@@ -96,16 +96,20 @@ def label_response(content_type, body):
     if not metadata or not pdf or not pdf.startswith(b'%PDF-') or len(pdf) > 2 * 1024 * 1024:
         raise ValueError('Missing label image/receipt; reconcile purchase')
     return {'tracking': metadata['trackingNumber'], 'carrier_reference': metadata['trackingNumber'],
-            'amount': money(metadata['postage']), 'pdf_base64': base64.b64encode(pdf).decode()}
+            'amount': money(metadata['postage']), 'pdf_base64': base64.b64encode(pdf).decode(), 'carrier_receipt': metadata}
 
 
 class USPS:
     """Server-side OAuth/payment tokens, no tokens or payment accounts in Appsmith."""
-    base = 'https://apis-tem.usps.com'
+    endpoints = {'tem': 'https://apis-tem.usps.com', 'production': 'https://apis.usps.com'}
 
     def __init__(self, config, send=transport, state=None):
-        if config.get('environment', 'tem') != 'tem':
-            raise ValueError('Only USPS TEM is enabled pending production authorization')
+        self.environment = config.get('environment', 'tem')
+        if self.environment not in self.endpoints or (
+            self.environment == 'production' and config.get('production_authorized') is not True
+        ):
+            raise ValueError('USPS environment invalid or production unauthorized')
+        self.base = self.endpoints[self.environment]
         self.config, self.state = config, state
         self.send = state.wrap(send) if state else send
         self.token, self.payment_token = None, None
@@ -153,6 +157,14 @@ class USPS:
         if d['service'] not in SERVICES:
             raise ValueError('Unsupported USPS domestic service')
         destination = dict(d['to_address'])
+        postal_code = destination.get('ZIPCode')
+        if isinstance(postal_code,str) and re.fullmatch(r'[0-9]{5}-[0-9]{4}',postal_code):
+            zip_code, plus_four = postal_code.split('-')
+            if destination.get('ZIPPlus4') not in (None,'',plus_four):
+                raise ValueError('Conflicting destination ZIP+4')
+            destination.update(ZIPCode=zip_code, ZIPPlus4=plus_four)
+        if destination.get('ZIPPlus4') == '':
+            destination.pop('ZIPPlus4')
         validated = self.config.get('address_validation_enabled', False) is True
         if validated:
             destination = self.address(destination)
@@ -161,6 +173,8 @@ class USPS:
                 raise ValueError('Missing destination field: ' + field)
         if not re.fullmatch(r'[0-9]{5}', destination['ZIPCode']):
             raise ValueError('Expected five-digit destination ZIP')
+        if 'ZIPPlus4' in destination and not re.fullmatch(r'[0-9]{4}', str(destination['ZIPPlus4'])):
+            raise ValueError('Expected four-digit destination ZIP extension')
         description = {
             'mailClass': d['service'], 'weightUOM': 'lb', 'weight': float(Decimal(str(d['weight_oz'])) / 16),
             'dimensionsUOM': 'in', 'length': float(d['length']), 'width': float(d['width']), 'height': float(d['height']),

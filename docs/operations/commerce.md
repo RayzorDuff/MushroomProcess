@@ -397,23 +397,24 @@ Manual shipment recording remains independent of USPS. Reuse an approved develop
 
 ### Account readiness (operator-reported, 2026-12-10)
 
-USPS approved Shipping Suite 0 on December 9 with a quota of 100 label API calls per day. USPS advised that OAuth and payment authorization tokens are valid for eight hours and should be reused, not regenerated for each API call. EPS is reported active with a verified primary credit card; TEM OAuth/payment, three-service pricing and standalone Ground Advantage 4x6 label generation passed on December 10; production authorization and actual funding behavior remain unverified. Preserve the existing Woo application credentials and rates. Operator standalone TEM OAuth and payment authorization returned HTTP 200 on December 10. The private runtime cache now supports expiry-aware reuse across invocations and a local rolling 24-hour label-call budget; recurring/live carrier operation still requires acceptance. Production origins remain blocked.
+USPS approved Shipping Suite 0 on December 9 with a quota of 100 label API calls per day. USPS advised that OAuth and payment authorization tokens are valid for eight hours and should be reused, not regenerated for each API call. EPS is reported active with a verified primary credit card; TEM OAuth/payment, three-service pricing and standalone Ground Advantage 4x6 label generation passed on December 10; production authorization and actual funding behavior remain unverified. Preserve the existing Woo application credentials and rates. Operator standalone TEM OAuth and payment authorization returned HTTP 200 on December 10. The private runtime cache now supports expiry-aware reuse across invocations and a local rolling 24-hour label-call budget; recurring/live carrier operation still requires acceptance. Production access requires separate authorization and a single-box database scope.
 
 ### Worker configuration and approval
 
-After installing reviewed migration 066, apply incremental migration 067 in isolated staging:
+After installing migrations 066–068, apply migration 072 in isolated staging and enable the TEM capability as the database owner:
 
 ```sh
-psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/067_usps_worker_recovery.sql
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/072_usps_carrier_provenance.sql
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "INSERT INTO public.mp_shipping_carrier_config (singleton,enabled,environment) VALUES (true,true,'tem') ON CONFLICT (singleton) DO UPDATE SET enabled=true,environment='tem',heartbeat_at=NULL,production_box_id=NULL"
 python3 -m pip install 'psycopg[binary]>=3.2,<4'
 # Inject MP_SHIPPING_DATABASE_URL for the restricted worker role, and a private
 # RootedOps .env using the EXISTING developer application.
-python3 integrations/shipping/worker.py --env-file ~/RootedOps/.env --enabled-tem
+python3 integrations/shipping/worker.py --env-file ~/RootedOps/.env --environment tem
 ```
 
 Run one invocation after a request/approval, or wire it to the existing private
-staging job runner. No recurring schedule, new HTTP listener or printing service is
-created. Quote requests do not call Payments or Labels. Label purchase/cancellation
+staging job runner. RootedOps provides an opt-in systemd timer for recurring operation.
+Quote requests do not call Payments or Labels. Label purchase/cancellation
 requires the additional privileges and a confirmed USPS payment arrangement.
 Review sender, account type, rate indicator, processing category, mailing date and
 USPS Ship/MID enrollment against the account's actual capabilities. The example
@@ -421,9 +422,7 @@ does not establish an EPS account or assume the submitted credit card funds it.
 
 The worker commits a DB claim before purchase, uses the original purchase UUID and
 approved payload, persists returned PDF/receipt/cost before printing, and never
-automatically retries a purchase on any HTTP/transport/parse/DB error. Production
-API origins are deliberately disabled. This remains true even with working keys.
-User authorization and acceptance must precede any future production implementation.
+automatically retries a purchase on any HTTP/transport/parse/DB error. Use the controlled acceptance below for the first separately authorized production charge.
 
 USPS explicitly documents that its create-label endpoint is **not idempotent**:
 resubmitting the UUID can produce another charged label. Use retrieval for an
@@ -431,7 +430,7 @@ uncertain original purchase, never a second purchase:
 
 ```sh
 python3 integrations/shipping/worker.py --env-file ~/RootedOps/.env \
-  --enabled-tem --reconcile-id ORIGINAL_BOX_UUID
+  --environment tem --reconcile-id ORIGINAL_BOX_UUID
 ```
 
 USPS label-reprint retrieval has limits (mailing date and number of retrievals).
@@ -445,7 +444,56 @@ Actual paid amount changes are recorded and block printing until operator review
 The callback's durable identity makes a replayed identical receipt a no-op.
 Migration 067 separates refund dispute identifiers from the original purchase
 reference and adds worker-only inspect/recovery. To roll back adapter use, stop the
-worker and revoke its EXECUTE grant; retain migration 067 and all evidence. No
+worker and revoke its EXECUTE grant; retain migration 072 and all evidence. No
 destructive down migration resets pending purchases or removes paid artifacts.
 
 Standalone address, quote and explicitly approved TEM label diagnostics: see `integrations/shipping/README.md`. No database access is needed for these diagnostics.
+
+### Controlled production USPS label acceptance
+
+1. Obtain explicit operator approval for one eligible WooCommerce order, one
+   prepared box, and one charge. Confirm USPS production Domestic Prices,
+   Domestic Labels and Payments access with the existing EPS account, and
+   separately verify isolated migration 072, worker roles and the print daemon.
+   Leave RootedOps postage posting disabled during this procedure.
+2. Install reviewed code and the disabled RootedOps systemd definitions. Apply
+   072 as the migration owner. Record the selected box UUID privately. Take a
+   baseline WooCommerce checkout rate preview for the same address and cart.
+3. In the private RootedOps `.env`, set the worker environment to `production`,
+   explicitly authorize production and enable the worker. Regenerate its private
+   projection. As the database owner, configure only the approved box.
+
+   ```sql
+   INSERT INTO public.mp_shipping_carrier_config
+     (singleton,enabled,environment,production_box_id,heartbeat_at)
+   VALUES (true,true,'production','APPROVED_BOX_UUID',NULL)
+   ON CONFLICT (singleton) DO UPDATE SET enabled=true, environment='production',
+     production_box_id=EXCLUDED.production_box_id, heartbeat_at=NULL;
+   ```
+
+4. Start `dank-usps-label@production.timer` for this window without enabling it
+   at boot. Confirm a fresh database heartbeat in Shipment Preparation. Request
+   a quote and review the approved service, mailing date, address including
+   ZIP+4 where applicable, package measurements, and exact postage. Approve the
+   quote once. The worker can claim only the selected box. A heartbeat verifies
+   database connectivity. A fresh quote verifies pricing access.
+5. Verify purchase state, tracking, exact charged amount and persisted receipt,
+   and the saved PDF/checksum before queuing. If the worker reports uncertainty
+   or stops in `purchasing`, drain the timer and retrieve the same purchase by
+   its original identity with `--environment production --reconcile-id`. Use
+   the private configuration for the same USPS account and endpoint. Never
+   approve again or run a diagnostic create-label request to recover. If
+   retrieval fails, retain the identity and resolve with USPS.
+6. Queue the saved 4 × 6 label through the existing shipping queue. Inspect
+   the physical JADENS output and confirm it. For interruption, inspect printer
+   output and mark recovery before requesting a deliberate reprint with a
+   reason. Review the exact postage cost event through
+   `public.mp_shipping_actual_cost_events`. Leave posting to the reviewed
+   RootedOps accounting workflow. Record handover only after the physical
+   package changes custody, when separately authorized.
+7. Stop the timer and drain the worker, disable the DB capability and clear its
+   scope and heartbeat, and revert the private worker enable and authorization
+   settings. Compare the same WooCommerce checkout rate preview. Retain only
+   the private receipts needed for order and account reconciliation. Legacy
+   unknown-provenance labels require operator reconciliation before shipment or
+   accounting. TEM labels can be test-printed and are ineligible for handover.
