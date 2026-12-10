@@ -5,9 +5,10 @@ const os=require('os');
 const path=require('path');
 const crypto=require('crypto');
 const {PDFDocument}=require('pdf-lib');
-const {validateArtifact,pollShipping}=require('../shipping-labels');
+const {validateArtifact,pollShipping,createTestArtifact}=require('../shipping-labels');
 
 (async()=>{
+  assert.ok((await validateArtifact(await createTestArtifact())).length > 0);
   const pdf=await PDFDocument.create();pdf.addPage([288,432]);
   const bytes=Buffer.from(await pdf.save());
   const job={queue_id:66,token:'synthetic',pdf_base64:bytes.toString('base64'),sha256:crypto.createHash('sha256').update(bytes).digest('hex')};

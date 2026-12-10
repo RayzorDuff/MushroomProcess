@@ -52,7 +52,7 @@ BEGIN
 
   IF v_view_definition IS NULL
      OR position('PRINT_TARGET' IN upper(v_view_definition)) = 0
-     OR position('TRAYS' IN upper(v_view_definition)) = 0
+     OR (position('TRAYS' IN upper(v_view_definition)) = 0 AND to_regclass('public.mp_print_routing_065_backup') IS NULL)
      OR position('ZEBRA' IN upper(v_view_definition)) = 0
      OR position('SOURCE_KIND' IN upper(v_view_definition)) = 0
      OR position('ITEM_CATEGORY_MAT_FROM_LOT_ID' IN upper(v_view_definition)) = 0
