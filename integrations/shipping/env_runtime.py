@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError
 
-def config_from_file(path, worker=False, pickup=False):
+def config_from_file(path, worker=False, environment="tem", pickup=False):
     path=Path(path)
     if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode)&0o077:
         raise ValueError('Private regular dotenv file required')
@@ -33,8 +33,13 @@ def config_from_file(path, worker=False, pickup=False):
         return value
     def u(key,default=None):
         return get('USPS_'+key,default)
-    if u('ENVIRONMENT')!='tem' or u('ENABLED','false') not in ('true','false'):
-        raise ValueError('Only TEM supported')
+    if environment not in ('tem','production') or u('ENVIRONMENT') != environment:
+        raise ValueError('Explicit environment must match private USPS configuration')
+    production_authorized = u('PRODUCTION_AUTHORIZED','false')
+    if production_authorized not in ('true','false') or u('ENABLED','false') not in ('true','false'):
+        raise ValueError('Invalid USPS authorization flag')
+    if environment == 'production' and production_authorized != 'true':
+        raise ValueError('Production USPS access requires separate authorization')
     if worker and u('ENABLED','false')!='true':
         raise ValueError('Worker disabled')
     address_validation=u('ADDRESS_VALIDATION_ENABLED','false')
@@ -53,14 +58,15 @@ def config_from_file(path, worker=False, pickup=False):
         address['secondaryAddress']=env['MP_SHIPPING_FROM_SECONDARY_ADDRESS']
     if not re.fullmatch(r'[0-9]{5}',address['ZIPCode']):
         raise ValueError('Expected five-digit origin ZIP')
-    config = dict(environment='tem',address_validation_enabled=address_validation=='true',client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
+    config = dict(environment=environment,production_authorized=production_authorized=='true',address_validation_enabled=address_validation=='true',client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
         account_type=typ,account_number=account,from_address=address,
         rate_indicator=u('RATE_INDICATOR','SP'),processing_category=u('PROCESSING_CATEGORY','MACHINABLE'),
+        database_url=env.get('MP_SHIPPING_DATABASE_URL'),
         payment={'roles':[{'roleName':'LABEL_OWNER','CRID':crid,'MID':mid,'manifestMID':manifest},
                           {'roleName':'PAYER','CRID':crid,'accountType':typ,'accountNumber':account}]})
 
     if pickup:
-        if u('PICKUP_ENABLED', 'false') != 'true':
+        if environment != 'tem' or u('PICKUP_ENABLED', 'false') != 'true':
             raise ValueError('USPS TEM pickup worker disabled')
         site, phone, location = [u('PICKUP_' + key) for key in ('SITE_KEY', 'PHONE', 'LOCATION')]
         if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', site) or not re.fullmatch(r'[0-9]{10}', phone):
@@ -80,7 +86,8 @@ def config_from_file(path, worker=False, pickup=False):
 class RuntimeState:
     """Serialize invocations under one OS user; no cross-host quota guarantee."""
     def __init__(self,config,directory=None,clock=time.time):
-        self.directory=Path(directory or Path.home()/'.cache/mushroomprocess/usps-tem')
+        cache_root = Path(os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache')
+        self.directory = Path(directory or cache_root/'mushroomprocess'/('usps-'+config.get('environment','tem')))
         self.clock=clock
         self.identity=hashlib.sha256(json.dumps(config,sort_keys=True).encode()).hexdigest()
     def __enter__(self):

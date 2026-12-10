@@ -36,24 +36,19 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   AND b.carrier='USPS' AND b.print_state='confirmed' AND b.label_pdf IS NOT NULL
   AND b.handover_at IS NULL AND b.delivered_at IS NULL AND b.last_error IS NULL
   AND b.service IN ('USPS_GROUND_ADVANTAGE','PRIORITY_MAIL','PRIORITY_MAIL_EXPRESS')
-  AND (CASE WHEN to_jsonb(b) ? 'carrier_environment' THEN to_jsonb(b)->>'carrier_environment'
-            ELSE b.quote->>'pickup_label_environment' END)='tem'
+  AND b.carrier_environment='tem' AND b.carrier_receipt IS NOT NULL
   AND CASE WHEN b.details->>'weight_oz' ~ '^[0-9]+(\.[0-9]+)?$'
            THEN (b.details->>'weight_oz')::numeric BETWEEN 0.01 AND 1120 ELSE false END
   AND EXISTS(SELECT FROM public.mp_commerce_orders o WHERE
     (o.provider,o.site_key,o.external_order_id)=(b.provider,b.site_key,b.external_order_id)
     AND o.reservation_confirmed AND o.status IN ('processing','completed')
-    AND jsonb_array_length(o.snapshot->'refunds')=0)
+    AND o.snapshot->'refunds'='[]'::jsonb)
   AND EXISTS(SELECT FROM public.mp_shipping_box_units WHERE box_id=b.id), false);
 $$;
 
 CREATE FUNCTION public.mp_pickup_guard_box() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
- IF (OLD.quote->>'pickup_label_environment'='tem' OR to_jsonb(OLD)->>'carrier_environment'='tem')
-     AND OLD.handover_at IS NULL AND NEW.handover_at IS NOT NULL THEN
-  RAISE EXCEPTION 'A USPS TEM label is ineligible for actual handover';
- END IF;
  IF (OLD.postage,OLD.print_state,OLD.details,OLD.service,OLD.preparation)
     IS DISTINCT FROM (NEW.postage,NEW.print_state,NEW.details,NEW.service,NEW.preparation)
     AND EXISTS(SELECT FROM public.mp_carrier_pickup_boxes WHERE box_id=OLD.id AND active) THEN

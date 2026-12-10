@@ -1,9 +1,8 @@
 """One durable carrier job per invocation; run on a private host with DB access.
 
-No HTTP listener or new printing service. Schedule on isolated staging only.
+No HTTP listener or new printing service. Production requires explicit local and database authorization.
 """
 import argparse
-import os
 from pathlib import Path
 from carriers import USPS
 from pickup import Pickup, run_pickup
@@ -15,6 +14,8 @@ def run_one(call, carrier):
     if not box:
         return False
     receipt = {'id': str(box['id']), 'purchase_id': str(box['purchase_id'])}
+    if box.get('quote_claim_id'):
+        receipt['quote_claim_id'] = box['quote_claim_id']
     try:
         if box['postage'] == 'approved':
             result = carrier.purchase(box)
@@ -23,10 +24,7 @@ def run_one(call, carrier):
             result = carrier.cancel(box['purchase_id'])
             call(receipt | result | {'action': 'cancelled'})
         else:
-            quote = carrier.quote(box)
-            if isinstance(carrier, USPS) and carrier.base == 'https://apis-tem.usps.com':
-                quote['pickup_label_environment'] = 'tem'
-            call(receipt | {'action': 'quote', 'version': box['version'], 'quote': quote})
+            call(receipt | {'action': 'quote', 'version': box['version'], 'quote': carrier.quote(box)})
     except Exception as error:
         # No raw request/response or tokens in logs. A DB failure can leave purchasing;
         # that state is equally non-retryable and must be reconciled explicitly.
@@ -44,21 +42,21 @@ def reconcile(call, carrier, box):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file', type=Path, default=Path.home()/'RootedOps/.env')
-    parser.add_argument('--enabled-tem', action='store_true')
+    parser.add_argument('--environment', required=True, choices=('tem','production'))
     parser.add_argument('--pickup', action='store_true', help='Process only isolated TEM pickup jobs')
     parser.add_argument('--reconcile-id',help='Retrieve an uncertain original purchase; never repurchase')
     args = parser.parse_args()
-    if not args.enabled_tem:
-        parser.error('Explicit --enabled-tem required; no production adapter enabled')
-    if args.pickup and args.reconcile_id:
-        parser.error('Choose pickup processing or label recovery')
+    if args.pickup and (args.reconcile_id or args.environment != "tem"):
+        parser.error("Pickup mode requires TEM and cannot be combined with label recovery")
     import psycopg
     from psycopg.types.json import Jsonb
-    config = config_from_file(args.env_file, worker=True, pickup=args.pickup)
+    config = config_from_file(args.env_file, worker=True, environment=args.environment, pickup=args.pickup)
+    if not config['database_url']:
+        parser.error('Private MP_SHIPPING_DATABASE_URL required')
     pickup_settings = config.pop('pickup', None)
-    with RuntimeState(config) as state, psycopg.connect(os.environ['MP_SHIPPING_DATABASE_URL'], autocommit=True) as db:
+    with RuntimeState(config) as state, psycopg.connect(config['database_url'], autocommit=True) as db:
         def call(packet):
-            return db.execute('SELECT public.mp_shipping_worker(%s)', (Jsonb(packet),)).fetchone()[0]
+            return db.execute('SELECT public.mp_shipping_worker(%s)', (Jsonb(packet | {'environment': args.environment}),)).fetchone()[0]
         carrier=USPS(config, state=state)
         if args.pickup:
             def pickup_call(packet):
@@ -70,4 +68,5 @@ if __name__ == '__main__':
                 raise ValueError('Only uncertain/purchasing receipts need carrier retrieval')
             reconcile(call,carrier,box)
         else:
+            call({'action': 'heartbeat'})
             run_one(call,carrier)

@@ -6,7 +6,8 @@ DECLARE
  packet jsonb; assignment jsonb; picked uuid; job jsonb;
  scope jsonb:='{"site_key":"synthetic-pickup","origin":"synthetic-only","operator":"synthetic"}';
  dates jsonb:='["2099-01-02","2099-01-03"]';
- selected jsonb;
+ selected jsonb; box_id uuid; service_name text; carrier_scope jsonb:='{"environment":"tem"}';
+ box_claim jsonb; postage_receipt jsonb; box_packet jsonb; tracking_number text;
 BEGIN
  INSERT INTO public.items(item_id,name,category,active) VALUES('SHIP-072','Synthetic shipping','grain',true) RETURNING nocopk INTO item;
  INSERT INTO public.locations(name,active,type) VALUES('Shipping synthetic storage',true,'Storage') RETURNING nocopk INTO loc;
@@ -37,12 +38,35 @@ BEGIN
        'references',jsonb_build_array(ref1)))->>'id')::uuid;
  b2:=(public.mp_shipping_action(packet||jsonb_build_object('action','create','reference','pickup-box-two',
        'references',jsonb_build_array(ref2)))->>'id')::uuid;
- UPDATE public.mp_shipping_boxes SET preparation='ready', postage='purchased', carrier='USPS',
-  print_state='confirmed', label_pdf=decode('255044462d','hex'),
-  quote='{"pickup_label_environment":"tem"}',
-  service=CASE WHEN id=b1 THEN 'USPS_GROUND_ADVANTAGE' ELSE 'PRIORITY_MAIL' END,
-  details=CASE WHEN id=b1 THEN '{"weight_oz":16.5}'::jsonb ELSE '{"weight_oz":16}'::jsonb END
-  WHERE id IN (b1,b2);
+ INSERT INTO public.mp_shipping_carrier_config(singleton,enabled,environment,production_box_id,heartbeat_at)
+ VALUES(true,true,'tem',NULL,NULL) ON CONFLICT(singleton) DO UPDATE
+ SET enabled=true,environment='tem',production_box_id=NULL,heartbeat_at=NULL;
+ PERFORM public.mp_shipping_worker(carrier_scope||'{"action":"heartbeat"}');
+ FOREACH box_id IN ARRAY ARRAY[b1,b2] LOOP
+  service_name:=CASE WHEN box_id=b1 THEN 'USPS_GROUND_ADVANTAGE' ELSE 'PRIORITY_MAIL' END;
+  UPDATE public.mp_shipping_boxes SET preparation='ready',service=service_name,quote_requested=true,
+   details=CASE WHEN box_id=b1 THEN '{"weight_oz":16.5}'::jsonb ELSE '{"weight_oz":16}'::jsonb END
+   WHERE id=box_id;
+  box_claim:=public.mp_shipping_worker(carrier_scope||'{"action":"next"}');
+  IF box_claim->>'id' IS DISTINCT FROM box_id::text THEN RAISE EXCEPTION 'Wrong box quote claimed'; END IF;
+  box_packet:=carrier_scope||jsonb_build_object('id',box_id,'purchase_id',box_claim->'purchase_id',
+    'quote_claim_id',box_claim->'quote_claim_id');
+  PERFORM public.mp_shipping_worker(box_packet||jsonb_build_object('action','quote','version',box_claim->'version',
+    'quote',jsonb_build_object('id','tem-test','amount','7.50','service',service_name,'payload','{}'::jsonb)));
+  PERFORM public.mp_shipping_action(packet||jsonb_build_object('id',box_id,'action','approve','quote_id','tem-test',
+    'amount','7.50','service',service_name,'reviewed_rate_difference',true));
+  PERFORM public.mp_shipping_worker(carrier_scope||'{"action":"next"}');
+  tracking_number:='synthetic-'||box_id::text;
+  postage_receipt:=box_packet||jsonb_build_object('action','purchased','tracking',tracking_number,
+    'carrier_reference',tracking_number,'amount','7.50','pdf_base64',
+    (SELECT encode(public.mp_shipping_internal_pdf(b,'test'),'base64') FROM public.mp_shipping_boxes b WHERE b.id=box_id),
+    'carrier_receipt',jsonb_build_object('trackingNumber',tracking_number,'postage',7.50));
+  PERFORM public.mp_shipping_worker(postage_receipt);
+  PERFORM public.mp_shipping_action(packet||jsonb_build_object('id',box_id,'action','print'));
+  box_claim:=public.mp_shipping_print('{"action":"claim","daemon":"synthetic-jadens"}');
+  PERFORM public.mp_shipping_print(box_claim||'{"action":"result","daemon":"synthetic-jadens","result":"submitted"}');
+  PERFORM public.mp_shipping_action(packet||jsonb_build_object('id',box_id,'action','confirm_print'));
+ END LOOP;
  PERFORM public.mp_pickup_worker(scope||'{"action":"heartbeat"}');
  PERFORM public.mp_pickup_worker(scope||'{"action":"eligibility","address":{"streetAddress":"1 Example St"}}');
  PERFORM public.mp_pickup_worker(scope||jsonb_build_object('action','next','dates',dates));
@@ -95,14 +119,15 @@ BEGIN
  IF EXISTS(SELECT FROM public.mp_shipping_boxes WHERE id IN (b1,b2) AND
   (handover_at IS NOT NULL OR delivered_at IS NOT NULL OR postage<>'purchased')) OR
   EXISTS(SELECT FROM public.mp_commerce_shipment_delivery WHERE site_key='synthetic-pickup') OR
-  EXISTS(SELECT FROM public.mp_shipping_cost_events WHERE box_id IN (b1,b2)) THEN
+  (SELECT count(*) FROM public.mp_shipping_cost_events c WHERE c.box_id IN (b1,b2) AND kind='postage')<>2 OR
+  EXISTS(SELECT FROM public.mp_shipping_actual_cost_events c WHERE c.box_id IN (b1,b2)) THEN
   RAISE EXCEPTION 'Pickup altered dispatch, postage or completion';
  END IF;
  BEGIN
   PERFORM public.mp_shipping_action(packet||jsonb_build_object('action','handover','id',b1,'reason','synthetic'));
   RAISE data_exception USING MESSAGE='TEM handover admitted';
  EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM NOT LIKE '%TEM label is ineligible%' THEN RAISE; END IF;
+  IF SQLERRM NOT LIKE '%Production postage or evidenced manual postage required%' THEN RAISE; END IF;
  END;
 END;
 $$;

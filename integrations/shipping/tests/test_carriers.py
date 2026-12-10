@@ -114,6 +114,15 @@ class Tests(unittest.TestCase):
             self.carrier.quote(self.box)
         self.assertEqual(self.http.requests,[])
 
+    def test_authorized_production_quote_uses_fixed_endpoint_and_zip_plus_four(self):
+        carrier = USPS(self.config | {'environment': 'production', 'production_authorized': True}, send=self.http)
+        self.box['details']['to_address'] = self.box['details']['to_address'] | {'ZIPCode': '20024-1234'}
+        quote = carrier.quote(self.box)
+        self.assertEqual(quote['payload']['toAddress']['ZIPPlus4'], '1234')
+        self.assertEqual(quote['payload']['toAddress']['ZIPCode'], '20024')
+        self.assertEqual(self.http.requests[-1][3]['destinationZIPCode'], '20024')
+        self.assertTrue(all(url.startswith('https://apis.usps.com/') for _, url, _, _ in self.http.requests))
+
     def test_purchase_exact_approved_payload(self):
         self.box['quote']=self.carrier.quote(self.box)
         receipt=self.carrier.purchase(self.box)
