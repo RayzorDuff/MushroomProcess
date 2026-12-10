@@ -52,6 +52,42 @@ class Tests(unittest.TestCase):
         self.carrier.quote(self.box)
         self.assertFalse(any('/payments/' in u or '/labels/' in u for _,u,_,_ in self.http.requests))
 
+    def test_address_validation_disabled_by_default(self):
+        q=self.carrier.quote(self.box)
+        self.assertIsNone(q['validated_address'])
+        self.assertEqual(q['address_validation_status'],'not_validated')
+        self.assertEqual(q['payload']['toAddress'],self.box['details']['to_address'])
+        self.assertFalse(any('/addresses/' in u for _,u,_,_ in self.http.requests))
+        with self.assertRaisesRegex(ValueError,'disabled'):
+            self.carrier.address(self.box['details']['to_address'])
+        self.box['quote']=q
+        self.carrier.purchase(self.box)
+        self.assertFalse(any('/addresses/' in u for _,u,_,_ in self.http.requests))
+
+    def test_explicit_address_validation(self):
+        carrier=USPS(self.config|{'address_validation_enabled':True},send=self.http)
+        q=carrier.quote(self.box)
+        self.assertEqual(q['address_validation_status'],'usps_validated')
+        self.assertEqual(q['validated_address']['streetAddress'],'45 L ST SW')
+        self.assertTrue(any('/addresses/' in u for _,u,_,_ in self.http.requests))
+
+    def test_enabled_address_rejection_does_not_fall_back(self):
+        from urllib.error import HTTPError
+        def denied(method,url,headers,payload=None):
+            if '/addresses/' in url:
+                raise HTTPError(url,403,'synthetic',{},None)
+            return self.http(method,url,headers,payload)
+        carrier=USPS(self.config|{'address_validation_enabled':True},send=denied)
+        with self.assertRaises(HTTPError):
+            carrier.quote(self.box)
+        self.assertFalse(any('/prices/' in u or '/labels/' in u for _,u,_,_ in self.http.requests))
+
+    def test_invalid_zip_rejected_without_address_api(self):
+        self.box['details']['to_address']=dict(self.box['details']['to_address'],ZIPCode='invalid')
+        with self.assertRaisesRegex(ValueError,'five-digit'):
+            self.carrier.quote(self.box)
+        self.assertEqual(self.http.requests,[])
+
     def test_purchase_exact_approved_payload(self):
         self.box['quote']=self.carrier.quote(self.box)
         receipt=self.carrier.purchase(self.box)
