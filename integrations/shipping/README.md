@@ -10,7 +10,7 @@ Run from the reviewed checkout as the same private Linux account that will execu
 python3 integrations/shipping/diagnostic.py --env-file ~/RootedOps/.env
 ```
 
-Uses configured business address for both endpoints, a 1 lb 9×6×3 inch parcel and today's date. No DB, order, payment authorization request or label purchase. To explicitly generate a TEM-only label:
+Standalone Addresses API access is optional and defaults to disabled (`MP_SHIPPING_USPS_ADDRESS_VALIDATION_ENABLED=false`). Quotes use supplied ZIP codes and retain the supplied destination without claiming USPS validation. Domestic Labels requests still submit the full address and propagate carrier rejection; no automatic fallback on address rejection. Set the flag true only with authorized Addresses API access. Uses configured business address for both endpoints, a 1 lb 9×6×3 inch parcel and today's date. No DB, order, payment authorization request or label purchase. To explicitly generate a TEM-only label:
 
 ```sh
 umask 077
