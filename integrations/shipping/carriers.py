@@ -71,22 +71,34 @@ class USPS:
     """Server-side OAuth/payment tokens, no tokens or payment accounts in Appsmith."""
     base = 'https://apis-tem.usps.com'
 
-    def __init__(self, config, send=transport):
+    def __init__(self, config, send=transport, state=None):
         if config.get('environment', 'tem') != 'tem':
             raise ValueError('Only USPS TEM is enabled pending production authorization')
-        self.config, self.send, self.token, self.payment_token = config, send, None, None
+        self.config, self.state = config, state
+        self.send = state.wrap(send) if state else send
+        self.token, self.payment_token = None, None
 
     def request(self, method, path, payload=None, *, payment=False, purchase_id=None):
+        if self.state:
+            self.token = self.state.get('oauth')
+            self.payment_token = self.state.get('payment')
         if self.token is None:
             _, raw = self.send('POST', self.base + '/oauth2/v3/token', {'Content-Type': 'application/json'},
                 {'grant_type': 'client_credentials', 'client_id': self.config['client_id'],
                  'client_secret': self.config['client_secret']})
-            self.token = json.loads(raw)['access_token']
+            result = json.loads(raw)
+            self.token = result['access_token']
+            self.payment_token = None
+            if self.state:
+                self.state.put('oauth', self.token, result.get('expires_in', 0))
         headers = {'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json', 'Accept': 'application/json'}
         if payment:
             if self.payment_token is None:
                 _, raw = self.request('POST', '/payments/v3/payment-authorization', self.config['payment'])
-                self.payment_token = json.loads(raw)['paymentAuthorizationToken']
+                result = json.loads(raw)
+                self.payment_token = result['paymentAuthorizationToken']
+                if self.state:
+                    self.state.put('payment', self.payment_token, result.get('expires_in', 25200))
             headers['X-Payment-Authorization-Token'] = self.payment_token
         if purchase_id:
             headers['X-Idempotency-Key'] = str(purchase_id)
