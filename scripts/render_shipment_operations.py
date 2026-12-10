@@ -233,6 +233,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
             width = 64 // len(names)
             place(named(children, name), top, height, index * width, (index + 1) * width)
         top += height + 1
+    if page == PAGES[0]:
+        named(children, 'inpShipZip')['placeholderText'] = '01234 or 01234-0056'
     root['bottomRow'] = max(root['bottomRow'], top * 10)
 
 
@@ -242,6 +244,17 @@ def update_print_queue(app, root, layout, state, prep_root):
     template = buttons[0]
     base_table = named(children, 'tblPrintQueue')
     widgets = {w['widgetName']: w for w in walk(root)}
+    widgets['selPQTarget']['sourceData'] = json.dumps([
+        {'name': 'All', 'code': 'ALL'},
+        {'name': 'Zebra / standard labels', 'code': 'ZEBRA'},
+        {'name': 'Shipping (JADENS)', 'code': 'SHIPPING'},
+    ], indent=2)
+    queue_action = next(action[state.replace('Page', 'Action')] for action in app['actionList']
+                        if action['id'] == 'Print Queue_qPrintQueue')
+    config = queue_action['actionConfiguration']
+    config['body'] = config['body'].replace(
+        '  v.label_type,\n  v.print_target,',
+        "  v.label_type,\n  CASE v.print_target WHEN 'SHIPPING' THEN 'Shipping (JADENS)' ELSE v.print_target END AS print_target,")
     for name in ('btnPQRequeue', 'btnPQApplyStatus'):
         if name in widgets:
             widget = widgets[name]

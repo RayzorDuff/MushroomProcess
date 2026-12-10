@@ -123,8 +123,11 @@ export default {
     if (method === 'pickup') return '';
     const address = details.to_address || {};
     if (!['firstName', 'lastName', 'streetAddress', 'city'].every(key => address[key]?.trim()) ||
-      !/^[A-Z]{2}$/.test(address.state || '') || !/^\d{5}$/.test(address.ZIPCode || '')) {
-      return 'Enter the recipient, street, city, two-letter state and five-digit ZIP code.';
+      !/^[A-Z]{2}$/.test(address.state || '')) {
+      return 'Enter the recipient, street, city and two-letter state.';
+    }
+    if (typeof address.ZIPCode !== 'string' || !/^[0-9]{5}(-[0-9]{4})?$/.test(address.ZIPCode)) {
+      return 'Enter a five-digit ZIP code or ZIP+4 (for example, 01234-0056).';
     }
     if (method === 'local_delivery') return '';
     if (!/^\d{1,3}$/.test(details.pounds) || !/^\d{1,2}(\.\d{1,2})?$/.test(details.ounces) ||

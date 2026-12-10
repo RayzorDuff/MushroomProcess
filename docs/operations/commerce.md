@@ -41,7 +41,7 @@ Four interfaces use the actual existing Appsmith application:
 | Interface | Operation |
 | --- | --- |
 | Product Fulfillment (existing Fulfillment page) | Existing assignment/search, outstanding quantities; Continue fulfillment routes by package state |
-| Shipment Preparation | Create boxes, select assigned units, enter lb/oz and external dimensions, review address/service/customer shipping charge, request quote, approve actual charge, record manual purchase, print/reprint |
+| Shipment Preparation | Create boxes, select assigned units, enter lb/oz and external dimensions, review address/service/customer shipping charge, request quote, approve actual charge, record manual purchase, queue initial labels |
 | Carrier Pickup | Prepared package queue, manual pickup confirmation/drop-off notes, actual handover |
 | Delivery and Completion | Local delivery/collection handover, delivery confirmation, exceptions, per-movement sync errors and audit history |
 
@@ -190,6 +190,42 @@ Use the canonical Appsmith export from the same revision. Import a private
 candidate before promotion and verify that the existing PostgreSQL datasource
 and the restricted shipping datasource resolve to their intended databases.
 Keep the shipping carrier configuration disabled during this rollout.
+
+#### Install ZIP+4 support and shipping target after migration 068
+
+Production acceptance of migration 068 and its Appsmith export included an
+internal 4 × 6 test label generated, queued, claimed and physically printed on
+the JADENS JD-268BT. The Zebra daemon ignored the job. Migration 069 corrects
+the shared queue view so existing and new shipping jobs project as `SHIPPING`.
+Appsmith displays and filters this target as **Shipping (JADENS)**. The
+dedicated shipping claim path continues to use the existing artifacts and attempts.
+
+From the reviewed merged checkout, export the current Appsmith app and run:
+
+```sh
+set -euo pipefail
+umask 077
+backup="mushroomprocess-before-069-$(date -u +%Y%m%dT%H%M%SZ).dump"
+docker exec mushroomprocess-bridge-postgres pg_dump -Fc -U mushroomprocess_bridge -d mushroomprocess_bridge > "$backup"
+docker exec -i mushroomprocess-bridge-postgres pg_restore --list < "$backup" >/dev/null
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/069_shipping_zip_and_print_target.sql
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/operations/066_shipping_verify_roles.sql
+docker exec mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge -c "SELECT print_target, count(*) FROM public.vc_print_queue WHERE source_kind = 'shipping' GROUP BY print_target"
+```
+
+Existing shipping rows should appear under `SHIPPING`. Import
+`appsmith/MushroomProcess.json` as a private candidate using the existing
+datasources. If the candidate fails acceptance, retain the previous Appsmith app
+and keep migration 069 installed. The migration can be installed before or
+after 067, provided 068 is already installed. Keep the Windows desktop shortcut
+startup arrangement and leave carrier purchasing disabled.
+
+Verify that a synthetic Woo order prefills the complete `01234-0056` postal
+code. Save a local delivery box with the mailing date and measurements blank.
+Check the full ZIP+4 on its internal label. Confirm the **Shipping (JADENS)**
+filter includes the attempt and the Zebra filter excludes it. Use the shipping
+attempt controls in Print Queue for physical confirmation, interrupted-print
+recovery and deliberate reprinting.
 
 Verify these points in the private candidate against an isolated database and
 synthetic Woo data, using the existing Appsmith, n8n and Windows installation.
@@ -358,8 +394,7 @@ reason and creates a new print attempt only. Lost acknowledgements leave Printin
 inspect the idle printer/physical output, record Recover interrupted print, then
 deliberately reprint if necessary. Driver submission is distinct from operator
 confirmation of the label and barcode. Actual handover requires confirmed output.
-Do not use generic Print Queue requeue actions for shipping; use Shipment
-Preparation, which preserves the attempt history. A timed-out cancellation remains
+Use the dedicated shipping controls in **Print Queue** to preserve attempt history. A timed-out cancellation remains
 refund_pending, never purchased/retryable; reconcile its carrier outcome separately.
 
 Actual postage/refunds are separate immutable `mp_shipping_cost_events` references,
