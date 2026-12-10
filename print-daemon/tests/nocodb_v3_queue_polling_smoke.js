@@ -143,4 +143,8 @@ assert(
   'The NocoDB v3 polling path must no longer read vc_print_queue'
 );
 
+assert(source.includes("nocoV3Where('source_kind', 'neq', 'shipping')"), 'Exclude carrier artifacts at production queue read');
+const productionLoop = source.slice(source.indexOf('const hydrated = [];'), source.indexOf("log.debug('Polled NocoDB v3 base print queue'"));
+assert(productionLoop.indexOf("=== 'shipping') continue") >= 0 && productionLoop.indexOf("=== 'shipping') continue") < productionLoop.indexOf('hydrateNocoV3QueueCandidate(candidateRow)'), 'Skip shipping before hydrating production data');
+
 console.log('NocoDB v3 base-queue and source-view hydration smoke tests passed.');
