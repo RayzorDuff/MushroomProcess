@@ -81,6 +81,12 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k,v])=>[k,
                 if isinstance(v,str) and '{{' in v:
                     target='dynamicTriggerPathList' if k in ('onClick','onRowSelected','onSubmit','onChange','onOptionChange','onCheckChange','onTextChanged') else 'dynamicBindingPathList'
                     w[target].append({'key':k})
+            dynamic_keys = {path['key'] for field in ('dynamicBindingPathList', 'dynamicTriggerPathList')
+                            for path in w[field]}
+            w['dynamicPropertyPathList'] = [
+                path for path in templates[kind].get('dynamicPropertyPathList', [])
+                if path['key'] in dynamic_keys
+            ]
             widgets.append(w);row+=h+1
             return w
         def button(name,label,action):
@@ -93,7 +99,6 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k,v])=>[k,
                      multiRowSelection=multi,defaultSelectedRowIndices=[],serverSidePaginationEnabled=False,
                      cachedTableData={}, searchKey='', totalRecordsCount=0, endOfData=False,
                      isDisabled=False, isLoading=False, customIsLoading=False, customIsLoadingValue=False)
-            w['dynamicBindingPathList'] = [{'key': 'tableData'}]
             base=next(iter(w['primaryColumns'].values()))
             w['primaryColumns']={}
             for i,col in enumerate(columns):
@@ -114,6 +119,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k,v])=>[k,
         if index==0:
             box_table['onRowSelected']='{{ ShippingOps.selectBox() }}'
             box_table['dynamicTriggerPathList']=[{'key':'onRowSelected'}]
+            box_table['dynamicPropertyPathList'].append({'key':'onRowSelected'})
         text('txtShipQuote','{{ ShippingOps.quoteText() }}')
         button('btnShipFacility','Show facility queue for all orders','ShippingOps.facility()')
         if index==0:

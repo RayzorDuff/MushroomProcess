@@ -5,13 +5,30 @@ DO $$
 DECLARE
     object_name text;
     signature regprocedure;
+    expected record;
 BEGIN
-    FOREACH object_name IN ARRAY ARRAY[
-        'mp_shipping_boxes', 'mp_shipping_box_units', 'mp_shipping_audit',
-        'mp_shipping_print_jobs', 'mp_shipping_cost_events'
-    ] LOOP
-        IF to_regclass('public.' || object_name) IS NULL THEN
-            RAISE EXCEPTION 'Missing migration 066 table %', object_name;
+    FOR expected IN SELECT * FROM (VALUES
+        ('mp_shipping_boxes', 2, 1, 3),
+        ('mp_shipping_box_units', 0, 2, 0),
+        ('mp_shipping_audit', 0, 1, 0),
+        ('mp_shipping_print_jobs', 0, 2, 0),
+        ('mp_shipping_cost_events', 0, 1, 2)
+    ) AS tables(name, unique_count, foreign_count, check_count) LOOP
+        IF NOT EXISTS (
+            SELECT FROM pg_class
+            WHERE oid = to_regclass('public.' || expected.name) AND relkind = 'r'
+        ) THEN
+            RAISE EXCEPTION 'Missing migration 066 table %', expected.name;
+        END IF;
+        IF NOT EXISTS (
+            SELECT FROM pg_constraint
+            WHERE conrelid = to_regclass('public.' || expected.name) AND convalidated
+            HAVING count(*) FILTER (WHERE contype = 'p') = 1
+              AND count(*) FILTER (WHERE contype = 'u') >= expected.unique_count
+              AND count(*) FILTER (WHERE contype = 'f') >= expected.foreign_count
+              AND count(*) FILTER (WHERE contype = 'c') >= expected.check_count
+        ) THEN
+            RAISE EXCEPTION 'Missing validated migration 066 constraints on %', expected.name;
         END IF;
     END LOOP;
 
@@ -47,6 +64,24 @@ BEGIN
         WHERE active AND regexp_replace(lower(name), '[^a-z0-9]', '', 'g') = 'shipped') <> 1 THEN
         RAISE EXCEPTION 'One active Shipped location required';
     END IF;
+    IF EXISTS (
+        SELECT FROM public.mp_shipping_boxes
+        WHERE provider = 'synthetic' OR site_key IN ('synthetic-shipping', 'print-acceptance', 'synthetic-066-concurrency')
+    ) OR EXISTS (
+        SELECT FROM public.print_queue q
+        WHERE q.source_kind = 'shipping' AND NOT EXISTS (
+            SELECT FROM public.mp_shipping_print_jobs j WHERE j.queue_id = q.nocopk
+        )
+    ) OR EXISTS (
+        SELECT FROM public.mp_shipping_print_jobs j JOIN public.print_queue q ON q.nocopk = j.queue_id
+        WHERE q.source_kind IS DISTINCT FROM 'shipping'
+    ) THEN
+        RAISE EXCEPTION 'Unexpected synthetic boxes or unmatched shipping queue records';
+    END IF;
 END $$;
+
+SELECT (SELECT count(*) FROM public.mp_shipping_boxes) AS shipping_boxes,
+       (SELECT count(*) FROM public.mp_shipping_print_jobs) AS print_attempts,
+       (SELECT count(*) FROM public.mp_shipping_cost_events) AS shipping_cost_events;
 
 ROLLBACK;

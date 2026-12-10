@@ -135,7 +135,7 @@ assert(
   !source.includes("where: nocoV3Where('nocopk', 'eq', sourcePk)") &&
   source.includes("['vc_products', 'products']") &&
   source.includes("['vc_lots', 'lots']"),
-  'Label data must read vc_products/vc_lots by linked Record ID with business-id fallback'
+  'Label data must read vc_products/vc_lots by business ID with Record ID fallback'
 );
 assert(
   !source.includes("Failed to hydrate queued print job from vc_print_queue") &&
@@ -147,4 +147,41 @@ assert(source.includes("nocoV3Where('source_kind', 'neq', 'shipping')"), 'Exclud
 const productionLoop = source.slice(source.indexOf('const hydrated = [];'), source.indexOf("log.debug('Polled NocoDB v3 base print queue'"));
 assert(productionLoop.indexOf("=== 'shipping') continue") >= 0 && productionLoop.indexOf("=== 'shipping') continue") < productionLoop.indexOf('hydrateNocoV3QueueCandidate(candidateRow)'), 'Skip shipping before hydrating production data');
 
-console.log('NocoDB v3 base-queue and source-view hydration smoke tests passed.');
+const fetchStart = source.indexOf('async function fetchNocoV3SourceRecord');
+const fetchEnd = source.indexOf('// Extraction lots', fetchStart);
+vm.runInContext(source.slice(fetchStart, fetchEnd), context);
+
+async function checkSourceHydration() {
+  const calls = [];
+  let result = [{ id: 123 }];
+  context.nocoV3SourceFieldNames = () => ['nocopk'];
+  context.nocoV3RecordsPath = table => '/records/' + table;
+  context.fetchNocoV3Records = async (table, view, params) => {
+    calls.push([table, view, params.where]);
+    return result;
+  };
+  context.NC = { get: async url => {
+    calls.push(url);
+    return { data: { record: { id: 456 } } };
+  } };
+  for (const [kind, id] of [['product', 'PROD-123'], ['lot', 'LOT-123']]) {
+    const linked = { [kind + '_id']: [{ id: 123, fields: { [kind + '_id']: id } }] };
+    assert.strictEqual((await context.fetchNocoV3SourceRecord(kind, 'view', 123, kind, linked)).id, 123);
+    assert.deepStrictEqual(calls.pop(), [kind, 'view', '(' + kind + '_id,eq,"' + id + '")']);
+    assert.deepStrictEqual(calls, []);
+  }
+  result = [];
+  assert.strictEqual(await context.fetchNocoV3SourceRecord('lots', 'view', 123, 'lot', {
+    lot_id: [{ id: 123, fields: { lot_id: 'LOT-missing' } }],
+  }), null);
+  assert.deepStrictEqual(calls.splice(0), [['lots', 'view', '(lot_id,eq,"LOT-missing")']]);
+  assert.strictEqual((await context.fetchNocoV3SourceRecord('lots', 'view', 456, 'lot', {})).id, 456);
+  assert.deepStrictEqual(calls, ['/records/lots/456']);
+}
+
+checkSourceHydration().then(() => {
+  console.log('NocoDB v3 base-queue and source-view hydration smoke tests passed.');
+}).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

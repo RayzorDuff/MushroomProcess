@@ -26,6 +26,19 @@ BEGIN
                 RAISE EXCEPTION 'Unexpected execute privilege for % on %', expected.name, function_oid;
             END IF;
         END LOOP;
+        IF has_schema_privilege(shipping_role.oid, 'public', 'CREATE') OR EXISTS (
+            SELECT FROM pg_proc p
+            WHERE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
+              AND has_schema_privilege(shipping_role.oid, p.pronamespace, 'USAGE')
+              AND has_function_privilege(shipping_role.oid, p.oid, 'EXECUTE')
+              AND NOT (
+                  p.pronamespace = 'public'::regnamespace
+                  AND p.proname = ANY(ARRAY(SELECT 'mp_shipping_' || name FROM unnest(expected.endpoints) AS name))
+                  AND p.oid = to_regprocedure(format('public.%I(jsonb)', p.proname))
+              )
+        ) THEN
+            RAISE EXCEPTION 'Unexpected schema creation or privileged routine access for %', expected.name;
+        END IF;
         IF EXISTS (
             SELECT FROM pg_class
             WHERE relnamespace = 'public'::regnamespace

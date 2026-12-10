@@ -84,6 +84,19 @@ class AppsmithShipping(unittest.TestCase):
                 if definition['name'] == 'action':
                     self.assertEqual(config['jsArguments'], [{'name': 'action'}, {'name': 'extra'}])
 
+    def test_shipping_tables_bind_only_current_columns_and_theme(self):
+        for page in self.app['pageList'][-3:]:
+            table = next(widget for widget in page['unpublishedPage']['layouts'][0]['dsl']['children']
+                         if widget['widgetName'] == 'tblShippingBoxes')
+            bindings = {path['key'] for path in table['dynamicBindingPathList']}
+            self.assertIn('tableData', bindings)
+            self.assertIn('accentColor', bindings)
+            self.assertEqual(
+                {key for key in bindings if key.startswith('primaryColumns.')},
+                {f'primaryColumns.{column}.computedValue' for column in table['columnOrder']},
+            )
+            self.assertNotIn('tblWoo', json.dumps(table))
+
     def test_next_stage_does_not_open_wordpress(self):
         action=next(a for a in self.app['actionList'] if a['id']=='Fulfillment_WooFulfillment.openOrder')
         body=action['unpublishedAction']['actionConfiguration']['body']

@@ -47,5 +47,17 @@ jobs:
           psql -X -f schema/pgsql/operations/066_shipping_provision.sql
           psql -X -f schema/pgsql/operations/066_shipping_provision.sql
           psql -X -f schema/pgsql/operations/066_shipping_verify_roles.sql
+      - name: Watermarked artifact, restricted claim, reprint, and confirmation
+        run: |
+          set -euo pipefail
+          npm install --prefix /tmp/shipping-pdf-deps --no-save --ignore-scripts --no-audit --no-fund pdf-lib
+          export NODE_PATH=/tmp/shipping-pdf-deps/node_modules
+          export MP_SYNTHETIC_LABEL_BASE64="$(node -e 'require("./print-daemon/shipping-labels").createTestArtifact().then(x => process.stdout.write(x.pdf_base64))')"
+          createdb -T commerce_test mp_shipping_acceptance
+          export PGDATABASE=mp_shipping_acceptance
+          psql -X -f schema/pgsql/operations/066_shipping_print_acceptance.sql
+          unset MP_SYNTHETIC_LABEL_BASE64
+          psql -X -f schema/pgsql/tests/shipping_print_acceptance.sql
+          psql -X -f schema/pgsql/operations/066_shipping_print_confirm.sql
       - run: python3 -m pip install 'psycopg[binary]>=3.2,<4'
       - run: python3 schema/pgsql/tests/066_shipping_concurrency.py
