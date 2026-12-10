@@ -39,4 +39,21 @@ async function pollShipping({ call, submit, archiveDir, daemon, dryRun = false }
   return { result, error };
 }
 
-module.exports = { validateArtifact, pollShipping };
+async function createTestArtifact() {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([288,432]);
+  const { StandardFonts } = require('pdf-lib');
+  const font = await pdf.embedFont(StandardFonts.HelveticaBold);
+  page.drawRectangle({ x: 9, y: 9, width: 270, height: 414, borderWidth: 1 });
+  page.drawText('MUSHROOMPROCESS', { x: 20, y: 389, size: 16, font });
+  page.drawText('SHIPPING PRINTER TEST', { x: 20, y: 355, size: 14, font });
+  page.drawText('NOT POSTAGE - DO NOT MAIL', { x: 20, y: 320, size: 12, font });
+  page.drawText('4 x 6 inches / portrait / 100%', { x: 20, y: 280, size: 12, font });
+  page.drawText('Check all four border edges.', { x: 20, y: 245, size: 12, font });
+  for (let x = 20; x < 260; x += 6) page.drawRectangle({ x, y: 105, width: 2, height: 65 });
+  page.drawText('Alignment pattern only', { x: 20, y: 80, size: 11, font });
+  const bytes = Buffer.from(await pdf.save());
+  return { pdf_base64: bytes.toString('base64'), sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+}
+
+module.exports = { validateArtifact, pollShipping, createTestArtifact };

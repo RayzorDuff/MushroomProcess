@@ -96,8 +96,8 @@ npm ci --prefix print-daemon --ignore-scripts
 node print-daemon/print-daemon.js --env-file /PRIVATE/staging-print.env --check-config
 ```
 
-Shipping is off by default. Set SHIPPING_PRINT_ENABLED only on the existing daemon
-instance selected to service shipping. Set SHIPPING_PRINTER_NAME to the installed
+Shipping is off by default. Use a dedicated instance with `SHIPPING_ONLY=true`,
+`SHIPPING_PRINT_ENABLED=true`, and `ENABLE_STERI_SHEETS=false`. Set SHIPPING_PRINTER_NAME to the installed
 JD-268BT spooler name, SHIPPING_PRINT_API_URL to the private n8n webhook and inject
 SHIPPING_PRINT_API_KEY. Keep product LABEL_HEIGHT_IN and all rendering settings
 unchanged. Shipping uses an independent portrait 4 × 6 passthrough, SHA-256 checks,

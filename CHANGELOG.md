@@ -6,9 +6,13 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 - Add staged shipment preparation, manual shipping records, separate 4 × 6 print attempts, actual handover and delivery tracking, preserving existing inventory assignments. Production browser, printer and carrier acceptance remain separate.
 
+- Route tray and fresh production labels to the existing Zebra production queue, reserving the shipping printer for separate 4 × 6 media.
+
+## [1.4.0] - 2026-12-03
+
 - Reconcile the product overview, installation, production user guide, administration and maintained engineering contracts under one docs/ tree.
 - Preserve original source records and phase release notes with indexed hashes/revisions; remove obsolete doc/ and active page-planning copies after updating consumers.
-- Move the canonical changelog and deployment inventory consumers atomically; add documentation/source/archive integrity checks. Runtime version and application artifacts remain unchanged.
+- Move the canonical changelog and deployment inventory consumers atomically; add documentation/source/archive integrity checks. Application runtime artifacts remain unchanged.
 
 ## [1.3.0] - 2026-12-03
 

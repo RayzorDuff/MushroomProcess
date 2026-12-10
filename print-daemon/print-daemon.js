@@ -182,6 +182,8 @@ const NOCODB_SOURCE_ID = NOCODB_BASE_ID; // Backward-compatible internal alias.
 const NOCODB_PAGE_SIZE = safeNum(process.env.NOCODB_PAGE_SIZE, 25);
 const NOCODB_AUTO_RESOLVE_IDS = String(process.env.NOCODB_AUTO_RESOLVE_IDS || 'true').toLowerCase() !== 'false';
 const CHECK_CONFIG_ONLY = argv.includes('--check-config');
+const SHIPPING_ONLY = process.env.SHIPPING_ONLY === 'true';
+const TEST_SHIPPING_LABEL = argv.includes('--test-shipping-label');
 
 // Airtable and NocoDB v2 can use table names/IDs directly. NocoDB v3 needs
 // internal table IDs, but the daemon resolves the MushroomProcess logical names
@@ -502,11 +504,8 @@ function buildNocoV3QueueWhere(
 }
 
 function printTargetForSource(sourceKind, itemCategory) {
-  const kind = String(sourceKind || '').trim().toLowerCase();
-  const category = String(toFlat(itemCategory) || '').trim().toLowerCase();
-
-  if (kind === 'steri_sheet') return 'ZEBRA';
-  if (['fresh_mushrooms', 'freezer_tray', 'fresh_tray'].includes(category)) return 'TRAYS';
+  // ZEBRA is the existing queue token for all 4x2 production media.
+  // Keep it stable for installed filters; JD-268BT is reserved for shipping.
   return 'ZEBRA';
 }
 
@@ -3145,29 +3144,58 @@ job.target_printer="${jobPrinter}" env.STERI_SHEET_PRINTER="${envPrinter}"`
 
 /* Shipping uses the existing daemon and queue, with a separate authenticated
  * claim endpoint so production-media consumers cannot claim carrier artifacts. */
-async function shippingCycle() {
-  if (String(process.env.SHIPPING_PRINT_ENABLED || 'false') !== 'true') return;
+function shippingConfig(requireEndpoint = true) {
   const printer = String(process.env.SHIPPING_PRINTER_NAME || '').trim();
   const endpoint = String(process.env.SHIPPING_PRINT_API_URL || '').trim();
   const key = String(process.env.SHIPPING_PRINT_API_KEY || '');
-  if (!printer || !endpoint || key.length < 32) throw new Error('Shipping printer and private print API configuration required');
+  if (process.env.SHIPPING_PRINT_ENABLED !== 'true' || !printer) throw new Error('Shipping printing must be enabled and printer configured');
+  if (!IS_POSIX_PRINT && !print) throw new Error('pdf-to-printer unavailable');
+  require('./shipping-labels');
+  if (requireEndpoint) {
+    let url;
+    try { url = new URL(endpoint); } catch { throw new Error('Valid private shipping API URL required'); }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || key.length < 32) throw new Error('Private shipping API URL and key of at least 32 characters required');
+  }
+  return { printer, endpoint, key };
+}
+
+async function submitShippingPdf(printer, file) {
+  return withPrinterLock(printer, async () => {
+    if (PRINT_DRY_RUN || LP_DRY_RUN) throw new Error('Dry run: shipping print not submitted');
+    if (IS_POSIX_PRINT) return printWithLpTo(printer, file,
+      [...splitPrinterOptions(process.env.SHIPPING_LP_OPTIONS || 'media=Custom.4x6in,portrait'), 'fit-to-page=false', 'scaling=100']);
+    if (!print) throw new Error('pdf-to-printer unavailable');
+    await print(file, {printer, silent: true, scale: 'noscale'});
+    return true;
+  });
+}
+
+async function shippingCycle() {
+  if (process.env.SHIPPING_PRINT_ENABLED !== 'true') return;
+  const { printer, endpoint, key } = shippingConfig();
   const { pollShipping } = require('./shipping-labels');
   return pollShipping({
-    daemon: INSTANCE_ID, archiveDir: LOG_DIR, dryRun: PRINT_DRY_RUN,
+    daemon: INSTANCE_ID, archiveDir: LOG_DIR, dryRun: PRINT_DRY_RUN || LP_DRY_RUN,
     call: async packet => (await axios.post(endpoint, packet, {headers: {'X-MP-Shipping-Print': key}, timeout: 30000, maxRedirects: 0})).data,
-    submit: file => withPrinterLock(printer, async () => {
-      if (IS_POSIX_PRINT) return printWithLpTo(printer, file,
-        [...splitPrinterOptions(process.env.SHIPPING_LP_OPTIONS || 'media=Custom.4x6in,portrait'), 'fit-to-page=false', 'scaling=100']);
-      if (!print) throw new Error('pdf-to-printer unavailable');
-      await print(file, {printer, silent: true, scale: 'noscale', paperSize: {width: 4, height: 6}});
-      return true;
-    })
+    submit: file => submitShippingPdf(printer, file)
   });
+}
+
+async function testShippingLabel() {
+  if (!SHIPPING_ONLY || ENABLE_STERI_SHEETS) throw new Error('Physical shipping test requires SHIPPING_ONLY=true and ENABLE_STERI_SHEETS=false');
+  const { printer } = shippingConfig(false);
+  const { createTestArtifact, validateArtifact } = require('./shipping-labels');
+  const bytes = await validateArtifact(await createTestArtifact());
+  const file = path.join(LOG_DIR, 'shipping-test-' + nowStamp() + '.pdf');
+  fs.writeFileSync(file, bytes, { mode: 0o600 });
+  if (!(await submitShippingPdf(printer, file))) throw new Error('Test label submission failed');
+  log.info('Synthetic shipping test submitted; verify physical 4x6 output', { file, printer });
 }
 
 /* ---------- Loop ---------- */
 async function cycle() {
   try {
+    if (SHIPPING_ONLY) return;
     const records = await fetchQueued(QUEUE_VIEW);
     for (const rec of records) {
       const kind = (
@@ -3216,6 +3244,22 @@ async function cycle() {
 
 async function startDaemon() {
   log.info('MushroomProcess print daemon starting', { backend: DB_BACKEND, instance: INSTANCE_ID });
+
+  if (SHIPPING_ONLY && ENABLE_STERI_SHEETS) throw new Error('Shipping-only mode requires ENABLE_STERI_SHEETS=false');
+  if (TEST_SHIPPING_LABEL) {
+    if (CHECK_CONFIG_ONLY) throw new Error('Choose either --check-config or --test-shipping-label');
+    await testShippingLabel();
+    return;
+  }
+  if (SHIPPING_ONLY || process.env.SHIPPING_PRINT_ENABLED === 'true') {
+    const { printer } = shippingConfig();
+    log.info('Shipping configuration validated (no claim performed)', { printer, shipping_only: SHIPPING_ONLY });
+  }
+  if (SHIPPING_ONLY) {
+    if (CHECK_CONFIG_ONLY) return;
+    cycle();
+    return;
+  }
 
   await resolveNocoV3Configuration();
 

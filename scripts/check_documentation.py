@@ -20,6 +20,7 @@ for path in ROOT.rglob('*'):
             failures.append('Permanent AI session file: ' + str(path.relative_to(ROOT)))
 paths = [p for p in ROOT.rglob('*.md') if '.git' not in p.parts and 'node_modules' not in p.parts
          and not p.is_relative_to(source_root) and not p.is_relative_to(ROOT / 'releases')]
+paths += [ROOT / f'releases/v{(ROOT / "VERSION").read_text().strip()}/RELEASE_NOTES.md']
 paths += [ROOT / 'releases/README.md', ROOT / 'releases/archive/1.2.x/README.md', ROOT / 'releases/v1.3.0/RELEASE_NOTES.md']
 for path in paths:
     text = path.read_text()
