@@ -37,6 +37,9 @@ def config_from_file(path, worker=False):
         raise ValueError('Only TEM supported')
     if worker and u('ENABLED','false')!='true':
         raise ValueError('Worker disabled')
+    address_validation=u('ADDRESS_VALIDATION_ENABLED','false')
+    if address_validation not in ('true','false'):
+        raise ValueError('Invalid USPS address validation enable flag')
     crid,mid,manifest,account=[u(k) for k in ('CRID','MID','MANIFEST_MID','ACCOUNT_NUMBER')]
     if not all(v.isdigit() for v in (crid,mid,manifest,account)) or len(mid) not in (6,9) or len(manifest) not in (6,9):
         raise ValueError('Invalid account identifier format')
@@ -50,7 +53,7 @@ def config_from_file(path, worker=False):
         address['secondaryAddress']=env['MP_SHIPPING_FROM_SECONDARY_ADDRESS']
     if not re.fullmatch(r'[0-9]{5}',address['ZIPCode']):
         raise ValueError('Expected five-digit origin ZIP')
-    return dict(environment='tem',client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
+    return dict(environment='tem',address_validation_enabled=address_validation=='true',client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
         account_type=typ,account_number=account,from_address=address,
         rate_indicator=u('RATE_INDICATOR','SP'),processing_category=u('PROCESSING_CATEGORY','MACHINABLE'),
         payment={'roles':[{'roleName':'LABEL_OWNER','CRID':crid,'MID':mid,'manifestMID':manifest},
