@@ -12,10 +12,10 @@
       "name": "Woo list",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "id": "78109e60-a1e7-41f1-ad5e-276468dfb790",
+      "id": "3f783a15-a039-42d4-91bb-953d7822323e",
       "position": [
-        1408,
-        -256
+        2464,
+        -112
       ],
       "webhookId": "37b8dfdf-a461-4c45-aa5b-1a13e2407f18",
       "credentials": {
@@ -32,10 +32,10 @@
       "name": "Validate list",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "id": "bc96dbc2-c3e6-4f41-b093-8750a0177062",
+      "id": "7d0c5f2e-db5b-4a5e-b572-a66fafd37dae",
       "position": [
-        1968,
-        -352
+        3024,
+        -208
       ]
     },
     {
@@ -44,12 +44,12 @@
         "query": "SELECT coalesce(jsonb_agg(to_jsonb(listed) ORDER BY listed.order_id::bigint DESC),'[]'::jsonb) AS orders\nFROM (\n SELECT o.external_order_id AS order_id,o.site_key,o.status,\n o.snapshot->>'currency' AS currency,o.snapshot->>'total' AS total,\n o.snapshot->>'payment_processor' AS payment_processor,o.reservation_confirmed AS confirmed,o.fulfilled,\n coalesce((SELECT jsonb_agg(line||jsonb_build_object('woo_product_id',e.external_product_id,'woo_variation_id',e.external_variation_id,'woo_sku',e.external_sku))\n FROM jsonb_array_elements(o.snapshot->'lines') line LEFT JOIN public.ecommerce e ON e.nocopk=(line->>'ecommerce_id')::bigint),'[]'::jsonb) AS lines,\n coalesce((SELECT jsonb_agg(jsonb_build_object('line_id',u.line_id,'code',\n CASE WHEN u.kind='product' THEN product.product_id ELSE lot.lot_id END,\n 'assigned_at',s.created_at,'delivery_state',CASE WHEN a.reference IS NOT NULL AND a.handoff_at IS NULL THEN 'Pending handoff' ELSE 'Previously dispatched' END))\n FROM public.mp_commerce_shipped_units u\n JOIN public.mp_commerce_shipments s USING(provider,site_key,external_order_id,movement_reference)\n LEFT JOIN public.products product ON u.kind='product' AND product.nocopk=u.unit_id\n LEFT JOIN public.lots lot ON u.kind='lot' AND lot.nocopk=u.unit_id\n LEFT JOIN public.mp_commerce_inventory_assignments a ON (a.provider,a.site_key,a.reference)=(u.provider,u.site_key,u.movement_reference)\n WHERE (u.provider,u.site_key,u.external_order_id)=(o.provider,o.site_key,o.external_order_id)),'[]'::jsonb) AS assigned_units,\n coalesce((SELECT jsonb_agg(jsonb_build_object('reference',k.reference,'state',k.state,'method',k.method,'tracking',k.tracking))\n FROM public.mp_commerce_packages k WHERE (k.provider,k.site_key,k.external_order_id)=(o.provider,o.site_key,o.external_order_id)),'[]'::jsonb) AS packages\n FROM public.mp_commerce_orders o WHERE o.provider='woocommerce' AND o.site_key='danks.store'\n AND o.status IN ('processing','completed','pending','on-hold')\n ORDER BY o.external_order_id::bigint DESC LIMIT 100\n) listed;\n",
         "options": {}
       },
-      "id": "e4d74764-dfd8-40bf-a318-79fe39696690",
+      "id": "6a6dd7e8-8612-4460-8e64-185b16f8d793",
       "name": "Commerce list",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        2336,
-        -464
+        3392,
+        -320
       ],
       "typeVersion": 2.6,
       "credentials": {
@@ -68,10 +68,10 @@
       "name": "Respond list",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
-      "id": "99a2114a-237c-40d6-9b36-f4145d3cb4a5",
+      "id": "527cb8ed-2b17-41fb-a4a1-11f14c14158a",
       "position": [
-        3120,
-        -192
+        4176,
+        -48
       ]
     },
     {
@@ -85,10 +85,10 @@
       "name": "Woo pick",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "id": "951ed005-220c-40f2-9be3-d3f2640e6d2b",
+      "id": "0961e3ab-4448-4d2d-8f19-6d631352d1ae",
       "position": [
-        1408,
-        -96
+        2464,
+        48
       ],
       "webhookId": "2c62236e-482b-4351-a881-d50f2a2e71fd",
       "credentials": {
@@ -105,10 +105,10 @@
       "name": "Validate pick",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "id": "70e522b8-e68c-4365-bd65-28d66bb0d362",
+      "id": "b1136873-e850-41f6-99d8-f72aa204b1e0",
       "position": [
-        1968,
-        -160
+        3024,
+        -16
       ]
     },
     {
@@ -117,12 +117,12 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT CASE WHEN p->>'product_code' LIKE 'LOT-%' THEN mp_commerce_pick_lot(p) ELSE mp_commerce_pick(p) END AS status FROM input` }}",
         "options": {}
       },
-      "id": "5d3d6652-8740-48de-a6d0-89d12c79323b",
+      "id": "432c5a5b-00e3-45b9-95d5-8af0b882d178",
       "name": "Commerce pick",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        2336,
-        -272
+        3392,
+        -128
       ],
       "typeVersion": 2.6,
       "credentials": {
@@ -141,10 +141,10 @@
       "name": "Respond pick",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
-      "id": "bf37cf11-6805-4f9f-a0fd-9e5b53966975",
+      "id": "502e3461-71f8-4787-85af-38d67d89639e",
       "position": [
-        2816,
-        -176
+        3872,
+        -32
       ]
     },
     {
@@ -158,10 +158,10 @@
       "name": "Woo tracking",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "id": "841afd02-c96f-4859-9065-d50965ac7aef",
+      "id": "7921acb3-94b8-4c67-bb76-53848968a191",
       "position": [
-        1408,
-        192
+        2464,
+        336
       ],
       "webhookId": "43524271-3303-4ece-99ed-b6433c942c8f",
       "credentials": {
@@ -178,10 +178,10 @@
       "name": "Validate tracking",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "id": "15993b5d-9400-4561-a570-603571dbde8b",
+      "id": "efb12b28-b16c-4b36-88db-e94cb0e3d2b8",
       "position": [
-        1968,
-        160
+        3024,
+        304
       ]
     },
     {
@@ -190,12 +190,12 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT mp_commerce_package_tracking(p) AS status FROM input` }}",
         "options": {}
       },
-      "id": "1160b160-44cb-4a4a-9c1d-9152b0d1395e",
+      "id": "27175f03-27cc-4222-aa58-98157fe75507",
       "name": "Commerce tracking",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        2336,
-        160
+        3392,
+        304
       ],
       "typeVersion": 2.6,
       "credentials": {
@@ -214,10 +214,10 @@
       "name": "Respond tracking",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
-      "id": "02a8fca9-500c-48ee-b8a7-9e0d9d413a9c",
+      "id": "82e07a47-90cc-40ea-a41c-2a6adb219f53",
       "position": [
-        2800,
-        64
+        3856,
+        208
       ]
     },
     {
@@ -231,10 +231,10 @@
       "name": "Woo dispatch",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "id": "6a760c66-e480-48c1-b1d4-cab418573cc8",
+      "id": "f2a8b500-86fc-4a8b-89a9-1af6059e6767",
       "position": [
-        1440,
-        368
+        2496,
+        512
       ],
       "webhookId": "4139edde-10ad-4269-966d-f4641b68f3e3",
       "credentials": {
@@ -251,10 +251,10 @@
       "name": "Validate dispatch",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "id": "c5e07913-6094-44cc-a333-dc8e3aee4aee",
+      "id": "ad68b54b-a443-45bc-af34-493976213e9e",
       "position": [
-        2032,
-        320
+        3088,
+        464
       ]
     },
     {
@@ -263,12 +263,12 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT mp_commerce_dispatch_request(p) AS status FROM input` }}",
         "options": {}
       },
-      "id": "73c58ebd-5f83-4619-b949-8d257a3ec9cb",
+      "id": "8b3a7dc8-e5f6-4c65-a6f2-826938b25c84",
       "name": "Commerce dispatch",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        2336,
-        384
+        3392,
+        528
       ],
       "typeVersion": 2.6,
       "credentials": {
@@ -287,10 +287,10 @@
       "name": "Respond dispatch",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
-      "id": "8dd0222d-72b2-42db-83d0-acf480c3b5ad",
+      "id": "f57fff1b-1715-4be8-8f45-16f441163314",
       "position": [
-        2624,
-        256
+        3680,
+        400
       ]
     },
     {
@@ -304,10 +304,10 @@
       "name": "Woo open-order",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "id": "d16e9ce2-788c-4207-9c7a-6a6e53cd9ddc",
+      "id": "a3e55b72-18b9-461f-bf67-b978bdba6c15",
       "position": [
-        1312,
-        608
+        2368,
+        752
       ],
       "webhookId": "077384f0-3f62-4bd1-b149-5b056580e688",
       "credentials": {
@@ -324,10 +324,10 @@
       "name": "Validate open-order",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "id": "7223206f-4f36-4f34-9f82-a0e07d1a8cb3",
+      "id": "05183375-d7d8-4d49-b757-019c45c151c7",
       "position": [
-        2048,
-        512
+        3104,
+        656
       ]
     },
     {
@@ -337,10 +337,10 @@
       "name": "Validate Woo origin",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "id": "0bf35cd1-67b7-4239-926a-678ed8663a4d",
+      "id": "56668382-387d-44ef-8b89-6774179256e6",
       "position": [
-        2368,
-        592
+        3424,
+        736
       ]
     },
     {
@@ -359,10 +359,10 @@
       "name": "Resolve Woo generated order URL",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "id": "a2f27b5e-64cc-460d-a10b-09c2088f9f1f",
+      "id": "a6a2cd89-a367-4cb4-9dda-8cc43f0fdad6",
       "position": [
-        2624,
-        608
+        3680,
+        752
       ],
       "credentials": {
         "httpBasicAuth": {
@@ -380,10 +380,10 @@
       "name": "Respond open-order",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
-      "id": "9f44ecc2-6c98-4008-aa0c-f634d514f10c",
+      "id": "837d8c6f-bc95-46e4-89ab-5b20b4792824",
       "position": [
-        3152,
-        544
+        4208,
+        688
       ]
     },
     {
@@ -397,10 +397,10 @@
       "name": "Woo unpick",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "id": "d1246e92-b4ff-486c-afd1-e286448e6670",
+      "id": "c3919f3c-20c1-495b-9867-a2a6ada63e9c",
       "position": [
-        1408,
-        32
+        2464,
+        176
       ],
       "webhookId": "fe8ea9b4-f57d-4e6c-82a5-dc2b5b08889b",
       "credentials": {
@@ -417,10 +417,10 @@
       "name": "Validate unpick",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "id": "f0b7de4b-ccb4-48c3-b7c0-2fb919339463",
+      "id": "3e6f9875-c933-4771-a1f7-dde037c545b9",
       "position": [
-        1952,
-        16
+        3008,
+        160
       ]
     },
     {
@@ -429,12 +429,12 @@
         "query": "{{ `WITH input AS (SELECT convert_from(decode('${$json.payload}','base64'),'UTF8')::jsonb p) SELECT mp_commerce_unpick(p) AS status FROM input` }}",
         "options": {}
       },
-      "id": "f90a0dc7-2949-4a1b-871e-7a1395076c6d",
+      "id": "6e7d4259-8355-4544-bb06-c20f27a29972",
       "name": "Commerce unpick",
       "type": "n8n-nodes-base.postgres",
       "position": [
-        2336,
-        -96
+        3392,
+        48
       ],
       "typeVersion": 2.6,
       "credentials": {
@@ -453,23 +453,23 @@
       "name": "Respond unpick",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
-      "id": "d96762ec-a7e9-4846-a140-9193a2072091",
+      "id": "2419a2fe-d7e4-4e06-843d-cfe7e0453e10",
       "position": [
-        2624,
-        -32
+        3680,
+        112
       ]
     },
     {
       "parameters": {
         "jsCode": "const expected = $('Validate open-order').first().json.order_id;\nconst origin = 'https://dankmushrooms.net';\nif (String($json.id) !== expected ||\n    !String($json.edit_url).startsWith(origin + '/wp-admin/')) {\n  throw new Error('Unexpected Woo administrative order URL');\n}\nreturn $input.all();"
       },
-      "id": "afe403d7-ac56-4833-8b64-930c6ed44380",
+      "id": "6eb59e1a-488d-4c50-a0e0-4c65f681bbb4",
       "name": "Validate generated order link",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2992,
-        736
+        4048,
+        880
       ]
     },
     {
@@ -494,10 +494,10 @@
       "name": "Read Woo fulfillment orders",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "id": "bc8a42b6-3cf3-4cce-8587-427af41fb3ea",
+      "id": "b8ba7dd4-9d1d-429b-a1ad-3f406579a48d",
       "position": [
-        2800,
-        -464
+        3856,
+        -320
       ],
       "credentials": {
         "httpBasicAuth": {
@@ -513,10 +513,10 @@
       "name": "Present Woo fulfillment orders",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "id": "3d64a7be-85b7-4b01-96dd-3b1694b5bfb3",
+      "id": "222eb1b9-88ee-4ad4-8e6b-be00cb841ba8",
       "position": [
-        2992,
-        -464
+        4048,
+        -320
       ]
     }
   ],
@@ -770,7 +770,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "ee8b534b-2cfd-4ed4-b8bf-c2f6d975f694",
+  "versionId": "d65b601d-31a7-40ca-a33d-4095170222a1",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "80f6db60a29056f4b0d55bd1ef6e213f497428949062f982c496e7b46a37f624"

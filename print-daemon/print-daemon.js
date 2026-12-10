@@ -1103,37 +1103,25 @@ async function fetchNocoV3SourceRecord(tableId, viewId, sourcePk, sourceKind, qu
   const kind = String(sourceKind || '').trim().toLowerCase();
   const fieldNames = nocoV3SourceFieldNames(kind);
   const params = fieldNames.length ? { fields: fieldNames.join(',') } : {};
-  const directUrl = `${nocoV3RecordsPath(tableId)}/${encodeURIComponent(sourcePk)}`;
+  const businessId = queueSourceBusinessId(queueFields, kind);
+  const businessField = kind === 'product' ? 'product_id' : 'lot_id';
 
-  // sourcePk comes from the LTAR link object's Record ID. Use NocoDB v3's
-  // single-record endpoint rather than filtering computed views on nocopk.
-  try {
-    const { data } = await NC.get(directUrl, Object.keys(params).length ? { params } : undefined);
-    const row = data?.record ?? data;
-    if (row && typeof row === 'object') return row;
-  } catch (directError) {
-    const businessId = queueSourceBusinessId(queueFields, kind);
-    if (!businessId) throw directError;
-
-    const businessField = kind === 'product' ? 'product_id' : 'lot_id';
-    log.warn('Direct NocoDB source record read failed; trying business-id filter', {
-      source_kind: kind,
-      record_id: sourcePk,
-      business_id: businessId,
-      ...httpErrorMeta(directError),
-    });
-
+  // External PostgreSQL computed views support filtered list reads even when
+  // the v3 single-record endpoint returns HTTP 500.
+  if (businessId) {
     const rows = await fetchNocoV3Records(
-      tableId,
-      viewId,
-      {
-        pageSize: 1,
-        ...(fieldNames.length ? { fields: fieldNames.join(',') } : {}),
-        where: nocoV3Where(businessField, 'eq', businessId),
-      },
+      tableId, viewId,
+      { pageSize: 1, ...params, where: nocoV3Where(businessField, 'eq', businessId) },
       false
     );
     return rows[0] || null;
+  }
+
+  if (sourcePk) {
+    const directUrl = `${nocoV3RecordsPath(tableId)}/${encodeURIComponent(sourcePk)}`;
+    const { data } = await NC.get(directUrl, Object.keys(params).length ? { params } : undefined);
+    const row = data?.record ?? data;
+    if (row && typeof row === 'object') return row;
   }
 
   return null;

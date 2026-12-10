@@ -8,7 +8,7 @@ const collection=app.actionCollectionList.find(c=>c.id==='Fulfillment_WooFulfill
 assert(collection);
 assert(!app.actionCollectionList.some(c=>c.id==='Fulfillment_FulfillmentUI'));
 const actions=app.actionList.filter(a=>a.id.startsWith('Fulfillment_')&&!a.id.startsWith('Fulfillment_WooFulfillment.'));
-assert.deepStrictEqual(actions.map(a=>a.id).sort(),['Fulfillment_apiWooOpenOrder','Fulfillment_apiWooOrders','Fulfillment_qWooAssign','Fulfillment_qWooInventorySearch'].sort());
+assert.deepStrictEqual(actions.map(a=>a.id).sort(),['Fulfillment_apiWooOpenOrder','Fulfillment_apiWooOrders','Fulfillment_qFulfillmentStage','Fulfillment_qWooAssign','Fulfillment_qWooInventorySearch'].sort());
 for(const side of ['publishedAction','unpublishedAction']){
  for(const a of actions){
   const d=a[side];assert.strictEqual(d.runBehaviour,'MANUAL');
@@ -18,6 +18,11 @@ for(const side of ['publishedAction','unpublishedAction']){
    assert(d.actionConfiguration.body.includes("'provider','woocommerce','site_key','danks.store'"));
    assert(d.actionConfiguration.body.includes('this.params?.external_order_id'));
    assert(d.actionConfiguration.body.includes('this.params?.line_id'));
+  }else if(a.id==='Fulfillment_qFulfillmentStage'){
+   assert.strictEqual(a.pluginType,'DB');
+   assert.strictEqual(d.datasource.name,'mushroomprocess-shipping');
+   assert.strictEqual(d.actionConfiguration.pluginSpecifiedTemplates[0].value,true);
+   assert(d.actionConfiguration.body.includes('public.mp_shipping_list('));
   }else {
    assert.strictEqual(d.datasource.name,'mushroomprocess-commerce-n8n');
    if(a.id==='Fulfillment_apiWooOpenOrder'){

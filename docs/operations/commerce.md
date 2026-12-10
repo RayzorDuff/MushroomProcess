@@ -45,6 +45,8 @@ Four interfaces use the actual existing Appsmith application:
 | Carrier Pickup | Prepared package queue, manual pickup confirmation/drop-off notes, actual handover |
 | Delivery and Completion | Local delivery/collection handover, delivery confirmation, exceptions, per-movement sync errors and audit history |
 
+The native shipping pages use the four dedicated stage buttons to navigate back to Product Fulfillment or between shipping stages; the global navigation manifest still governs the existing application pages. The release checker validates all four stage destinations explicitly. Native Appsmith exports containing all shipping stages are preserved by the renderers rather than rebuilt.
+
 Use Show facility queue for all orders to leave an order-scoped view. Return to
 Product Fulfillment to select another order before creating a box. Refresh after
 worker activity. Select a box before acting. Manual purchases work without USPS
@@ -74,36 +76,182 @@ psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
 python3 scripts/render_shipping_appsmith.py --output /tmp/mushroomprocess-shipping-staging.json
 ```
 
-The renderer preserves every unrelated page, action and datasource and only changes
-the Fulfillment next-stage action/hints plus new pages/actions. Import that result
-as a **new private staging application**, retaining the original production app.
-Bind its database datasource to synthetic staging, never production. Existing
-Appsmith authorization applies; Authentik rollout is not a prerequisite. Role
-grants separate operator actions, carrier results and daemon claims. Do not grant
-operator EXECUTE on worker/print callbacks or direct shipping-table mutations.
-
-Import the inactive Shipping Print n8n workflow. Bind its private Postgres
-credential to the restricted daemon role and set header credential
-`X-MP-Shipping-Print` to a new random 32+ character secret. Do not reuse the
-Appsmith operator credential. Disable successful, manual and failed execution
-payload retention: responses contain addresses and label bytes. Restrict network
-access to the print host. Activate only in staging after credential verification.
-Reimport the updated existing Woo Pack and Dispatch workflow in staging so its
-authorized order response includes address, service and customer shipping charge.
+For an installed migration, run the read-only catalog and location checks as the
+database administrator before provisioning roles. The lifecycle suite rolls back
+its synthetic changes and belongs on a disposable database.
 
 ```sh
-npm ci --prefix print-daemon --ignore-scripts
-node print-daemon/print-daemon.js --env-file /PRIVATE/staging-print.env --check-config
+psql -X -f schema/pgsql/operations/066_shipping_verify.sql
+psql -X -f schema/pgsql/operations/066_shipping_provision.sql
+psql -X -f schema/pgsql/operations/066_shipping_verify_roles.sql
 ```
 
-Shipping is off by default. Use a dedicated instance with `SHIPPING_ONLY=true`,
-`SHIPPING_PRINT_ENABLED=true`, and `ENABLE_STERI_SHEETS=false`. Set SHIPPING_PRINTER_NAME to the installed
-JD-268BT spooler name, SHIPPING_PRINT_API_URL to the private n8n webhook and inject
-SHIPPING_PRINT_API_KEY. Keep product LABEL_HEIGHT_IN and all rendering settings
-unchanged. Shipping uses an independent portrait 4 × 6 passthrough, SHA-256 checks,
-one-page media validation and no scaling. Production queue consumers skip shipping
-artifacts; the shipping callback claims them atomically. Do not run an old daemon
-version against a queue containing shipping jobs.
+On the production host, use the existing local Unix-socket connection in the
+`mushroomprocess-bridge-postgres` container as `mushroomprocess_bridge`. Run
+from the reviewed checkout. Provisioning and privilege verification use a
+shared SQL include, so stream the combined source to psql.
+
+```sh
+set -euo pipefail
+ops=schema/pgsql/operations
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < "$ops/066_shipping_verify.sql"
+for operation in 066_shipping_provision.sql 066_shipping_verify_roles.sql; do
+  awk -v sqlfile="$ops/066_shipping_verify_roles.inc" \
+    '$0 == "\\ir 066_shipping_verify_roles.inc" { while ((getline line < sqlfile) > 0) print line; close(sqlfile); next } { print }' "$ops/$operation" |
+    docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge
+done
+```
+
+The installed check returns three counts without exposing order data. Before
+shipping activation, investigate any nonzero count against known operational
+records. The script rejects known synthetic fixture identifiers and unmatched
+shipping queue records. If local socket authentication prompts for a password,
+use the existing authorized interactive administrative access.
+
+Open the interactive administrative session with
+`docker exec -it mushroomprocess-bridge-postgres psql -X -U mushroomprocess_bridge -d mushroomprocess_bridge`.
+For RootedOps installations, keep the authoritative secrets in the private
+`~/RootedOps/.env` (`MP_SHIPPING_OPERATOR_PASSWORD`, `MP_SHIPPING_PRINT_PASSWORD`,
+and `MP_SHIPPING_PRINT_API_KEY`). Generate independent random values locally,
+keep the file mode 0600, preserve existing values on repeat deployments, and
+include the file in the existing private backup/restore process. Never commit
+actual values. The daemon's `SHIPPING_PRINT_API_KEY` is the same value as
+`MP_SHIPPING_PRINT_API_KEY`; it does not need either database password.
+Use a private administrative psql session with SCRAM password encryption and
+`\password mp_shipping_operator` and `\password mp_shipping_print` to set
+the corresponding operator and print passwords from the private RootedOps environment (or equivalent private secret store). Enable LOGIN
+for those two roles after review with
+`ALTER ROLE mp_shipping_operator LOGIN;` and `ALTER ROLE mp_shipping_print LOGIN;`.
+Repeat read-only role verification after enabling the two logins. Keep `mp_shipping_worker` NOLOGIN and without
+members or a configured credential. The roles receive distinct shipping
+function grants without direct table grants. If verification reports inherited
+privileges, investigate before enabling logins. Keep the original Appsmith
+datasource and its existing bindings.
+
+#### Private Appsmith import acceptance
+
+1. Save a native export of the live app and record the current app identity. Run
+   the renderer against the approved source and import its output as a new
+   private app on the installed Appsmith instance. Record the Appsmith version,
+   import outcome, and any sanitized error. Keep the production app in service.
+   To capture a failure, open browser DevTools → Network, enable Preserve log,
+   and retry the private import. Inspect the failed import request and record
+   the UTC time, HTTP status, Appsmith error code, request ID if returned, and
+   redacted server message. If the response is generic, use
+   `docker ps --format '{{.Names}} {{.Image}}'` on the Appsmith host to identify
+   the Appsmith container and search its server logs for the same request ID or
+   the import time window. Record the exception class and JSON field/path if
+   present. Share only those sanitized details, without a HAR, headers, request
+   body, datasource configuration, or full logs.
+2. Bind `mushroomprocess-shipping` to `mp_shipping_operator`. For test mutations,
+   bind both PostgreSQL datasources to the same isolated synthetic database.
+   Disable external workflow calls or point them to fixture responses.
+3. In **Product Fulfillment**, open an isolated Woo fixture, select assigned
+   units, and check next-stage routing. In **Shipment Preparation**, create a
+   box, assign the units, save its dimensions and destination, inspect the
+   persisted artifact, and test queue/confirmation using synthetic data.
+   In **Carrier Pickup**, verify that a confirmed or manual box offers handover
+   and an unconfirmed box stays in preparation. In **Delivery and Completion**,
+   check handed-over shipment and local collection/delivery states. Test saved
+   changes and a reload in both editor and published views. Verify a missing
+   selection, a refused SQL operation, and a retry after a connection failure
+   report errors without navigating unexpectedly or duplicating the operation.
+4. Record each stage separately from the static renderer tests. Re-export the
+   accepted native app and diff it against the candidate and the original.
+   Review identity remapping, navigation, permissions, prepared query bindings
+   and both page states. Preserve unrelated pages and omit private connection
+   data from the canonical artifact. Retain the original app/export for rollback.
+
+#### Shipping Print webhook and Windows
+
+In the imported workflow, bind **Shipping print** to an n8n Header Auth
+credential with name field `X-MP-Shipping-Print` and value field set to a
+new random secret of at least 32 characters. Bind **Atomic print claim or receipt**
+to a different private PostgreSQL credential using `mp_shipping_print`.
+Keep successful, failed, and manual execution payload retention disabled.
+Use HTTPS on the private route and restrict ingress to the Windows print host.
+Use the active webhook URL ending in `/webhook/mushroomprocess/shipping/print`
+(or the installation's equivalent prefix). Confirm missing or incorrect
+credentials are rejected without running the database node before testing
+valid credentials.
+
+Set these values in the ACL-restricted environment file for the Windows
+shipping service account. Resolve the printer name with `Get-Printer` and
+configure portrait 4 × 6 media in Windows. Use the existing pinned installation.
+
+```dotenv
+DAEMON_INSTANCE_ID=mp-shipping-jadens
+SHIPPING_ONLY=true
+SHIPPING_PRINT_ENABLED=true
+ENABLE_STERI_SHEETS=false
+SHIPPING_PRINTER_NAME=<exact JADENS Windows spooler name>
+SHIPPING_PRINT_API_URL=<private HTTPS active webhook URL>
+SHIPPING_PRINT_API_KEY=<same secret as the n8n header value>
+PRINT_DRY_RUN=false
+LP_DRY_RUN=false
+```
+
+Run `node print-daemon.js --env-file <private-env-file> --check-config`
+from the daemon directory before restarting its dedicated instance. Keep the
+file, credentials and archived PDFs off Git and out of acceptance logs.
+The shipping daemon validates the checksum and one-page portrait size and sends
+the PDF to the Windows spooler without scaling.
+
+#### Isolated physical print acceptance
+
+Use the installed PostgreSQL, n8n and Windows daemon with a disposable
+`mp_shipping_acceptance` database rebuilt from the source migrations. Use
+a private temporary copy of the Shipping Print workflow with a distinct
+webhook path and private credentials bound to that database. No Test3
+application deployment is needed. Pause the dedicated Windows shipping instance
+before changing its endpoint and save its previous configuration. Keep external
+Woo/ERP writers and USPS workers disconnected from the disposable database.
+
+From a checkout with the pinned print dependencies, generate the existing
+watermarked 4 × 6 test artifact and seed precisely one print-only job. Point
+psql to the disposable database before running these commands.
+
+```sh
+export MP_SYNTHETIC_LABEL_BASE64="$(node -e 'require("./print-daemon/shipping-labels").createTestArtifact().then(x => process.stdout.write(x.pdf_base64))')"
+psql -X -f schema/pgsql/operations/066_shipping_print_acceptance.sql
+unset MP_SYNTHETIC_LABEL_BASE64
+```
+
+The fixture uses a synthetic provider and label, has no assigned stock, and
+creates no carrier request or cost record. Start the daemon with the temporary
+HTTPS route. Check the claim token exists without recording its value, verify
+`claimed_by` is the dedicated instance, inspect the physical border and
+watermark, and confirm the receipt reports `submitted` and the queue reports
+`Printed`. Wait through another poll to confirm the same job is not printed
+again. After you inspect the physical output, run
+`psql -X -f schema/pgsql/operations/066_shipping_print_confirm.sql` on the
+disposable database. This confirms the submitted attempt through the shipping
+operator role and reports the job state without returning its token.
+With the printer idle, call `mp_shipping_action` for the fixture box
+using `action=reprint`, `site_key=print-acceptance`, an operator name, and a
+deliberate reason. Confirm the new queue ID and second physical copy, equal
+artifact hash, and two submitted receipts. Confirm the second physical output with the same
+confirmation script.
+For a controlled failure, direct only the temporary daemon configuration to an
+invalid spooler name; verify the database records Error/failed, restore the
+printer, and use deliberate reprint. To exercise acknowledgement loss without
+printing a duplicate, stop the daemon and claim one queued fixture through the
+temporary authenticated webhook without sending its result. A second claim
+must return an empty object. Verify the printer is idle and the job remains
+Printing, then invoke `recover_print` with `operator_confirmed_idle=true` and
+an inspection reason before deliberate reprint. Keep claim responses private.
+Confirm both the shipment delivery
+and shipping cost event tables are empty. Record sanitized IDs, transitions
+and physical observations. Pause the daemon, deactivate the temporary webhook,
+restore the daemon configuration, and retire the disposable database and
+temporary credentials. Enable the production print workflow only after the
+restricted bindings and acceptance are verified. For rollback, pause only the
+shipping daemon and deactivate the Shipping Print workflow, revert the shipping
+binding or retain the original Appsmith application, and use
+`ALTER ROLE mp_shipping_print NOLOGIN;` and
+`ALTER ROLE mp_shipping_operator NOLOGIN;` if disabling access is required.
+Leave migration 066 and existing production records in place. If a job was
+claimed, inspect actual output before recovery; no generic queue reset is needed.
 
 ### Retry and recovery
 

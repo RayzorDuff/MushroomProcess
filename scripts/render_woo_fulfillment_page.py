@@ -27,6 +27,10 @@ HTTP = {"Fulfillment_apiWooOrders", "Fulfillment_apiWooOpenOrder"}
 def render(app):
     original = app
     app = copy.deepcopy(app)
+    if any(a.get("id") == "Fulfillment_qFulfillmentStage" for a in app["actionList"]):
+        # The native shipping export supersedes the legacy Woo-only renderer.
+        # Preserve its restricted query, action identities and stage navigation.
+        return app
     source = (ROOT / "appsmith/woo_fulfillment_ui.js").read_text()
     methods = json.loads(subprocess.check_output([
         "node", "-e",

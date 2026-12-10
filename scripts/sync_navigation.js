@@ -453,12 +453,34 @@ function applyDefinition(widget, definition) {
   widget.dynamicTriggerPathList = definition.dynamicTriggerPathList;
 }
 
+// Shipping stages use the dedicated four-stage navigation from the native export.
+const SHIPPING_STAGES = ["Fulfillment", "Shipment Preparation", "Carrier Pickup", "Delivery and Completion"];
+function validateShippingStage(pageState, pageName, stateName) {
+  const matches = [];
+  for (const layout of pageState.layouts || []) collectNamedWidgets(layout.dsl, NAV_WIDGET_NAME, matches);
+  if (matches.length) throw new Error(`${pageName}/${stateName}: unexpected duplicate navigation mode`);
+  for (const [index, target] of SHIPPING_STAGES.entries()) {
+    const buttons = [];
+    for (const layout of pageState.layouts || []) collectNamedWidgets(layout.dsl, "btnStage" + index, buttons);
+    if (buttons.length !== 1 || buttons[0].type !== "BUTTON_WIDGET" ||
+        buttons[0].onClick !== "{{ ShippingOps.stage(" + JSON.stringify(target) + ") }}")
+      throw new Error(`${pageName}/${stateName}: missing or invalid shipping navigation to ${target}`);
+  }
+}
+
 function synchronize(appsmith, definition) {
   const changed = [];
   let definitionCount = 0;
 
   for (const entry of appsmith.pageList) {
     const pageName = entry.unpublishedPage.name;
+    if (SHIPPING_STAGES.slice(1).includes(pageName)) {
+      for (const stateName of ["unpublishedPage", "publishedPage"]) {
+        validateShippingStage(entry[stateName], pageName, stateName);
+        definitionCount += 1;
+      }
+      continue;
+    }
     const widgets = {};
 
     for (const stateName of ["unpublishedPage", "publishedPage"]) {

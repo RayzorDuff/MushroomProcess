@@ -100,24 +100,16 @@ export default {
       return response;
     } finally { await storeValue('woo_busy',false); }
   },
-  async openOrder() {
-    const orderId = String(this.order().order_id || '');
-    if (!/^[1-9][0-9]*$/.test(orderId)) return showAlert('Select a Woo order first.','warning');
-    try {
-      const result = await apiWooOpenOrder.run({external_order_id: orderId});
-      const link = typeof result === 'string' ? JSON.parse(result) : result;
-      // A Test3 UI must open only the isolated store, never the production store.
-      const appHost = String(appsmith.URL?.hostname || '').toLowerCase();
-      const wordpressOrigin = ['appsmith-test3.dankmushrooms.net', '127.0.0.1', 'localhost'].includes(appHost)
-        ? 'https://shop-test3.dankmushrooms.net' : 'https://dankmushrooms.net';
-      if (!link || String(link.id) !== orderId ||
-          typeof link.edit_url !== 'string' || !link.edit_url.startsWith(wordpressOrigin + '/wp-admin/')) {
-        throw new Error('The Woo order link service did not return a valid link for this order.');
-      }
-      if (String(this.order().order_id) !== orderId) return showAlert('Order selection changed. Click Open order again.','warning');
-      return navigateTo(link.edit_url, {}, 'NEW_WINDOW');
-    } catch (error) {
-      showAlert('Could not open WordPress order: ' + (error?.message || String(error)), 'error');
+  openOrder: async function () {
+      const o=this.order();
+      if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.','warning');
+      await storeValue('shipping_context',{site_key:o.site_key,order_id:String(o.order_id),method:o.delivery_method || 'shipping',order:o});
+      const rows=await qFulfillmentStage.run();const r=typeof rows?.[0]?.result==='string'?JSON.parse(rows[0].result):rows?.[0]?.result;
+      const boxes=r?.boxes || [];
+      const pending=boxes.filter(b=>!b.handover_at);
+      const unboxed=(r?.assignments || []).some(u=>!u.box_id);
+      const page=unboxed?'Shipment Preparation':boxes.length && !pending.length?'Delivery and Completion':pending.some(b=>b.method==='shipping' && (b.postage==='manual' || (b.postage==='purchased' && b.print_state==='confirmed')))?'Carrier Pickup':pending.some(b=>b.method!=='shipping' && b.preparation==='ready')?'Delivery and Completion':'Shipment Preparation';
+      return navigateTo(page,{},'SAME_WINDOW');
     }
-  }
+
 };

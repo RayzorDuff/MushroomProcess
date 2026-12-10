@@ -1,9 +1,9 @@
 name: Shipping isolated acceptance
 on:
   pull_request:
-    paths: ['schema/pgsql/**', 'appsmith/shipping_ops.js', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
   push:
-    paths: ['schema/pgsql/**', 'appsmith/shipping_ops.js', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
 permissions:
   contents: read
 jobs:
@@ -38,5 +38,26 @@ jobs:
           for f in schema/pgsql/0*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$f"; done
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/commerce_ci_seed.sql
           for f in schema/pgsql/tests/05*.sql schema/pgsql/tests/06*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$f"; done
+      - name: Installed shipping schema, roles, and existing Shipped location
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO public.locations(name,active,type) VALUES ('SHIPPED',true,'Terminal')"
+          psql -X -f schema/pgsql/operations/066_shipping_verify.sql
+          psql -X -f schema/pgsql/tests/066_shipment_preparation.sql
+          psql -X -f schema/pgsql/operations/066_shipping_provision.sql
+          psql -X -f schema/pgsql/operations/066_shipping_provision.sql
+          psql -X -f schema/pgsql/operations/066_shipping_verify_roles.sql
+      - name: Watermarked artifact, restricted claim, reprint, and confirmation
+        run: |
+          set -euo pipefail
+          npm install --prefix /tmp/shipping-pdf-deps --no-save --ignore-scripts --no-audit --no-fund pdf-lib
+          export NODE_PATH=/tmp/shipping-pdf-deps/node_modules
+          export MP_SYNTHETIC_LABEL_BASE64="$(node -e 'require("./print-daemon/shipping-labels").createTestArtifact().then(x => process.stdout.write(x.pdf_base64))')"
+          createdb -T commerce_test mp_shipping_acceptance
+          export PGDATABASE=mp_shipping_acceptance
+          psql -X -f schema/pgsql/operations/066_shipping_print_acceptance.sql
+          unset MP_SYNTHETIC_LABEL_BASE64
+          psql -X -f schema/pgsql/tests/shipping_print_acceptance.sql
+          psql -X -f schema/pgsql/operations/066_shipping_print_confirm.sql
       - run: python3 -m pip install 'psycopg[binary]>=3.2,<4'
       - run: python3 schema/pgsql/tests/066_shipping_concurrency.py
