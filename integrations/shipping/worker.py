@@ -3,10 +3,10 @@
 No HTTP listener or new printing service. Schedule on isolated staging only.
 """
 import argparse
-import json
 import os
 from pathlib import Path
 from carriers import USPS
+from env_runtime import config_from_file, RuntimeState
 
 
 def run_one(call, carrier):
@@ -39,7 +39,7 @@ def reconcile(call, carrier, box):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, required=True)
+    parser.add_argument('--env-file', type=Path, default=Path.home()/'RootedOps/.env')
     parser.add_argument('--enabled-tem', action='store_true')
     parser.add_argument('--reconcile-id',help='Retrieve an uncertain original purchase; never repurchase')
     args = parser.parse_args()
@@ -47,11 +47,11 @@ if __name__ == '__main__':
         parser.error('Explicit --enabled-tem required; no production adapter enabled')
     import psycopg
     from psycopg.types.json import Jsonb
-    config = json.loads(args.config.read_text())
-    with psycopg.connect(os.environ['MP_SHIPPING_DATABASE_URL'], autocommit=True) as db:
+    config = config_from_file(args.env_file, worker=True)
+    with RuntimeState(config) as state, psycopg.connect(os.environ['MP_SHIPPING_DATABASE_URL'], autocommit=True) as db:
         def call(packet):
             return db.execute('SELECT public.mp_shipping_worker(%s)', (Jsonb(packet),)).fetchone()[0]
-        carrier=USPS(config)
+        carrier=USPS(config, state=state)
         if args.reconcile_id:
             box=call({'action':'inspect','id':args.reconcile_id})
             if box['postage'] not in ('purchasing','uncertain'):
