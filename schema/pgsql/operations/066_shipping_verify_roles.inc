@@ -28,13 +28,15 @@ BEGIN
         END LOOP;
         IF EXISTS (
             SELECT FROM pg_class
-            WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p', 'v', 'm', 'f')
-              AND (has_table_privilege(shipping_role.oid, oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
-                   OR has_any_column_privilege(shipping_role.oid, oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
-        ) OR EXISTS (
-            SELECT FROM pg_class
-            WHERE relnamespace = 'public'::regnamespace AND relkind = 'S'
-              AND has_sequence_privilege(shipping_role.oid, oid, 'USAGE, SELECT, UPDATE')
+            WHERE relnamespace = 'public'::regnamespace
+              AND CASE
+                  WHEN relkind IN ('r', 'p', 'v', 'm', 'f') THEN
+                      has_table_privilege(shipping_role.oid, oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                      OR has_any_column_privilege(shipping_role.oid, oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+                  WHEN relkind = 'S' THEN
+                      has_sequence_privilege(shipping_role.oid, oid, 'USAGE, SELECT, UPDATE')
+                  ELSE false
+              END
         ) THEN
             RAISE EXCEPTION 'Unexpected direct relation privilege for %', expected.name;
         END IF;
