@@ -155,6 +155,10 @@ Verify actual Appsmith import/browser navigation, installed Woo API compatibilit
 
 Manual shipment recording remains independent of USPS. Reuse an approved developer application and private credentials without changing Woo checkout rates. Default Access supports quote development; label purchases and cancellations require additional API privileges and confirmed payment arrangements. Use the [RootedOps commerce guide](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md) for credential-presence inventory when available. Do not expose keys in Appsmith, logs or issue comments.
 
+### Account readiness (operator-reported, 2026-12-10)
+
+USPS approved Shipping Suite 0 on December 9 with a quota of 100 label API calls per day. USPS advised that OAuth and payment authorization tokens are valid for eight hours and should be reused, not regenerated for each API call. EPS is reported active with a verified primary credit card; actual TEM/production authorization and funding behavior remain unverified. Preserve the existing Woo application credentials and rates. The current one-invocation worker caches tokens only in process memory; expiry-aware reuse across work invocations and quota handling remain gates for recurring/live carrier operation. Production origins remain blocked.
+
 ### Worker configuration and approval
 
 After installing reviewed migration 066, apply incremental migration 067 in isolated staging:
