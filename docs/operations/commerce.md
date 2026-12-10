@@ -94,8 +94,8 @@ set -euo pipefail
 ops=schema/pgsql/operations
 docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < "$ops/066_shipping_verify.sql"
 for operation in 066_shipping_provision.sql 066_shipping_verify_roles.sql; do
-  awk '/^\\ir 066_shipping_verify_roles[.]inc$/ { while ((getline line < include) > 0) print line; close(include); next } { print }' \
-    -v include="$ops/066_shipping_verify_roles.inc" "$ops/$operation" |
+  awk -v sqlfile="$ops/066_shipping_verify_roles.inc" \
+    '$0 == "\\ir 066_shipping_verify_roles.inc" { while ((getline line < sqlfile) > 0) print line; close(sqlfile); next } { print }' "$ops/$operation" |
     docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge
 done
 ```
@@ -108,9 +108,16 @@ use the existing authorized interactive administrative access.
 
 Open the interactive administrative session with
 `docker exec -it mushroomprocess-bridge-postgres psql -X -U mushroomprocess_bridge -d mushroomprocess_bridge`.
+For RootedOps installations, keep the authoritative secrets in the private
+`~/RootedOps/.env` (`MP_SHIPPING_OPERATOR_PASSWORD`, `MP_SHIPPING_PRINT_PASSWORD`,
+and `MP_SHIPPING_PRINT_API_KEY`). Generate independent random values locally,
+keep the file mode 0600, preserve existing values on repeat deployments, and
+include the file in the existing private backup/restore process. Never commit
+actual values. The daemon's `SHIPPING_PRINT_API_KEY` is the same value as
+`MP_SHIPPING_PRINT_API_KEY`; it does not need either database password.
 Use a private administrative psql session with SCRAM password encryption and
 `\password mp_shipping_operator` and `\password mp_shipping_print` to set
-independently generated passwords from the private secret store. Enable LOGIN
+the corresponding operator and print passwords from the private RootedOps environment (or equivalent private secret store). Enable LOGIN
 for those two roles after review with
 `ALTER ROLE mp_shipping_operator LOGIN;` and `ALTER ROLE mp_shipping_print LOGIN;`.
 Repeat read-only role verification after enabling the two logins. Keep `mp_shipping_worker` NOLOGIN and without
