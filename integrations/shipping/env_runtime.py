@@ -1,0 +1,131 @@
+"""Private USPS environment configuration and Linux runtime cache."""
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shlex
+import stat
+import tempfile
+import time
+from pathlib import Path
+from urllib.error import HTTPError
+
+def config_from_file(path, worker=False):
+    path=Path(path)
+    if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode)&0o077:
+        raise ValueError('Private regular dotenv file required')
+    env={}
+    for line in path.read_text().splitlines():
+        key,sep,value=line.partition('=')
+        key=key.strip()
+        if sep and key.startswith('MP_SHIPPING_'):
+            if key in env:
+                raise ValueError('Duplicate setting: '+key)
+            try:
+                env[key]=' '.join(shlex.split(value,comments=True))
+            except ValueError:
+                raise ValueError('Invalid setting syntax: '+key) from None
+    def get(key,default=None):
+        value=env.get('MP_SHIPPING_'+key,default)
+        if not value:
+            raise ValueError('Missing setting: MP_SHIPPING_'+key)
+        return value
+    def u(key,default=None):
+        return get('USPS_'+key,default)
+    if u('ENVIRONMENT')!='tem' or u('ENABLED','false') not in ('true','false'):
+        raise ValueError('Only TEM supported')
+    if worker and u('ENABLED','false')!='true':
+        raise ValueError('Worker disabled')
+    crid,mid,manifest,account=[u(k) for k in ('CRID','MID','MANIFEST_MID','ACCOUNT_NUMBER')]
+    if not all(v.isdigit() for v in (crid,mid,manifest,account)) or len(mid) not in (6,9) or len(manifest) not in (6,9):
+        raise ValueError('Invalid account identifier format')
+    typ=u('ACCOUNT_TYPE','EPS')
+    if typ!='EPS':
+        raise ValueError('Expected EPS account')
+    address={target:get('FROM_'+source) for target,source in (
+        ('firstName','FIRST_NAME'),('lastName','LAST_NAME'),('streetAddress','STREET_ADDRESS'),
+        ('city','CITY'),('state','STATE'),('ZIPCode','ZIP_CODE'))}
+    if env.get('MP_SHIPPING_FROM_SECONDARY_ADDRESS'):
+        address['secondaryAddress']=env['MP_SHIPPING_FROM_SECONDARY_ADDRESS']
+    if not re.fullmatch(r'[0-9]{5}',address['ZIPCode']):
+        raise ValueError('Expected five-digit origin ZIP')
+    return dict(environment='tem',client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
+        account_type=typ,account_number=account,from_address=address,
+        rate_indicator=u('RATE_INDICATOR','SP'),processing_category=u('PROCESSING_CATEGORY','MACHINABLE'),
+        payment={'roles':[{'roleName':'LABEL_OWNER','CRID':crid,'MID':mid,'manifestMID':manifest},
+                          {'roleName':'PAYER','CRID':crid,'accountType':typ,'accountNumber':account}]})
+
+class RuntimeState:
+    """Serialize invocations under one OS user; no cross-host quota guarantee."""
+    def __init__(self,config,directory=None,clock=time.time):
+        self.directory=Path(directory or Path.home()/'.cache/mushroomprocess/usps-tem')
+        self.clock=clock
+        self.identity=hashlib.sha256(json.dumps(config,sort_keys=True).encode()).hexdigest()
+    def __enter__(self):
+        self.directory.mkdir(parents=True,exist_ok=True,mode=0o700)
+        if self.directory.is_symlink() or self.directory.stat().st_uid!=os.getuid() or stat.S_IMODE(self.directory.stat().st_mode)&0o077:
+            raise ValueError('Private cache directory required')
+        self.lock=os.fdopen(os.open(self.directory/'lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+')
+        try:
+            fcntl.flock(self.lock,fcntl.LOCK_EX)
+            self.path=self.directory/'state.json'
+            if self.path.exists():
+                if self.path.is_symlink() or not self.path.is_file() or stat.S_IMODE(self.path.stat().st_mode)&0o077:
+                    raise ValueError('Private cache file required')
+                self.state=json.loads(self.path.read_text())
+            else:
+                self.state={}
+            if self.state.get('identity')!=self.identity:
+                self.state={k:v for k,v in self.state.items() if k in ('label_calls','blocked_until')}
+                self.state['identity']=self.identity
+            return self
+        except BaseException:
+            self.lock.close()
+            raise
+    def __exit__(self,*args):
+        self.lock.close()
+    def save(self):
+        fd,name=tempfile.mkstemp(dir=self.directory)
+        try:
+            with os.fdopen(fd,'w') as out:
+                json.dump(self.state,out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(name,self.path)
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
+    def get(self,key):
+        entry=self.state.get(key,{})
+        return entry.get('token') if entry.get('expires',0)>self.clock()+60 else None
+    def put(self,key,token,seconds):
+        self.state[key]={'token':token,'expires':self.clock()+min(int(seconds),28800)}
+        if key=='oauth':
+            self.state.pop('payment',None)
+        self.save()
+    def wrap(self,send):
+        def guarded(method,url,headers,payload=None):
+            now=self.clock()
+            if self.state.get('blocked_until',0)>now:
+                raise RuntimeError('USPS rate-limit cooldown active')
+            if '/labels/' in url:
+                calls=[t for t in self.state.get('label_calls',[]) if t>now-86400]
+                if len(calls)>=100:
+                    raise RuntimeError('Local label-call budget exhausted')
+                calls.append(now)
+                self.state['label_calls']=calls
+                self.save()
+            try:
+                return send(method,url,headers,payload)
+            except HTTPError as exc:
+                if exc.code==429:
+                    retry=exc.headers.get('Retry-After','') if exc.headers else ''
+                    self.state['blocked_until']=now+max(900,int(retry) if retry.isdigit() else 0)
+                    self.save()
+                elif exc.code in (401,403):
+                    self.state.pop('oauth',None)
+                    self.state.pop('payment',None)
+                    self.save()
+                raise
+        return guarded
