@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Allow the reviewed Woo worker to confirm zero-balance reservations using separate ERP accounting evidence.
+
 - Prefer stable Product and Lot business identifiers when hydrating print queue sources from NocoDB computed views. Keep Record ID lookup for links that lack a business identifier.
 
 - Correct shipping Appsmith import metadata and use a separate shipping datasource. Verify installed migration 066 and shipping-role grants independently of synthetic lifecycle and print acceptance.
