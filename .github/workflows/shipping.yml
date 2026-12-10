@@ -1,9 +1,9 @@
 name: Shipping isolated acceptance
 on:
   pull_request:
-    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
   push:
-    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,9 @@ jobs:
       - run: python3 -m unittest discover -s integrations/shipping/tests -v
       - run: python3 -m unittest discover -s scripts/tests -p test_shipping_appsmith.py -v
       - run: python3 scripts/render_shipping_appsmith.py --output /tmp/shipping-appsmith.json
+      - run: node appsmith/shipping_operations_smoke.js
+      - run: python3 scripts/render_shipment_operations.py --output /tmp/shipping-operations.json
+      - run: cmp appsmith/MushroomProcess.json /tmp/shipping-operations.json
       - name: Existing and carrier label contracts
         env: {NODE_PATH: /tmp/print-test-deps/node_modules}
         run: |
@@ -61,6 +64,18 @@ jobs:
           unset MP_SYNTHETIC_LABEL_BASE64
           psql -X -f schema/pgsql/tests/shipping_print_acceptance.sql
           psql -X -f schema/pgsql/operations/066_shipping_print_confirm.sql
+      - name: Validate the database-generated test PDF with the shipping daemon
+        run: |
+          set -euo pipefail
+          psql -XqAt -v export_shipping_pdf=1 -f schema/pgsql/tests/068_shipment_operations.sql > /tmp/internal-label.base64
+          NODE_PATH=/tmp/shipping-pdf-deps/node_modules node - <<'JS'
+          const fs = require('fs');
+          const { createHash } = require('crypto');
+          const { validateArtifact } = require('./print-daemon/shipping-labels');
+          const pdf_base64 = fs.readFileSync('/tmp/internal-label.base64', 'utf8').trim();
+          const sha256 = createHash('sha256').update(Buffer.from(pdf_base64, 'base64')).digest('hex');
+          validateArtifact({pdf_base64, sha256}).catch(error => { console.error(error); process.exitCode = 1; });
+          JS
       - run: python3 -m pip install 'psycopg[binary]>=3.2,<4'
       - name: Concurrent claims and native PostgreSQL 16 backup/restore
         env:
