@@ -8,6 +8,7 @@ from decimal import Decimal
 from email import policy
 from email.parser import BytesParser
 import json
+import re
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlencode, quote
@@ -110,6 +111,8 @@ class USPS:
         return json.loads(raw)
 
     def address(self, address):
+        if self.config.get('address_validation_enabled', False) is not True:
+            raise ValueError('Standalone USPS address validation disabled')
         params = {k: address[k] for k in ['streetAddress', 'secondaryAddress', 'city', 'state', 'ZIPCode'] if address.get(k)}
         result = self.json('GET', '/addresses/v3/address?' + urlencode(params))
         return address | result['address']
@@ -118,7 +121,15 @@ class USPS:
         d = box['details']
         if d['service'] not in SERVICES:
             raise ValueError('Unsupported USPS domestic service')
-        destination = self.address(d['to_address'])
+        destination = dict(d['to_address'])
+        validated = self.config.get('address_validation_enabled', False) is True
+        if validated:
+            destination = self.address(destination)
+        for field in ('streetAddress', 'city', 'state', 'ZIPCode'):
+            if not isinstance(destination.get(field), str) or not destination[field].strip():
+                raise ValueError('Missing destination field: ' + field)
+        if not re.fullmatch(r'[0-9]{5}', destination['ZIPCode']):
+            raise ValueError('Expected five-digit destination ZIP')
         description = {
             'mailClass': d['service'], 'weightUOM': 'lb', 'weight': float(Decimal(str(d['weight_oz'])) / 16),
             'dimensionsUOM': 'in', 'length': float(d['length']), 'width': float(d['width']), 'height': float(d['height']),
@@ -134,7 +145,8 @@ class USPS:
         amount = money(options[0]['totalPrice'])
         payload = {'toAddress': destination, 'fromAddress': self.config['from_address'],
                    'packageDescription': description, 'imageInfo': {'imageType': 'PDF', 'labelType': '4X6LABEL', 'receiptOption': 'SEPARATE_PAGE'}}
-        return {'id': str(uuid4()), 'amount': amount, 'service': d['service'], 'validated_address': destination, 'payload': payload}
+        return {'id': str(uuid4()), 'amount': amount, 'service': d['service'], 'validated_address': destination if validated else None,
+                'address_validation_status': 'usps_validated' if validated else 'not_validated', 'payload': payload}
 
     def purchase(self, box):
         # Reuse exactly the approved quote payload. Never generate a new UUID here.
