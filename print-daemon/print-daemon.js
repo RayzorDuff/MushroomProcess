@@ -1322,7 +1322,7 @@ async function fetchQueued(viewName) {
       // Poll the simple base print_queue table for Queued rows. Hydrate each
       // candidate from vc_lots or vc_products; vc_print_queue is intentionally
       // bypassed because NocoDB currently returns HTTP 500 for that view.
-      const candidateClauses = [nocoV3Where('print_status', 'eq', 'Queued')];
+      const candidateClauses = [nocoV3Where('print_status', 'eq', 'Queued'), nocoV3Where('source_kind', 'neq', 'shipping')];
       if (NOCODB_EXTRA_WHERE) candidateClauses.push(NOCODB_EXTRA_WHERE);
       const candidateWhere = combineNocoV3WhereClauses(candidateClauses);
 
@@ -1343,6 +1343,8 @@ async function fetchQueued(viewName) {
       for (const candidateRow of candidateRows) {
         if (hydrated.length >= 25) break;
 
+        // Never hydrate or process carrier artifacts as inventory labels, even if the API ignores a filter.
+        if (String(toFlat(nocoV3RecordFields(candidateRow).source_kind) || '').trim().toLowerCase() === 'shipping') continue;
         const writeId = nocoV3RecordId(candidateRow, PRINT_QUEUE_WRITE_ID_FIELD);
         try {
           const rec = await hydrateNocoV3QueueCandidate(candidateRow);
@@ -3165,7 +3167,7 @@ async function submitShippingPdf(printer, file) {
     if (IS_POSIX_PRINT) return printWithLpTo(printer, file,
       [...splitPrinterOptions(process.env.SHIPPING_LP_OPTIONS || 'media=Custom.4x6in,portrait'), 'fit-to-page=false', 'scaling=100']);
     if (!print) throw new Error('pdf-to-printer unavailable');
-    await print(file, {printer, silent: true, scale: 'noscale'});
+    await print(file, {printer, silent: true, scale: 'noscale', orientation: 'portrait'});
     return true;
   });
 }
