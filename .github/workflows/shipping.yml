@@ -1,9 +1,9 @@
 name: Shipping isolated acceptance
 on:
   pull_request:
-    paths: ['schema/pgsql/**', 'appsmith/shipping_ops.js', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
   push:
-    paths: ['schema/pgsql/**', 'appsmith/shipping_ops.js', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
 permissions:
   contents: read
 jobs:

@@ -41,8 +41,17 @@ def configure_query(action, name, page_name, body):
 
 def render(original):
     app=copy.deepcopy(original)
-    if any(p['unpublishedPage']['name'] in PAGES for p in app['pageList']):
-        raise ValueError('Shipping stages already present; start with the original main export')
+    present = {p['unpublishedPage']['name'] for p in app['pageList']} & set(PAGES)
+    if present:
+        if present != set(PAGES):
+            raise ValueError('Incomplete shipping stages; refusing to overwrite the native export')
+        # A native accepted export is authoritative; do not clone pages or change credentials.
+        required = {'Fulfillment_qFulfillmentStage'} | {
+            f'{page}_{query}' for page in PAGES for query in ('qShippingList', 'qShippingAction')
+        }
+        if not required.issubset({a['id'] for a in app['actionList']}):
+            raise ValueError('Native shipping export is missing required queries')
+        return app
     fulfillment=next(p for p in app['pageList'] if p['unpublishedPage']['name']=='Fulfillment')
     templates={w['type']:w for w in fulfillment['unpublishedPage']['layouts'][0]['dsl']['children']}
     db=next(a for a in app['actionList'] if a['pluginType']=='DB' and a['unpublishedAction']['datasource']['name']=='mushroomprocess-postgres')

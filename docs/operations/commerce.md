@@ -45,6 +45,8 @@ Four interfaces use the actual existing Appsmith application:
 | Carrier Pickup | Prepared package queue, manual pickup confirmation/drop-off notes, actual handover |
 | Delivery and Completion | Local delivery/collection handover, delivery confirmation, exceptions, per-movement sync errors and audit history |
 
+The native shipping pages use the four dedicated stage buttons to navigate back to Product Fulfillment or between shipping stages; the global navigation manifest still governs the existing application pages. The release checker validates all four stage destinations explicitly. Native Appsmith exports containing all shipping stages are preserved by the renderers rather than rebuilt.
+
 Use Show facility queue for all orders to leave an order-scoped view. Return to
 Product Fulfillment to select another order before creating a box. Refresh after
 worker activity. Select a box before acting. Manual purchases work without USPS
