@@ -8,7 +8,15 @@ export default {
       remaining: Math.max(0, Number(line.quantity) - (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length)
     }));
   },
-  assigned() { return (this.order().assigned_units || []).filter(u => !appsmith.store.woo_line_id || String(u.line_id) === String(appsmith.store.woo_line_id)); },
+  assigned() {
+    const order = this.order();
+    return (order.assigned_units || [])
+      .filter(unit => !appsmith.store.woo_line_id || String(unit.line_id) === String(appsmith.store.woo_line_id))
+      .map(unit => {
+        const line = (order.lines || []).find(line => String(line.line_id) === String(unit.line_id));
+        return {...unit, name: line?.name || unit.name, strain: unit.strain || unit.species_strain};
+      });
+  },
   canAssign() { return !!this.order().confirmed && this.line().remaining > 0 && !appsmith.store.woo_busy && !this.order().review_required; },
   progress() {
     if (!this.order().order_id) return 'Choose a Woo order above.';
@@ -103,7 +111,7 @@ export default {
   openOrder: async function () {
       const o=this.order();
       if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.','warning');
-      await storeValue('shipping_context',{site_key:o.site_key,order_id:String(o.order_id),method:o.delivery_method || 'shipping',order:o});
+      await storeValue('shipping_context',{site_key:o.site_key,order_id:String(o.order_id),method:o.delivery_method || 'shipping',order:o},false);
       const rows=await qFulfillmentStage.run();const r=typeof rows?.[0]?.result==='string'?JSON.parse(rows[0].result):rows?.[0]?.result;
       const boxes=r?.boxes || [];
       const pending=boxes.filter(b=>!b.handover_at);

@@ -88,7 +88,7 @@ BEGIN
   ref1:=public.mp_commerce_assign_inventory(assignment||receipt)->>'reference';
   claim:=public.mp_shipping_action(packet||receipt||'{"action":"create"}');
   PERFORM public.mp_shipping_action(packet||jsonb_build_object('id',claim->>'id','action','units','references',jsonb_build_array(ref1)));
-  PERFORM public.mp_shipping_action(packet||jsonb_build_object('id',claim->>'id','action','prepare','details','{}'::jsonb));
+  PERFORM public.mp_shipping_action(packet||jsonb_build_object('id',claim->>'id','action','prepare','details',packet->'details'));
   PERFORM public.mp_shipping_action(packet||jsonb_build_object('id',claim->>'id','action','handover','reason','Synthetic local handover'));
   PERFORM public.mp_shipping_action(packet||jsonb_build_object('id',claim->>'id','action','delivered','reason','Synthetic collection/delivery confirmed'));
  END LOOP;

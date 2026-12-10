@@ -55,6 +55,45 @@ then enter carrier, service, tracking, actual postage and receipt. Existing webs
 labels can be printed using the website until artifact ingestion is added; manual
 recording does not purchase or import an external label automatically.
 
+### Prepare and label a box
+
+Select the order in Product Fulfillment. In Shipment Preparation, use the
+**Operational fulfillment method** selector to choose Shipping, Pickup or
+Local delivery. The Woo checkout service and customer shipping charge are shown
+separately. Select unboxed units and choose **Create box with selected units**.
+To add more, select the box and choose **Add selected units**. The contents
+summary and Current box column show where each unit belongs.
+
+For a method correction, reopen the prepared box if necessary, select the new
+operational method, enter the reason, and choose **Change box method**.
+The box must be an unpurchased draft awaiting handover with any pending print
+resolved. The change updates the operational method for the box and its
+assigned units and records the old and new values in the audit. Woo checkout
+and payment records retain their original values.
+
+Shipping requires a complete domestic recipient address, a mailing date,
+positive external dimensions in inches, and a positive total weight of up to
+70 lb. Enter whole pounds, fewer than 16 additional ounces and up to two
+decimal places for ounces and dimensions. Local delivery requires a delivery
+address. Pickup can be prepared without measurements or a delivery address.
+Open **Show costs, activity and sync** to review the box history.
+
+**Queue local delivery label** uses the saved recipient and address even on a
+box whose operational method is Shipping. **Queue test label** prints a
+watermarked test artifact on the current package. Both carry a box barcode
+and a prominent NOT VALID FOR POSTAGE notice. Both use the shipping daemon
+queue and retain the original bytes for deliberate reprint. Postage, tracking,
+inventory movements and Woo/ERP delivery receipts are unaffected.
+
+Use **Open box in Print Queue** to view the shipping attempts for this box.
+Print Queue can also open a single selected shipping job directly. For
+reprint or interrupted-print recovery, select its current attempt, enter a
+reason, and attest that you inspected the output and the printer is idle.
+Confirm physical output after a Submitted receipt. A queued internal label
+must finish or be recovered before preparation or handover changes. A label
+from an earlier box revision remains in the audit history. Carrier handover
+requires manual postage evidence or a confirmed purchased carrier label.
+
 Automatic grouped pickup scheduling, available-date selection/reschedule/cancel,
 carrier tracking polling and automatic delivery updates are subsequent increments.
 Manual pickup notes never imply handover. Local delivery/collection needs no USPS
@@ -127,6 +166,59 @@ members or a configured credential. The roles receive distinct shipping
 function grants without direct table grants. If verification reports inherited
 privileges, investigate before enabling logins. Keep the original Appsmith
 datasource and its existing bindings.
+
+#### Install shipment operations after migration 066
+
+Use the accepted source revision on the production host. Back up PostgreSQL
+and export the active application before applying migration 068. Keep the
+existing n8n print webhook and daemon bindings. Migration 068 relies on 066.
+It does not replace the worker function owned by the pending USPS migration
+067, so both installation orders are supported.
+
+```sh
+set -euo pipefail
+ops=schema/pgsql/operations
+backup="mushroomprocess-before-068-$(date -u +%Y%m%dT%H%M%SZ).dump"
+umask 077
+docker exec mushroomprocess-bridge-postgres pg_dump -Fc -U mushroomprocess_bridge -d mushroomprocess_bridge > "$backup"
+docker exec -i mushroomprocess-bridge-postgres pg_restore --list < "$backup" >/dev/null
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/068_shipment_operations.sql
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < "$ops/066_shipping_verify.sql"
+```
+
+Use the canonical Appsmith export from the same revision. Import a private
+candidate before promotion and verify that the existing PostgreSQL datasource
+and the restricted shipping datasource resolve to their intended databases.
+Keep the shipping carrier configuration disabled during this rollout.
+
+Verify these points in the private candidate against an isolated database and
+synthetic Woo data, using the existing Appsmith, n8n and Windows installation.
+
+- Open all four fulfillment stages. Verify global navigation, readable
+  table headers, purchased names, strain and size when present, and box context.
+- Create a box with selected units and add more units to that draft. Attempt
+  to add a unit already in a different box and check the error and both boxes.
+- Change an operational method with a reason. Verify the audit and the
+  original Woo service and charge.
+- Try a missing mailing date, 16 loose ounces, zero dimensions and an
+  incomplete address. Confirm that pickup needs neither measurements nor
+  address and local delivery requires an address.
+- Queue both internal label types. Observe the claim, printed 4 × 6 label,
+  Submitted receipt and operator confirmation. Scan the box barcode and
+  compare it with the printed identifier. Inspect the non-postage marking.
+- Use Print Queue to recover an interrupted attempt and reprint with a reason.
+  Verify the new queue row and matching hash and confirm that generic queue
+  status controls refuse the shipping selection.
+- Verify that internal labels did not add carrier cost, tracking, stock or
+  Woo/ERP delivery events. Confirm the carrier quote and approval controls
+  are disabled. Run the established Zebra and Xerox print checks.
+
+For application rollback, put the prior native export back into service.
+Pause the dedicated shipping daemon and webhook if there are ambiguous
+attempts. Keep the migration and persisted artifacts so the current shipping
+print pipeline can still recover and audit them. Restore service using the
+matching reviewed application and resume the webhook after inspecting any
+jobs left in Printing.
 
 #### Private Appsmith import acceptance
 

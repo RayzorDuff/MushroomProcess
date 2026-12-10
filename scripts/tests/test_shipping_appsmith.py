@@ -162,10 +162,10 @@ class NativeShippingExport(unittest.TestCase):
                 for i,target in enumerate(['Fulfillment']+PAGES):
                     self.assertEqual(by_name[f'btnStage{i}']['onClick'],
                                      '{{ ShippingOps.stage('+json.dumps(target)+') }}')
-                for name2 in ('tblShippingBoxes','tblShippingCosts','tblShippingAudit','tblShippingSync'):
+                for name2 in ('tblShippingBoxes','navMainNavigation','btnShipQueue'):
                     self.assertIn(name2,by_name)
                 if name==PAGES[0]:
-                    for name2 in ('tblShippingUnits','chkShipApproval','btnShipApprove','btnShipPrint','btnShipConfirm'):
+                    for name2 in ('tblShippingUnits','chkShipApproval','btnShipApprove','btnShipPrint','btnShipLocalLabel','btnShipTestLabel'):
                         self.assertIn(name2,by_name)
         for key in ('pages','publishedPages'):
             ids=[p['id'] for p in self.app['exportedApplication'][key]]

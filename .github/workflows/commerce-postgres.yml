@@ -105,7 +105,7 @@ jobs:
       - name: Installed Ecwid prerequisites through 053, without Woo bridge migrations
         run: |
           set -euo pipefail
-          for file in schema/pgsql/0*.sql; do
+          for file in schema/pgsql/0{[0-5][0-9],6[0-5]}_*.sql; do
             case "$file" in *054*|*055*|*056*|*057*|*058*|*059*|*060*|*061*|*063*|*064*|*066*) continue ;; esac
             psql -X -v ON_ERROR_STOP=1 -f "$file"
           done
