@@ -26,9 +26,12 @@ def main():
         with RuntimeState(config) as state:
             carrier=USPS(config,state=state)
             address=config['from_address']
-            stage='address validation'
-            carrier.address(address)
-            print('TEM address validation: passed',flush=True)
+            if config['address_validation_enabled']:
+                stage='address validation'
+                carrier.address(address)
+                print('TEM standalone address validation: passed',flush=True)
+            else:
+                print('TEM standalone address validation: disabled; using supplied address',flush=True)
             quotes={}
             for service in sorted(SERVICES):
                 stage='quote '+service
