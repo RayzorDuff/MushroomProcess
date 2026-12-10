@@ -18,6 +18,37 @@ from uuid import uuid4
 SERVICES = {'USPS_GROUND_ADVANTAGE', 'PRIORITY_MAIL', 'PRIORITY_MAIL_EXPRESS'}
 
 
+class RateSelectionError(ValueError):
+    """Safe, non-sensitive rate selection failure."""
+
+
+def select_single_piece(result, service, description):
+    if (description['rateIndicator'], description['processingCategory'], description['destinationEntryFacilityType']) != ('SP', 'MACHINABLE', 'NONE') or description['extraServices']:
+        raise RateSelectionError('Only ordinary machinable single-piece rates without extras are supported')
+    names = {'USPS_GROUND_ADVANTAGE':'USPS Ground Advantage', 'PRIORITY_MAIL':'Priority Mail', 'PRIORITY_MAIL_EXPRESS':'Priority Mail Express'}
+    expected = names[service] + ' Machinable Single-piece'
+    matches = []
+    for option in result.get('rateOptions', []):
+        rates = option.get('rates', [])
+        if len(rates) != 1:
+            continue
+        rate = rates[0]
+        if rate.get('description') == expected and rate.get('mailClass') == service and rate.get('priceType') == 'COMMERCIAL':
+            matches.append((option, rate))
+    if len(matches) != 1:
+        raise RateSelectionError('Expected exactly one matching commercial machinable single-piece rate; found ' + str(len(matches)))
+    option, rate = matches[0]
+    try:
+        amount = money(option['totalBasePrice'])
+        if amount != money(rate['price']):
+            raise RateSelectionError('Base price differs from matched rate price')
+        if option.get('totalPrice') is not None and amount != money(option['totalPrice']):
+            raise RateSelectionError('Total price differs from base price; review surcharges')
+    except (KeyError, TypeError, ArithmeticError):
+        raise RateSelectionError('Missing or invalid single-piece base price') from None
+    return amount, {'description': expected, 'sku': rate.get('SKU'), 'zone': rate.get('zone'), 'price_type': 'COMMERCIAL'}
+
+
 def money(value):
     amount = Decimal(str(value))
     if not amount.is_finite() or amount < 0 or amount != amount.quantize(Decimal('.01')):
@@ -139,13 +170,10 @@ class USPS:
         pricing.update(originZIPCode=self.config['from_address']['ZIPCode'], destinationZIPCode=destination['ZIPCode'],
                        priceType='COMMERCIAL', accountType=self.config['account_type'], accountNumber=self.config['account_number'])
         result = self.json('POST', '/prices/v3/total-rates/search', pricing)
-        options = result.get('rateOptions', [])
-        if len(options) != 1:
-            raise ValueError('Ambiguous USPS rates; review configured rate ingredients before purchase')
-        amount = money(options[0]['totalPrice'])
+        amount, selected_rate = select_single_piece(result, d['service'], description)
         payload = {'toAddress': destination, 'fromAddress': self.config['from_address'],
                    'packageDescription': description, 'imageInfo': {'imageType': 'PDF', 'labelType': '4X6LABEL', 'receiptOption': 'SEPARATE_PAGE'}}
-        return {'id': str(uuid4()), 'amount': amount, 'service': d['service'], 'validated_address': destination if validated else None,
+        return {'id': str(uuid4()), 'amount': amount, 'selected_rate': selected_rate, 'service': d['service'], 'validated_address': destination if validated else None,
                 'address_validation_status': 'usps_validated' if validated else 'not_validated', 'payload': payload}
 
     def purchase(self, box):
