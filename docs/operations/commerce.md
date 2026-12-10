@@ -157,7 +157,7 @@ Manual shipment recording remains independent of USPS. Reuse an approved develop
 
 ### Account readiness (operator-reported, 2026-12-10)
 
-USPS approved Shipping Suite 0 on December 9 with a quota of 100 label API calls per day. USPS advised that OAuth and payment authorization tokens are valid for eight hours and should be reused, not regenerated for each API call. EPS is reported active with a verified primary credit card; actual TEM/production authorization and funding behavior remain unverified. Preserve the existing Woo application credentials and rates. The current one-invocation worker caches tokens only in process memory; expiry-aware reuse across work invocations and quota handling remain gates for recurring/live carrier operation. Production origins remain blocked.
+USPS approved Shipping Suite 0 on December 9 with a quota of 100 label API calls per day. USPS advised that OAuth and payment authorization tokens are valid for eight hours and should be reused, not regenerated for each API call. EPS is reported active with a verified primary credit card; actual TEM/production authorization and funding behavior remain unverified. Preserve the existing Woo application credentials and rates. Operator standalone TEM OAuth and payment authorization returned HTTP 200 on December 10. The private runtime cache now supports expiry-aware reuse across invocations and a local rolling 24-hour label-call budget; recurring/live carrier operation still requires acceptance. Production origins remain blocked.
 
 ### Worker configuration and approval
 
@@ -167,8 +167,8 @@ After installing reviewed migration 066, apply incremental migration 067 in isol
 psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/067_usps_worker_recovery.sql
 python3 -m pip install 'psycopg[binary]>=3.2,<4'
 # Inject MP_SHIPPING_DATABASE_URL for the restricted worker role, and a private
-# config based on usps.tem.example.json using the EXISTING developer application.
-python3 integrations/shipping/worker.py --config /PRIVATE/usps-tem.json --enabled-tem
+# RootedOps .env using the EXISTING developer application.
+python3 integrations/shipping/worker.py --env-file ~/RootedOps/.env --enabled-tem
 ```
 
 Run one invocation after a request/approval, or wire it to the existing private
@@ -190,7 +190,7 @@ resubmitting the UUID can produce another charged label. Use retrieval for an
 uncertain original purchase, never a second purchase:
 
 ```sh
-python3 integrations/shipping/worker.py --config /PRIVATE/usps-tem.json \
+python3 integrations/shipping/worker.py --env-file ~/RootedOps/.env \
   --enabled-tem --reconcile-id ORIGINAL_BOX_UUID
 ```
 
@@ -207,3 +207,5 @@ Migration 067 separates refund dispute identifiers from the original purchase
 reference and adds worker-only inspect/recovery. To roll back adapter use, stop the
 worker and revoke its EXECUTE grant; retain migration 067 and all evidence. No
 destructive down migration resets pending purchases or removes paid artifacts.
+
+Standalone address, quote and explicitly approved TEM label diagnostics: see `integrations/shipping/README.md`. No database access is needed for these diagnostics.
