@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError
 
-def config_from_file(path, worker=False):
+def config_from_file(path, worker=False, pickup=False):
     path=Path(path)
     if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode)&0o077:
         raise ValueError('Private regular dotenv file required')
@@ -53,11 +53,29 @@ def config_from_file(path, worker=False):
         address['secondaryAddress']=env['MP_SHIPPING_FROM_SECONDARY_ADDRESS']
     if not re.fullmatch(r'[0-9]{5}',address['ZIPCode']):
         raise ValueError('Expected five-digit origin ZIP')
-    return dict(environment='tem',address_validation_enabled=address_validation=='true',client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
+    config = dict(environment='tem',address_validation_enabled=address_validation=='true',client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
         account_type=typ,account_number=account,from_address=address,
         rate_indicator=u('RATE_INDICATOR','SP'),processing_category=u('PROCESSING_CATEGORY','MACHINABLE'),
         payment={'roles':[{'roleName':'LABEL_OWNER','CRID':crid,'MID':mid,'manifestMID':manifest},
                           {'roleName':'PAYER','CRID':crid,'accountType':typ,'accountNumber':account}]})
+
+    if pickup:
+        if u('PICKUP_ENABLED', 'false') != 'true':
+            raise ValueError('USPS TEM pickup worker disabled')
+        site, phone, location = [u('PICKUP_' + key) for key in ('SITE_KEY', 'PHONE', 'LOCATION')]
+        if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', site) or not re.fullmatch(r'[0-9]{10}', phone):
+            raise ValueError('Valid isolated site key and ten-digit pickup phone required')
+        instructions = env.get('MP_SHIPPING_USPS_PICKUP_INSTRUCTIONS', '')
+        dog = u('PICKUP_DOG_PRESENT', 'false')
+        if (location not in ('FRONT_DOOR', 'BACK_DOOR', 'SIDE_DOOR', 'KNOCK_ON_DOOR',
+                             'MAIL_ROOM', 'OFFICE', 'PORCH', 'RECEPTION', 'MAILBOX', 'OTHER')
+                or dog not in ('true', 'false') or (location == 'OTHER' and not instructions)):
+            raise ValueError('Invalid USPS pickup location details')
+        config['pickup'] = {'site_key': site, 'contact': [{'phone': phone}],
+                            'location': {'packageLocation': location, 'dogPresent': dog == 'true',
+                                         'specialInstructions': instructions}}
+    return config
+
 
 class RuntimeState:
     """Serialize invocations under one OS user; no cross-host quota guarantee."""

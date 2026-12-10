@@ -171,6 +171,24 @@ class NativeShippingExport(unittest.TestCase):
             ids=[p['id'] for p in self.app['exportedApplication'][key]]
             for name in PAGES: self.assertEqual(ids.count(name),1)
 
+    def test_grouped_pickup_preserves_manual_handover_and_uses_prepared_query(self):
+        page = next(p for p in self.app['pageList'] if p['unpublishedPage']['name'] == 'Carrier Pickup')
+        query = next(a for a in self.app['actionList'] if a['id'] == 'Carrier Pickup_qCarrierPickup')
+        collection = next(c for c in self.app['actionCollectionList'] if c['id'] == 'Carrier Pickup_CarrierPickup')
+        source = (ROOT / 'appsmith/carrier_pickup.js').read_text()
+        for side in ('published', 'unpublished'):
+            definition = query[side + 'Action']
+            self.assertEqual(definition['datasource']['name'], SHIPPING_DATASOURCE)
+            self.assertTrue(definition['actionConfiguration']['pluginSpecifiedTemplates'][0]['value'])
+            self.assertIn('public.mp_pickup_operator', definition['actionConfiguration']['body'])
+            self.assertEqual(collection[side + 'Collection']['body'], source)
+            widgets = {w['widgetName']: w for w in walk(page[side + 'Page']['layouts'][0]['dsl'])}
+            self.assertTrue(widgets['tblPickupBoxes']['multiRowSelection'])
+            self.assertEqual(widgets['selPickupDate']['type'], 'SELECT_WIDGET')
+            self.assertIn('CarrierPickup.run("schedule")', widgets['btnPickupSchedule']['onClick'])
+            self.assertIn('ShippingOps.run("handover"', widgets['btnShipHandover']['onClick'])
+            self.assertIn('ShippingOps.run("note"', widgets['btnShipNote']['onClick'])
+
     def test_restricted_queries_and_collection_source(self):
         actions={a['id']:a for a in self.app['actionList']}
         collections={c['id']:c for c in self.app['actionCollectionList']}

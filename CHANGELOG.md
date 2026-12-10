@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add grouped USPS TEM pickup scheduling, inquiry, rescheduling and cancellation to Carrier Pickup (#127).
+
 - Add USPS TEM address/quote and approved label adapter with retrieval-only recovery of uncertain purchases; production origins remain disabled.
 
 - Prefer stable Product and Lot business identifiers when hydrating print queue sources from NocoDB computed views. Keep Record ID lookup for links that lack a business identifier.

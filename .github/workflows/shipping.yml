@@ -1,9 +1,9 @@
 name: Shipping isolated acceptance
 on:
   pull_request:
-    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/carrier_pickup.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
   push:
-    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/carrier_pickup.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
 permissions:
   contents: read
 jobs:
@@ -52,6 +52,8 @@ jobs:
           psql -X -f schema/pgsql/operations/066_shipping_provision.sql
           psql -X -f schema/pgsql/operations/066_shipping_provision.sql
           psql -X -f schema/pgsql/operations/066_shipping_verify_roles.sql
+          psql -X -f schema/pgsql/operations/072_pickup_provision.sql
+          psql -X -f schema/pgsql/tests/072_usps_pickups.sql
       - name: Watermarked artifact, restricted claim, reprint, and confirmation
         run: |
           set -euo pipefail

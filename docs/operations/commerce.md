@@ -449,3 +449,71 @@ worker and revoke its EXECUTE grant; retain migration 067 and all evidence. No
 destructive down migration resets pending purchases or removes paid artifacts.
 
 Standalone address, quote and explicitly approved TEM label diagnostics: see `integrations/shipping/README.md`. No database access is needed for these diagnostics.
+
+### Grouped USPS Carrier Pickup in isolated TEM
+
+Carrier Pickup uses the existing shipping datasource and worker account. USPS
+[Carrier Pickup v3.1.10](https://developers.usps.com/carrierpickupv3) requires OAuth
+client credentials with Carrier Pickup access (Shipping Suite). It uses the
+`/pickup/v3/carrier-pickup` family on `apis-tem.usps.com`. A valid eligibility
+reply standardizes the facility origin. USPS v3 has no date-list endpoint.
+MushroomProcess shows 30 days of candidates using Monday–Saturday and the
+2 a.m. Central cutoff. USPS confirms the actual date and accounts for holidays
+and local availability. The operator may allow the carrier to find the next
+available date. Cancellation and changes use a fresh inquiry ETag as `If-Match`.
+
+1. Use an isolated, disposable commerce database with external dispatch,
+   accounting, and print writers disabled. Apply the accepted 066, 067 and 068
+   migrations, then `schema/pgsql/072_usps_pickups.sql`. Apply
+   `schema/pgsql/operations/072_pickup_provision.sql` after the existing shipping
+   roles are provisioned. Bind a restricted operator login to the Appsmith
+   shipping datasource and a separate restricted worker login to
+   `MP_SHIPPING_DATABASE_URL`. Verify the database target before starting the
+   worker. The database routines do not grant direct table access.
+2. In the existing private, mode-0600 RootedOps `.env`, keep
+   `MP_SHIPPING_USPS_ENVIRONMENT=tem` and reuse the approved TEM app credentials
+   and facility origin settings. Set `MP_SHIPPING_USPS_ENABLED=true`,
+   `MP_SHIPPING_USPS_PICKUP_ENABLED=true`,
+   `MP_SHIPPING_USPS_PICKUP_SITE_KEY` to the isolated storefront key,
+   `MP_SHIPPING_USPS_PICKUP_PHONE` to a ten-digit TEM contact and
+   `MP_SHIPPING_USPS_PICKUP_LOCATION` to an allowed USPS location such as
+   `OFFICE`. Optional `MP_SHIPPING_USPS_PICKUP_DOG_PRESENT` accepts `true` or
+   `false`. `MP_SHIPPING_USPS_PICKUP_INSTRUCTIONS` is required for `OTHER`.
+   The site remains bound to its original private facility settings and USPS
+   app. Use a fresh isolated site if those settings change.
+3. On the restricted worker host, run the same carrier entrypoint with
+   `python3 integrations/shipping/worker.py --enabled-tem --pickup --env-file /path/to/RootedOps/.env`.
+   Use the isolated RootedOps worker schedule to invoke this mode roughly once
+   a minute after checkout, database and environment verification. The existing
+   token cache is reused and a pickup invocation claims at most one pickup.
+   Keep this mode disabled on production infrastructure. It does not poll or
+   process the postage queue.
+4. Import the canonical Appsmith export privately with the isolated datasource
+   binding. Prepare synthetic boxes through normal shipment preparation and
+   confirm actual label output against known TEM receipts. Unknown-provenance
+   labels, internal labels, unconfirmed prints and manually purchased postage
+   are excluded from the automated TEM selection. Before Session B's provenance
+   migration, the current TEM worker marks new approved quote lineage. After
+   Session B, an explicit box-level `carrier_environment=tem` takes precedence.
+   Confirm that contract and the worker entrypoint when combining the branches.
+5. In **Carrier Pickup**, use **Refresh USPS pickups**, select one or more
+   eligible boxes, choose a candidate date, and choose **Schedule
+   selected boxes**. Refresh for the USPS confirmation and date. Select the
+   grouped request to reschedule, cancel, or view its audit. The box list and
+   rounded-up aggregate pounds come from stored shipment data. Existing manual
+   pickup and post-office drop-off evidence remains available in the original
+   controls. Actual handover is a separate operator confirmation and TEM labels
+   cannot be handed over.
+
+If a request is still queued before its first submission, withdraw it to
+release its boxes. If a carrier write times out, keep the box group reserved.
+Check the USPS TEM confirmation independently. Enter the recovered confirmation
+and evidence, and choose **Check confirmation with USPS**. This submits only an
+inquiry. If USPS confirms no active pickup, record the evidence and release the
+boxes. An inquiry returning 404 after an ambiguous cancellation also releases
+the group. If a worker stopped after claiming a request, stop and verify that
+worker is idle before recovering the claim after ten minutes. An expired
+heartbeat disables new scheduling. To disable the increment, stop the pickup
+timer and unset its pickup enable flag. Retain the database and audit for
+recovery and include both in the PostgreSQL backup. Review migration numbering
+and Appsmith rendering with #130 before publishing a combined shipping release.
