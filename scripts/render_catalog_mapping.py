@@ -265,7 +265,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         row += 5
 
         # View 1: Inventory Mappings table + detail + trusted admin links + drilldown
-        tbl_map = mk('table', 'tblCatalogMappings', row, 18, 0, 64, multiRowSelection=False,
+        tbl_map = mk('table', 'tblCatalogMappings', row, 28, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=0, primaryKeyColumn='ecommerce_id', isLoading=False)
         tables(tbl_map, MAPPING_COLUMNS, hidden=('ecommerce_id', 'revision'))
         bind_js(tbl_map, 'tableData', 'CatalogMapping.filteredMappings()')
@@ -274,7 +274,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         widgets.append(tbl_map)
 
         # View 2: Unmapped Inventory specifications (same vertical slot)
-        tbl_unmap = mk('table', 'tblUnmappedSpecs', row, 18, 0, 64, multiRowSelection=False,
+        tbl_unmap = mk('table', 'tblUnmappedSpecs', row, 28, 0, 64, multiRowSelection=False,
                        defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_unmap, UNMAPPED_COLUMNS, hidden=('item_id', 'strain_id'))
         bind_js(tbl_unmap, 'tableData', 'CatalogMapping.filteredUnmapped()')
@@ -283,13 +283,13 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         widgets.append(tbl_unmap)
 
         # View 3: Synchronization & Activity (same vertical slot)
-        tbl_act = mk('table', 'tblCatalogActivity', row, 18, 0, 64, multiRowSelection=False,
+        tbl_act = mk('table', 'tblCatalogActivity', row, 28, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_act, ACTIVITY_COLUMNS)
         bind_js(tbl_act, 'tableData', 'CatalogMapping.activityRows()')
         bind_js(tbl_act, 'isVisible', 'CatalogMapping.view() === "activity"')
         widgets.append(tbl_act)
-        row += 19
+        row += 29
 
         # Unmapped quick actions / Activity requests table
         btn_prefill = mk('button', 'btnPrefillDraft', row, 5, 0, 32, text='Start Draft Mapping from Selected Spec')
@@ -300,13 +300,13 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         bind_js(btn_unmap_drill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
         widgets.extend([btn_prefill, btn_unmap_drill])
 
-        tbl_req = mk('table', 'tblCatalogRequests', row, 12, 0, 64, multiRowSelection=False,
+        tbl_req = mk('table', 'tblCatalogRequests', row, 16, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_req, REQUEST_COLUMNS, hidden=('request_id',))
         bind_js(tbl_req, 'tableData', 'CatalogMapping.requestRows()')
         bind_js(tbl_req, 'isVisible', 'CatalogMapping.view() === "activity"')
         widgets.append(tbl_req)
-        row += 13
+        row += 17
 
         # Selected mapping details & 5 direct admin links
         txt_sel = mk('text', 'txtCatalogSelected', row, 7, 0, 64)
@@ -314,6 +314,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         widgets.append(txt_sel)
         row += 8
 
+        five_spans = [(0, 13), (13, 26), (26, 39), (39, 52), (52, 64)]
         for i, (wname, label, lkey) in enumerate([
             ('btnLinkErpItem', 'ERPNext Item', 'erp_item_url'),
             ('btnLinkErpContent', 'Canonical Product Content', 'erp_content_url'),
@@ -321,19 +322,20 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             ('btnLinkWooAdmin', 'Woo Admin (Imagery/Layout)', 'woo_admin_edit_url'),
             ('btnLinkWooPublic', 'Public Product Page', 'woo_public_url'),
         ]):
-            btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
+            left_c, right_c = five_spans[i]
+            btn = mk('button', wname, row, 5, left_c, right_c, text=label)
             bind_js(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
             bind_js(btn, 'isDisabled', f'!CatalogMapping.selectedMapping()?.links?.{lkey}')
             widgets.append(btn)
         row += 6
 
         # Physical unit drill-down table (eligible & excluded units with reasons)
-        tbl_drill = mk('table', 'tblCatalogDrilldown', row, 14, 0, 64, multiRowSelection=False,
+        tbl_drill = mk('table', 'tblCatalogDrilldown', row, 24, 0, 64, multiRowSelection=False,
                        defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_drill, DRILLDOWN_COLUMNS)
         bind_js(tbl_drill, 'tableData', 'CatalogMapping.drilldownUnits()')
         widgets.append(tbl_drill)
-        row += 15
+        row += 25
 
         # Mapping Editor & Lifecycle Controls
         hdr_edit = mk('title', 'txtEditorHeader', row, 4, 0, 64, text='Mapping Editor & Lifecycle Controls')
@@ -421,7 +423,8 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             ('btnCatLinkExisting', 'Link ERP / Woo', 'link_existing'),
             ('btnCatRequestNew', 'Request New Draft Product', 'request_new_product'),
         ]):
-            btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
+            left_c, right_c = five_spans[i]
+            btn = mk('button', wname, row, 5, left_c, right_c, text=label)
             bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
             bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
             bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
@@ -435,7 +438,8 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             ('btnCatDisable', 'Disable Sellability', 'disable'),
             ('btnCatReenable', 'Re-enable Mapping', 'reenable'),
         ]):
-            btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
+            left_c, right_c = five_spans[i]
+            btn = mk('button', wname, row, 5, left_c, right_c, text=label)
             bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
             bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
             bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
