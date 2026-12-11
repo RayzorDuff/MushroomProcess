@@ -16,6 +16,30 @@ Assignment revalidates the order, line, pool/specification and current unit avai
 
 Cash receipt, Clover matching and detailed legacy shipment forms are absent from the current canonical Fulfillment page. Cash orders need their independently reviewed receipt/accounting flow before inventory assignment becomes eligible. Unlike-product substitutions, destructive unassignment and automatic returns are not supported by this interface.
 
+### Verified zero-balance Woo checkouts
+
+A zero-balance order can enter Product Fulfillment after the RootedOps worker
+verifies a submitted zero-balance Sales Invoice, the reviewed accounting
+treatment, and the current Woo order revision. The regular assignment search
+uses the same confirmed reservation state as a paid order. Partial assignment,
+box preparation and physical handover continue through their existing actions.
+
+For isolated installation, apply `schema/pgsql/071_woo_zero_balance.sql` after
+the existing commerce and inventory assignment migrations. As the schema owner,
+run the following against the same isolated MP database. Supply the existing
+reviewed RootedOps commerce worker role as `WORKER_ROLE`.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/071_woo_zero_balance.sql
+psql -X -v ON_ERROR_STOP=1 -v worker_role="$WORKER_ROLE" -f schema/pgsql/operations/071_zero_balance_grants.sql
+```
+
+Grant the function only to the commerce worker. The ERP invoice and the
+zero-balance receipt are separate from cash/Clover evidence. Use the linked
+[RootedOps order acceptance procedure](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md#accept-new-woocommerce-orders-with-a-discount)
+for admission, tax approval and ERP review. The migration is forward-only.
+Pause zero-balance processing for investigation and preserve receipt evidence.
+
 ## Maintain catalogs and availability
 
 Maintain reviewed ERP Item/SKU and MP ecommerce mappings before enabling publication. A MushroomProcess Item alone cannot identify every sellable strain/packaging variant. The ecommerce administration navigation destination is disabled; use reviewed administration and native ERP forms, not a promised mapping wizard.

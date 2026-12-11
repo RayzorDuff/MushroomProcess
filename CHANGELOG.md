@@ -5,6 +5,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 ## [Unreleased]
 
 - Accept five-digit ZIP and ZIP+4 in shipment preparation and display the dedicated shipping printer target in Print Queue.
+- Allow the reviewed Woo worker to confirm zero-balance reservations using separate ERP accounting evidence.
 
 - Prefer stable Product and Lot business identifiers when hydrating print queue sources from NocoDB computed views. Keep Record ID lookup for links that lack a business identifier.
 
