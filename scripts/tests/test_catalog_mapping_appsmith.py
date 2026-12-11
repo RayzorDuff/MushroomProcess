@@ -30,9 +30,12 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             for state in ('unpublishedAction', 'publishedAction'):
                 defn = a[state]
                 self.assertEqual(defn['datasource']['name'], 'mushroomprocess-catalog')
+                self.assertEqual(defn['datasource']['id'], 'mushroomprocess-catalog')
                 self.assertEqual(defn['actionConfiguration']['pluginSpecifiedTemplates'], [{'value': True}])
                 body = defn['actionConfiguration']['body']
                 self.assertIn('public.mp_catalog_operator', body)
+                if a['id'].endswith('_qCatalogList'):
+                    self.assertIn('::boolean', body)
                 self.assertNotIn('mp_shipping_', body)
                 self.assertNotIn('mp_catalog_worker', body)
 
@@ -47,7 +50,8 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         page = next(p for p in self.app['pageList'] if p['unpublishedPage']['name'] == 'Inventory - Commerce Mapping')
         self.assertEqual(page['unpublishedPage']['slug'], 'inventory-commerce-mapping')
         self.assertEqual(page['publishedPage']['slug'], 'inventory-commerce-mapping')
-        names = {w['widgetName'] for w in page['publishedPage']['layouts'][0]['dsl']['children']}
+        widgets = {w['widgetName']: w for w in page['publishedPage']['layouts'][0]['dsl']['children']}
+        names = set(widgets)
         for required in (
             'navMainNavigation', 'tblCatalogMappings', 'tblUnmappedSpecs', 'tblCatalogActivity',
             'tblCatalogRequests', 'tblCatalogDrilldown', 'chkIncludeZeroStock', 'chkConfirmLiveImpact',
@@ -55,6 +59,10 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             'btnCatPreview', 'btnCatCreateDraft', 'btnCatActivate', 'btnCatPause', 'btnCatDisable', 'btnCatReenable',
         ):
             self.assertIn(required, names)
+        self.assertIn({'key': 'isVisible'}, widgets['tblCatalogMappings']['dynamicPropertyPathList'])
+        self.assertIn({'key': 'isDisabled'}, widgets['btnCatPreview']['dynamicPropertyPathList'])
+        self.assertIn({'key': 'onClick'}, widgets['btnCatPreview']['dynamicPropertyPathList'])
+        self.assertIn({'key': 'sourceData'}, widgets['selEditItem']['dynamicPropertyPathList'])
 
 
 if __name__ == '__main__':

@@ -104,7 +104,7 @@ def configure_catalog_query(action, name, body, *, auto_load=False):
     configure_query(action, name, PAGE_NAME, body)
     for state in ('unpublishedAction', 'publishedAction'):
         definition = action[state]
-        definition['datasource']['name'] = DATASOURCE_NAME
+        definition['datasource'].update(id=DATASOURCE_NAME, name=DATASOURCE_NAME)
         definition['runBehaviour'] = 'AUTOMATIC' if auto_load else 'MANUAL'
         definition['userSetOnLoad'] = auto_load
 
@@ -113,7 +113,7 @@ def ensure_queries(app):
     template = next(a for a in app['actionList'] if a['id'] == 'Shipment Preparation_qShippingAction')
     specs = [
         ('qCatalogList',
-         "SELECT public.mp_catalog_operator(jsonb_build_object('action','list','include_zero_stock',{{ Boolean(chkIncludeZeroStock.isChecked) }})) AS result;",
+         "SELECT public.mp_catalog_operator(jsonb_build_object('action','list','include_zero_stock',{{ Boolean(chkIncludeZeroStock.isChecked) }}::boolean)) AS result;",
          True),
         ('qCatalogDrilldown',
          "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb) AS result;",
@@ -174,6 +174,13 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         place(w, row, height, left, right)
         return w
 
+    def bind_js(widget, key, expression, paths='dynamicBindingPathList'):
+        bind(widget, key, expression, paths)
+        if key in ('isVisible', 'isDisabled', 'sourceData', 'onClick', 'onRowSelected', 'onCheckChange'):
+            dp = widget.setdefault('dynamicPropertyPathList', [])
+            if {'key': key} not in dp:
+                dp.append({'key': key})
+
     for state in PAGE_STATES:
         layout = page_obj[state]['layouts'][0]
         root = layout['dsl']
@@ -190,7 +197,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         row += 6
 
         banner = mk('text', 'txtCatalogSummary', row, 5, 0, 64)
-        bind(banner, 'text', 'CatalogMapping.summaryBanner()')
+        bind_js(banner, 'text', 'CatalogMapping.summaryBanner()')
         widgets.append(banner)
         row += 6
 
@@ -200,10 +207,10 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             ('btnViewActivity', 'Synchronization & Activity', 'activity'),
         ]):
             btn = mk('button', wname, row, 5, i * 16, (i + 1) * 16, text=label)
-            bind(btn, 'onClick', f'CatalogMapping.switchView("{vname}")', 'dynamicTriggerPathList')
+            bind_js(btn, 'onClick', f'CatalogMapping.switchView("{vname}")', 'dynamicTriggerPathList')
             widgets.append(btn)
         btn_refresh = mk('button', 'btnCatalogRefresh', row, 5, 48, 64, text='Refresh')
-        bind(btn_refresh, 'onClick', 'qCatalogList.run()', 'dynamicTriggerPathList')
+        bind_js(btn_refresh, 'onClick', 'qCatalogList.run()', 'dynamicTriggerPathList')
         widgets.append(btn_refresh)
         row += 6
 
@@ -253,7 +260,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         chk_zero = mk('checkbox', 'chkIncludeZeroStock', row, 4, 0, 32,
                       label='Include zero-stock inventory specifications in Unmapped view',
                       defaultCheckedState=False)
-        bind(chk_zero, 'onCheckChange', 'qCatalogList.run()', 'dynamicTriggerPathList')
+        bind_js(chk_zero, 'onCheckChange', 'qCatalogList.run()', 'dynamicTriggerPathList')
         widgets.append(chk_zero)
         row += 5
 
@@ -261,49 +268,49 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         tbl_map = mk('table', 'tblCatalogMappings', row, 18, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=0, primaryKeyColumn='ecommerce_id', isLoading=False)
         tables(tbl_map, MAPPING_COLUMNS, hidden=('ecommerce_id', 'revision'))
-        bind(tbl_map, 'tableData', 'CatalogMapping.filteredMappings()')
-        bind(tbl_map, 'isVisible', 'CatalogMapping.view() === "mappings"')
-        bind(tbl_map, 'onRowSelected', 'CatalogMapping.loadDrilldown(false)', 'dynamicTriggerPathList')
+        bind_js(tbl_map, 'tableData', 'CatalogMapping.filteredMappings()')
+        bind_js(tbl_map, 'isVisible', 'CatalogMapping.view() === "mappings"')
+        bind_js(tbl_map, 'onRowSelected', 'CatalogMapping.loadDrilldown(false)', 'dynamicTriggerPathList')
         widgets.append(tbl_map)
 
         # View 2: Unmapped Inventory specifications (same vertical slot)
         tbl_unmap = mk('table', 'tblUnmappedSpecs', row, 18, 0, 64, multiRowSelection=False,
                        defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_unmap, UNMAPPED_COLUMNS, hidden=('item_id', 'strain_id'))
-        bind(tbl_unmap, 'tableData', 'CatalogMapping.filteredUnmapped()')
-        bind(tbl_unmap, 'isVisible', 'CatalogMapping.view() === "unmapped"')
-        bind(tbl_unmap, 'onRowSelected', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
+        bind_js(tbl_unmap, 'tableData', 'CatalogMapping.filteredUnmapped()')
+        bind_js(tbl_unmap, 'isVisible', 'CatalogMapping.view() === "unmapped"')
+        bind_js(tbl_unmap, 'onRowSelected', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
         widgets.append(tbl_unmap)
 
         # View 3: Synchronization & Activity (same vertical slot)
         tbl_act = mk('table', 'tblCatalogActivity', row, 18, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_act, ACTIVITY_COLUMNS)
-        bind(tbl_act, 'tableData', 'CatalogMapping.activityRows()')
-        bind(tbl_act, 'isVisible', 'CatalogMapping.view() === "activity"')
+        bind_js(tbl_act, 'tableData', 'CatalogMapping.activityRows()')
+        bind_js(tbl_act, 'isVisible', 'CatalogMapping.view() === "activity"')
         widgets.append(tbl_act)
         row += 19
 
         # Unmapped quick actions / Activity requests table
         btn_prefill = mk('button', 'btnPrefillDraft', row, 5, 0, 32, text='Start Draft Mapping from Selected Spec')
-        bind(btn_prefill, 'onClick', 'CatalogMapping.prefillFromUnmapped()', 'dynamicTriggerPathList')
-        bind(btn_prefill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
+        bind_js(btn_prefill, 'onClick', 'CatalogMapping.prefillFromUnmapped()', 'dynamicTriggerPathList')
+        bind_js(btn_prefill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
         btn_unmap_drill = mk('button', 'btnUnmappedDrilldown', row, 5, 32, 64, text='Inspect Physical Units for Selected Spec')
-        bind(btn_unmap_drill, 'onClick', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
-        bind(btn_unmap_drill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
+        bind_js(btn_unmap_drill, 'onClick', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
+        bind_js(btn_unmap_drill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
         widgets.extend([btn_prefill, btn_unmap_drill])
 
         tbl_req = mk('table', 'tblCatalogRequests', row, 12, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_req, REQUEST_COLUMNS, hidden=('request_id',))
-        bind(tbl_req, 'tableData', 'CatalogMapping.requestRows()')
-        bind(tbl_req, 'isVisible', 'CatalogMapping.view() === "activity"')
+        bind_js(tbl_req, 'tableData', 'CatalogMapping.requestRows()')
+        bind_js(tbl_req, 'isVisible', 'CatalogMapping.view() === "activity"')
         widgets.append(tbl_req)
         row += 13
 
         # Selected mapping details & 5 direct admin links
         txt_sel = mk('text', 'txtCatalogSelected', row, 7, 0, 64)
-        bind(txt_sel, 'text', 'CatalogMapping.selectedDetail()')
+        bind_js(txt_sel, 'text', 'CatalogMapping.selectedDetail()')
         widgets.append(txt_sel)
         row += 8
 
@@ -315,8 +322,8 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             ('btnLinkWooPublic', 'Public Product Page', 'woo_public_url'),
         ]):
             btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
-            bind(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
-            bind(btn, 'isDisabled', f'!CatalogMapping.selectedMapping()?.links?.{lkey}')
+            bind_js(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
+            bind_js(btn, 'isDisabled', f'!CatalogMapping.selectedMapping()?.links?.{lkey}')
             widgets.append(btn)
         row += 6
 
@@ -324,7 +331,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         tbl_drill = mk('table', 'tblCatalogDrilldown', row, 14, 0, 64, multiRowSelection=False,
                        defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_drill, DRILLDOWN_COLUMNS)
-        bind(tbl_drill, 'tableData', 'CatalogMapping.drilldownUnits()')
+        bind_js(tbl_drill, 'tableData', 'CatalogMapping.drilldownUnits()')
         widgets.append(tbl_drill)
         row += 15
 
@@ -334,12 +341,12 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         row += 5
 
         sel_item = mk('select', 'selEditItem', row, 6, 0, 16, label='Inventory Item', labelText='Inventory Item', onOptionChange='')
-        bind(sel_item, 'sourceData', '(CatalogMapping.data().lookups?.items || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id}))')
-        bind(sel_item, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || ""')
+        bind_js(sel_item, 'sourceData', '(CatalogMapping.data().lookups?.items || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id}))')
+        bind_js(sel_item, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || ""')
 
         sel_strain = mk('select', 'selEditStrain', row, 6, 16, 32, label='Strain (optional)', labelText='Strain (optional)', onOptionChange='')
-        bind(sel_strain, 'sourceData', '[{label: "(None)", value: ""}].concat((CatalogMapping.data().lookups?.strains || []).map(x => ({label: x.name, value: x.id})))')
-        bind(sel_strain, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? ""')
+        bind_js(sel_strain, 'sourceData', '[{label: "(None)", value: ""}].concat((CatalogMapping.data().lookups?.strains || []).map(x => ({label: x.name, value: x.id})))')
+        bind_js(sel_strain, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? ""')
 
         sel_lstatus = mk('select', 'selEditStatus', row, 6, 32, 48, label='Eligible Lot Status', labelText='Eligible Lot Status', onOptionChange='',
                          sourceData=json.dumps([
@@ -349,11 +356,11 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
                              {'label': 'Fully Colonized', 'value': 'Fully Colonized'},
                              {'label': 'Inoculated', 'value': 'Inoculated'},
                          ]))
-        bind(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
+        bind_js(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
 
         sel_recipe = mk('select', 'selEditRecipe', row, 6, 48, 64, label='Recipe Spec (optional)', labelText='Recipe Spec (optional)', onOptionChange='')
-        bind(sel_recipe, 'sourceData', '[{label: "(Any)", value: ""}].concat((CatalogMapping.data().lookups?.recipes || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id})))')
-        bind(sel_recipe, 'defaultOptionValue', 'CatalogMapping.selectedMapping()?.recipe_id || ""')
+        bind_js(sel_recipe, 'sourceData', '[{label: "(Any)", value: ""}].concat((CatalogMapping.data().lookups?.recipes || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id})))')
+        bind_js(sel_recipe, 'defaultOptionValue', 'CatalogMapping.selectedMapping()?.recipe_id || ""')
         widgets.extend([sel_item, sel_strain, sel_lstatus, sel_recipe])
         row += 7
 
@@ -363,21 +370,21 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
                           {'label': 'Goodie Bag (future)', 'value': 'goodie_bag'},
                       ]))
         inp_site = mk('input', 'inpEditSiteKey', row, 6, 12, 24, label='Ledger Site Key', labelText='Ledger Site Key', onTextChanged='', onSubmit='')
-        bind(inp_site, 'defaultText', 'CatalogMapping.selectedMapping()?.site_key || "danks.store"')
+        bind_js(inp_site, 'defaultText', 'CatalogMapping.selectedMapping()?.site_key || "danks.store"')
         inp_sku = mk('input', 'inpEditSku', row, 6, 24, 36, label='SKU', labelText='SKU', onTextChanged='', onSubmit='')
-        bind(inp_sku, 'defaultText', 'CatalogMapping.selectedMapping()?.external_sku || ""')
+        bind_js(inp_sku, 'defaultText', 'CatalogMapping.selectedMapping()?.external_sku || ""')
         inp_woo_p = mk('input', 'inpEditWooProductId', row, 6, 36, 46, label='Woo Product ID', labelText='Woo Product ID', onTextChanged='', onSubmit='')
-        bind(inp_woo_p, 'defaultText', 'CatalogMapping.selectedMapping()?.external_product_id || ""')
+        bind_js(inp_woo_p, 'defaultText', 'CatalogMapping.selectedMapping()?.external_product_id || ""')
         inp_woo_v = mk('input', 'inpEditWooVariationId', row, 6, 46, 55, label='Woo Variation ID', labelText='Woo Variation ID', onTextChanged='', onSubmit='')
-        bind(inp_woo_v, 'defaultText', 'CatalogMapping.selectedMapping()?.external_variation_id || ""')
+        bind_js(inp_woo_v, 'defaultText', 'CatalogMapping.selectedMapping()?.external_variation_id || ""')
         inp_erp = mk('input', 'inpEditErpItem', row, 6, 55, 64, label='ERP Item Code', labelText='ERP Item Code', onTextChanged='', onSubmit='')
-        bind(inp_erp, 'defaultText', 'CatalogMapping.selectedMapping()?.erp_item_code || ""')
+        bind_js(inp_erp, 'defaultText', 'CatalogMapping.selectedMapping()?.erp_item_code || ""')
         widgets.extend([sel_prov, inp_site, inp_sku, inp_woo_p, inp_woo_v, inp_erp])
         row += 7
 
         # New product draft review fields + source key
         inp_skey = mk('input', 'inpEditSourceKey', row, 6, 0, 16, label='Canonical Source Key', labelText='Canonical Source Key', onTextChanged='', onSubmit='')
-        bind(inp_skey, 'defaultText', 'CatalogMapping.selectedMapping()?.source_key || ""')
+        bind_js(inp_skey, 'defaultText', 'CatalogMapping.selectedMapping()?.source_key || ""')
         inp_title = mk('input', 'inpNewTitle', row, 6, 16, 36, label='New Public Title (ERP)', labelText='New Public Title (ERP)', defaultText='', onTextChanged='', onSubmit='')
         inp_cat = mk('input', 'inpNewCategory', row, 6, 36, 48, label='Category', labelText='Category', defaultText='', onTextChanged='', onSubmit='')
         inp_uom = mk('input', 'inpNewUom', row, 6, 48, 56, label='UoM', labelText='UoM', defaultText='Nos', onTextChanged='', onSubmit='')
@@ -395,7 +402,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         row += 7
 
         txt_prev = mk('text', 'txtCatalogPreview', row, 5, 0, 64)
-        bind(txt_prev, 'text', 'CatalogMapping.previewSummary()')
+        bind_js(txt_prev, 'text', 'CatalogMapping.previewSummary()')
         widgets.append(txt_prev)
         row += 6
 
@@ -415,9 +422,9 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             ('btnCatRequestNew', 'Request New Draft Product', 'request_new_product'),
         ]):
             btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
-            bind(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
-            bind(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
-            bind(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
+            bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
+            bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
+            bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
             widgets.append(btn)
         row += 6
 
@@ -429,9 +436,9 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             ('btnCatReenable', 'Re-enable Mapping', 'reenable'),
         ]):
             btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
-            bind(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
-            bind(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
-            bind(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
+            bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
+            bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
+            bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
             widgets.append(btn)
         row += 6
 
