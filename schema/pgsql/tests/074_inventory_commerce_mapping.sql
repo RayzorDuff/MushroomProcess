@@ -285,6 +285,10 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.mp_catalog_mappings WHERE ecommerce_id = ec_25 AND (disable_pending OR editorial_drift_status <> 'drift_detected')) THEN
     RAISE EXCEPTION 'Readback did not confirm disable or detect editorial drift';
   END IF;
+  cohort := public.mp_catalog_worker('{"action":"active_cohort","provider":"woocommerce","site_key":"danks.store"}'::jsonb);
+  IF NOT (cohort->'disabled_ecommerce_ids' @> to_jsonb(ec_25)) THEN
+    RAISE EXCEPTION 'Expected disabled_ecommerce_ids to include %, got %', ec_25, cohort->'disabled_ecommerce_ids';
+  END IF;
 
   -- Re-enable after disablement
   res := public.mp_catalog_operator(jsonb_build_object(

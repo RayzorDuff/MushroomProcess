@@ -1408,6 +1408,10 @@ BEGIN
           FROM rows
           WHERE lifecycle_state = 'active'
              OR (lifecycle_state = 'disabled' AND (disable_pending OR open_order_count > 0))
+        ), '[]'::jsonb),
+        'disabled_ecommerce_ids', coalesce((
+          SELECT jsonb_agg(ecommerce_id ORDER BY ecommerce_id)
+          FROM rows WHERE lifecycle_state = 'disabled'
         ), '[]'::jsonb)
       )
     );
