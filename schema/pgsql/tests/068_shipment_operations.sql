@@ -68,23 +68,33 @@ BEGIN
  IF EXISTS (SELECT FROM public.mp_commerce_inventory_assignments WHERE reference IN (ref1,ref2) AND delivery_method<>'local_delivery')
  OR NOT EXISTS (SELECT FROM public.mp_shipping_audit WHERE box_id=b1 AND action='change_method' AND detail->>'previous_method'='shipping') THEN
   RAISE EXCEPTION 'Method change or audit missing'; END IF;
- PERFORM public.mp_shipping_action(packet||'{"action":"change_method","method":"shipping","reason":"Operator selected shipping"}');
  packet:=packet||'{"contract":"shipping-operations","details":{"pounds":1,"ounces":4.25,"weight_oz":20.25,
    "length":9,"width":6.25,"height":3,"service":"MANUAL","checkout_charge":"5.00",
    "checkout_service":"Woo standard","address_source":"synthetic","mailing_date":"2026-12-01",
-   "to_address":{"firstName":"Test","lastName":"Recipient","streetAddress":"100 Example (Unit A)","city":"Example","state":"CO","ZIPCode":"80000"}}}';
+   "to_address":{"firstName":"Test","lastName":"Recipient","streetAddress":"100 Example (Unit A)","city":"Example","state":"CO","ZIPCode":"01234-0056"}}}';
+ -- Local delivery saves a complete address without carrier-only inputs.
+ PERFORM public.mp_shipping_action(packet||jsonb_build_object('action','prepare',
+   'details',jsonb_build_object('to_address',packet->'details'->'to_address')));
+ IF NOT EXISTS (SELECT FROM public.mp_shipping_boxes WHERE id=b1 AND preparation='ready'
+   AND details->'to_address'->>'ZIPCode'='01234-0056' AND NOT (details ? 'weight_oz' OR details ? 'mailing_date'))
+ THEN RAISE EXCEPTION 'Local delivery did not save the full ZIP without measurements'; END IF;
+ PERFORM public.mp_shipping_action(packet||'{"action":"reopen"}');
+ PERFORM public.mp_shipping_action(packet||'{"action":"change_method","method":"shipping","reason":"Operator selected shipping"}');
  PERFORM public.mp_shipping_action(packet||'{"action":"prepare"}');
  PERFORM public.mp_shipping_action(packet||jsonb_build_object('action','prepare','details',packet->'details'||'{"checkout_charge":"999.00"}'));
  IF (SELECT details->>'checkout_charge' FROM public.mp_shipping_boxes WHERE id=b1) IS DISTINCT FROM '5.00' THEN
   RAISE EXCEPTION 'Checkout charge changed'; END IF;
  receipt:=public.mp_shipping_action(packet||'{"action":"internal_label","kind":"local_delivery"}');
  first_attempt:=(receipt->>'queue_id')::bigint;
+ IF NOT EXISTS (SELECT FROM public.vc_print_queue WHERE nocopk=first_attempt AND print_target='SHIPPING')
+ THEN RAISE EXCEPTION 'Shipping attempt missing from the dedicated target filter'; END IF;
  IF NOT (public.mp_shipping_action(packet||'{"action":"internal_label","kind":"local_delivery"}')->>'duplicate')::boolean THEN
   RAISE EXCEPTION 'Initial label retry created another job'; END IF;
  claim:=public.mp_shipping_print('{"action":"claim","daemon":"synthetic-068"}');
  artifact_hash:=claim->>'sha256';
  IF first_attempt IS NULL OR (claim->>'queue_id')::bigint IS DISTINCT FROM first_attempt
    OR artifact_hash IS DISTINCT FROM encode(sha256(decode(claim->>'pdf_base64','base64')),'hex')
+   OR position('01234-0056' IN convert_from(decode(claim->>'pdf_base64','base64'),'UTF8'))=0
    OR position('NOT VALID FOR POSTAGE' IN convert_from(decode(claim->>'pdf_base64','base64'),'UTF8'))=0
    OR public.mp_shipping_print('{"action":"claim","daemon":"duplicate"}')<>'{}' THEN
    RAISE EXCEPTION 'Artifact checksum, marking or claim isolation failed'; END IF;

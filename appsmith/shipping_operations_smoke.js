@@ -53,6 +53,14 @@ async function main() {
     mailing_date: '2026-12-10', to_address: {firstName: 'Synthetic', lastName: 'Recipient',
       streetAddress: '100 Example Street', city: 'Example', state: 'CO', ZIPCode: '80000'}};
   assert.equal(shipping.packageIssue(details, 'shipping'), '');
+  for (const ZIPCode of ['01234', '01234-0056']) {
+    const to_address = {...details.to_address, ZIPCode};
+    assert.equal(shipping.packageIssue({to_address}, 'local_delivery'), '');
+    assert.equal(shipping.packageIssue({...details, to_address}, 'shipping'), '');
+  }
+  for (const ZIPCode of ['0123', '01234-005', '012340056', 12345, '01234 0056']) {
+    assert.match(shipping.packageIssue({to_address: {...details.to_address, ZIPCode}}, 'local_delivery'), /ZIP\+4/);
+  }
   assert.match(shipping.packageIssue({...details, mailing_date: '2026-02-30'}, 'shipping'), /date/);
   assert.match(shipping.packageIssue({...details, height: '0'}, 'shipping'), /dimensions/);
   assert.match(shipping.packageIssue({...details, to_address: {}}, 'local_delivery'), /recipient/);
@@ -88,6 +96,17 @@ async function main() {
         assert.equal(widgets.find(widget => widget.widgetName === 'inpShipOunces').inputType, 'NUMBER');
       }
     }
+  }
+  const nativeQueue = app.pageList.find(entry => entry.unpublishedPage.name === 'Print Queue');
+  const nativeQuery = app.actionList.find(entry => entry.id === 'Print Queue_qPrintQueue');
+  const widgetsIn = widget => [widget, ...(widget.children || []).flatMap(widgetsIn)];
+  for (const state of ['published', 'unpublished']) {
+    const target = widgetsIn(nativeQueue[state + 'Page'].layouts[0].dsl)
+      .find(widget => widget.widgetName === 'selPQTarget');
+    assert(JSON.parse(target.sourceData).some(({code, name}) => code === 'SHIPPING' && name === 'Shipping (JADENS)'));
+    const query = nativeQuery[state + 'Action'].actionConfiguration.body;
+    assert.match(query, /WHEN 'SHIPPING' THEN 'Shipping \(JADENS\)'/);
+    assert.match(query, /v\.print_target = .*selPQTarget/);
   }
   console.log('Shipping eligibility, mutations, feedback and native widget contracts passed.');
 }
