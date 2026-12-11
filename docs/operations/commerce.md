@@ -16,6 +16,30 @@ Assignment revalidates the order, line, pool/specification and current unit avai
 
 Cash receipt, Clover matching and detailed legacy shipment forms are absent from the current canonical Fulfillment page. Cash orders need their independently reviewed receipt/accounting flow before inventory assignment becomes eligible. Unlike-product substitutions, destructive unassignment and automatic returns are not supported by this interface.
 
+### Verified zero-balance Woo checkouts
+
+A zero-balance order can enter Product Fulfillment after the RootedOps worker
+verifies a submitted zero-balance Sales Invoice, the reviewed accounting
+treatment, and the current Woo order revision. The regular assignment search
+uses the same confirmed reservation state as a paid order. Partial assignment,
+box preparation and physical handover continue through their existing actions.
+
+For isolated installation, apply `schema/pgsql/071_woo_zero_balance.sql` after
+the existing commerce and inventory assignment migrations. As the schema owner,
+run the following against the same isolated MP database. Supply the existing
+reviewed RootedOps commerce worker role as `WORKER_ROLE`.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/071_woo_zero_balance.sql
+psql -X -v ON_ERROR_STOP=1 -v worker_role="$WORKER_ROLE" -f schema/pgsql/operations/071_zero_balance_grants.sql
+```
+
+Grant the function only to the commerce worker. The ERP invoice and the
+zero-balance receipt are separate from cash/Clover evidence. Use the linked
+[RootedOps order acceptance procedure](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md#accept-new-woocommerce-orders-with-a-discount)
+for admission, tax approval and ERP review. The migration is forward-only.
+Pause zero-balance processing for investigation and preserve receipt evidence.
+
 ## Maintain catalogs and availability
 
 Maintain reviewed ERP Item/SKU and MP ecommerce mappings before enabling publication. A MushroomProcess Item alone cannot identify every sellable strain/packaging variant. The ecommerce administration navigation destination is disabled; use reviewed administration and native ERP forms, not a promised mapping wizard.
@@ -41,7 +65,7 @@ Four interfaces use the actual existing Appsmith application:
 | Interface | Operation |
 | --- | --- |
 | Product Fulfillment (existing Fulfillment page) | Existing assignment/search, outstanding quantities; Continue fulfillment routes by package state |
-| Shipment Preparation | Create boxes, select assigned units, enter lb/oz and external dimensions, review address/service/customer shipping charge, request quote, approve actual charge, record manual purchase, print/reprint |
+| Shipment Preparation | Create boxes, select assigned units, enter lb/oz and external dimensions, review address/service/customer shipping charge, request quote, approve actual charge, record manual purchase, queue initial labels |
 | Carrier Pickup | Prepared package queue, manual pickup confirmation/drop-off notes, actual handover |
 | Delivery and Completion | Local delivery/collection handover, delivery confirmation, exceptions, per-movement sync errors and audit history |
 
@@ -190,6 +214,42 @@ Use the canonical Appsmith export from the same revision. Import a private
 candidate before promotion and verify that the existing PostgreSQL datasource
 and the restricted shipping datasource resolve to their intended databases.
 Keep the shipping carrier configuration disabled during this rollout.
+
+#### Install ZIP+4 support and shipping target after migration 068
+
+Production acceptance of migration 068 and its Appsmith export included an
+internal 4 × 6 test label generated, queued, claimed and physically printed on
+the JADENS JD-268BT. The Zebra daemon ignored the job. Migration 069 corrects
+the shared queue view so existing and new shipping jobs project as `SHIPPING`.
+Appsmith displays and filters this target as **Shipping (JADENS)**. The
+dedicated shipping claim path continues to use the existing artifacts and attempts.
+
+From the reviewed merged checkout, export the current Appsmith app and run:
+
+```sh
+set -euo pipefail
+umask 077
+backup="mushroomprocess-before-069-$(date -u +%Y%m%dT%H%M%SZ).dump"
+docker exec mushroomprocess-bridge-postgres pg_dump -Fc -U mushroomprocess_bridge -d mushroomprocess_bridge > "$backup"
+docker exec -i mushroomprocess-bridge-postgres pg_restore --list < "$backup" >/dev/null
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/069_shipping_zip_and_print_target.sql
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/operations/066_shipping_verify_roles.sql
+docker exec mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge -c "SELECT print_target, count(*) FROM public.vc_print_queue WHERE source_kind = 'shipping' GROUP BY print_target"
+```
+
+Existing shipping rows should appear under `SHIPPING`. Import
+`appsmith/MushroomProcess.json` as a private candidate using the existing
+datasources. If the candidate fails acceptance, retain the previous Appsmith app
+and keep migration 069 installed. The migration can be installed before or
+after 067, provided 068 is already installed. Keep the Windows desktop shortcut
+startup arrangement and leave carrier purchasing disabled.
+
+Verify that a synthetic Woo order prefills the complete `01234-0056` postal
+code. Save a local delivery box with the mailing date and measurements blank.
+Check the full ZIP+4 on its internal label. Confirm the **Shipping (JADENS)**
+filter includes the attempt and the Zebra filter excludes it. Use the shipping
+attempt controls in Print Queue for physical confirmation, interrupted-print
+recovery and deliberate reprinting.
 
 Verify these points in the private candidate against an isolated database and
 synthetic Woo data, using the existing Appsmith, n8n and Windows installation.
@@ -358,8 +418,7 @@ reason and creates a new print attempt only. Lost acknowledgements leave Printin
 inspect the idle printer/physical output, record Recover interrupted print, then
 deliberately reprint if necessary. Driver submission is distinct from operator
 confirmation of the label and barcode. Actual handover requires confirmed output.
-Do not use generic Print Queue requeue actions for shipping; use Shipment
-Preparation, which preserves the attempt history. A timed-out cancellation remains
+Use the dedicated shipping controls in **Print Queue** to preserve attempt history. A timed-out cancellation remains
 refund_pending, never purchased/retryable; reconcile its carrier outcome separately.
 
 Actual postage/refunds are separate immutable `mp_shipping_cost_events` references,
@@ -390,3 +449,175 @@ exist. Never restore an old whole database over live inventory to undo this feat
 ### Acceptance before promotion
 
 Verify actual Appsmith import/browser navigation, installed Woo API compatibility, isolated restore, physical 4 × 6 barcode output and Zebra regression. Native PostgreSQL lifecycle/concurrency and synthetic renderer tests do not establish those gates. Carrier account, OAuth, payment arrangement, Labels/Payments privileges and TEM/production approval are separate. Automated pickup and tracking polling are not included.
+
+## USPS carrier adapter (TEM staging)
+
+Manual shipment recording remains independent of USPS. Reuse an approved developer application and private credentials without changing Woo checkout rates. Default Access supports quote development; label purchases and cancellations require additional API privileges and confirmed payment arrangements. Use the [RootedOps commerce guide](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md) for credential-presence inventory when available. Do not expose keys in Appsmith, logs or issue comments.
+
+### Account readiness (operator-reported, 2026-12-10)
+
+USPS approved Shipping Suite 0 on December 9 with a quota of 100 label API calls per day. USPS advised that OAuth and payment authorization tokens are valid for eight hours and should be reused, not regenerated for each API call. EPS is reported active with a verified primary credit card; TEM OAuth/payment, three-service pricing and standalone Ground Advantage 4x6 label generation passed on December 10; production authorization and actual funding behavior remain unverified. Preserve the existing Woo application credentials and rates. Operator standalone TEM OAuth and payment authorization returned HTTP 200 on December 10. The private runtime cache now supports expiry-aware reuse across invocations and a local rolling 24-hour label-call budget; recurring/live carrier operation still requires acceptance. Production access requires separate authorization and a single-box database scope.
+
+### Worker configuration and approval
+
+After installing migrations 066–068, apply migration 072 in isolated staging and enable the TEM capability as the database owner:
+
+```sh
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/072_usps_carrier_provenance.sql
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "INSERT INTO public.mp_shipping_carrier_config (singleton,enabled,environment) VALUES (true,true,'tem') ON CONFLICT (singleton) DO UPDATE SET enabled=true,environment='tem',heartbeat_at=NULL,production_box_id=NULL"
+python3 -m pip install 'psycopg[binary]>=3.2,<4'
+# Inject MP_SHIPPING_DATABASE_URL for the restricted worker role, and a private
+# RootedOps .env using the EXISTING developer application.
+python3 integrations/shipping/worker.py --env-file ~/RootedOps/.env --environment tem
+```
+
+Run one invocation after a request/approval, or wire it to the existing private
+staging job runner. RootedOps provides an opt-in systemd timer for recurring operation.
+Quote requests do not call Payments or Labels. Label purchase/cancellation
+requires the additional privileges and a confirmed USPS payment arrangement.
+Review sender, account type, rate indicator, processing category, mailing date and
+USPS Ship/MID enrollment against the account's actual capabilities. The example
+does not establish an EPS account or assume the submitted credit card funds it.
+
+The worker commits a DB claim before purchase, uses the original purchase UUID and
+approved payload, persists returned PDF/receipt/cost before printing, and never
+automatically retries a purchase on any HTTP/transport/parse/DB error. Use the controlled acceptance below for the first separately authorized production charge.
+
+USPS explicitly documents that its create-label endpoint is **not idempotent**:
+resubmitting the UUID can produce another charged label. Use retrieval for an
+uncertain original purchase, never a second purchase:
+
+```sh
+python3 integrations/shipping/worker.py --env-file ~/RootedOps/.env \
+  --environment tem --reconcile-id ORIGINAL_BOX_UUID
+```
+
+USPS label-reprint retrieval has limits (mailing date and number of retrievals).
+Normal local print retry reads persisted bytes and consumes no carrier retrieval.
+If retrieval fails, keep the package uncertain and reconcile with USPS; do not
+reset it to approved. A cancellation timeout stays refund_pending. Confirm its
+result using USPS evidence and the restricted worker callback; do not repeat it
+blindly. A refund request/dispute is separate from confirmation that funds returned.
+Actual paid amount changes are recorded and block printing until operator review.
+
+The callback's durable identity makes a replayed identical receipt a no-op.
+Migration 067 separates refund dispute identifiers from the original purchase
+reference and adds worker-only inspect/recovery. To roll back adapter use, stop the
+worker and revoke its EXECUTE grant; retain migration 072 and all evidence. No
+destructive down migration resets pending purchases or removes paid artifacts.
+
+Standalone address, quote and explicitly approved TEM label diagnostics: see `integrations/shipping/README.md`. No database access is needed for these diagnostics.
+
+### Controlled production USPS label acceptance
+
+1. Obtain explicit operator approval for one eligible WooCommerce order, one
+   prepared box, and one charge. Confirm USPS production Domestic Prices,
+   Domestic Labels and Payments access with the existing EPS account, and
+   separately verify isolated migration 072, worker roles and the print daemon.
+   Leave RootedOps postage posting disabled during this procedure.
+2. Install reviewed code and the disabled RootedOps systemd definitions. Apply
+   072 as the migration owner. Record the selected box UUID privately. Take a
+   baseline WooCommerce checkout rate preview for the same address and cart.
+3. In the private RootedOps `.env`, set the worker environment to `production`,
+   explicitly authorize production and enable the worker. Regenerate its private
+   projection. As the database owner, configure only the approved box.
+
+   ```sql
+   INSERT INTO public.mp_shipping_carrier_config
+     (singleton,enabled,environment,production_box_id,heartbeat_at)
+   VALUES (true,true,'production','APPROVED_BOX_UUID',NULL)
+   ON CONFLICT (singleton) DO UPDATE SET enabled=true, environment='production',
+     production_box_id=EXCLUDED.production_box_id, heartbeat_at=NULL;
+   ```
+
+4. Start `dank-usps-label@production.timer` for this window without enabling it
+   at boot. Confirm a fresh database heartbeat in Shipment Preparation. Request
+   a quote and review the approved service, mailing date, address including
+   ZIP+4 where applicable, package measurements, and exact postage. Approve the
+   quote once. The worker can claim only the selected box. A heartbeat verifies
+   database connectivity. A fresh quote verifies pricing access.
+5. Verify purchase state, tracking, exact charged amount and persisted receipt,
+   and the saved PDF/checksum before queuing. If the worker reports uncertainty
+   or stops in `purchasing`, drain the timer and retrieve the same purchase by
+   its original identity with `--environment production --reconcile-id`. Use
+   the private configuration for the same USPS account and endpoint. Never
+   approve again or run a diagnostic create-label request to recover. If
+   retrieval fails, retain the identity and resolve with USPS.
+6. Queue the saved 4 × 6 label through the existing shipping queue. Inspect
+   the physical JADENS output and confirm it. For interruption, inspect printer
+   output and mark recovery before requesting a deliberate reprint with a
+   reason. Review the exact postage cost event through
+   `public.mp_shipping_actual_cost_events`. Leave posting to the reviewed
+   RootedOps accounting workflow. Record handover only after the physical
+   package changes custody, when separately authorized.
+7. Stop the timer and drain the worker, disable the DB capability and clear its
+   scope and heartbeat, and revert the private worker enable and authorization
+   settings. Compare the same WooCommerce checkout rate preview. Retain only
+   the private receipts needed for order and account reconciliation. Legacy
+   unknown-provenance labels require operator reconciliation before shipment or
+   accounting. TEM labels can be test-printed and are ineligible for handover.
+
+### Grouped USPS Carrier Pickup in isolated TEM
+
+Carrier Pickup uses the existing shipping datasource and worker account. USPS
+[Carrier Pickup v3.1.10](https://developers.usps.com/carrierpickupv3) requires OAuth
+client credentials with Carrier Pickup access (Shipping Suite). It uses the
+`/pickup/v3/carrier-pickup` family on `apis-tem.usps.com`. A valid eligibility
+reply standardizes the facility origin. USPS v3 has no date-list endpoint.
+MushroomProcess shows 30 days of candidates using Monday–Saturday and the
+2 a.m. Central cutoff. USPS confirms the actual date and accounts for holidays
+and local availability. The operator may allow the carrier to find the next
+available date. Cancellation and changes use a fresh inquiry ETag as `If-Match`.
+
+1. Use an isolated, disposable commerce database with external dispatch,
+   accounting, and print writers disabled. Apply the accepted 066, 067, 068 and 072 carrier provenance
+   migrations, then `schema/pgsql/073_usps_pickups.sql`. Apply
+   `schema/pgsql/operations/073_pickup_provision.sql` after the existing shipping
+   roles are provisioned. Bind a restricted operator login to the Appsmith
+   shipping datasource and a separate restricted worker login to
+   `MP_SHIPPING_DATABASE_URL`. Verify the database target before starting the
+   worker. The database routines do not grant direct table access.
+2. In the existing private, mode-0600 RootedOps `.env`, keep
+   `MP_SHIPPING_USPS_ENVIRONMENT=tem` and reuse the approved TEM app credentials
+   and facility origin settings. Set `MP_SHIPPING_USPS_ENABLED=true`,
+   `MP_SHIPPING_USPS_PICKUP_ENABLED=true`,
+   `MP_SHIPPING_USPS_PICKUP_SITE_KEY` to the isolated storefront key,
+   `MP_SHIPPING_USPS_PICKUP_PHONE` to a ten-digit TEM contact and
+   `MP_SHIPPING_USPS_PICKUP_LOCATION` to an allowed USPS location such as
+   `OFFICE`. Optional `MP_SHIPPING_USPS_PICKUP_DOG_PRESENT` accepts `true` or
+   `false`. `MP_SHIPPING_USPS_PICKUP_INSTRUCTIONS` is required for `OTHER`.
+   The site remains bound to its original private facility settings and USPS
+   app. Use a fresh isolated site if those settings change.
+3. On the restricted worker host, run the same carrier entrypoint with
+   `python3 integrations/shipping/worker.py --environment tem --pickup --env-file /path/to/RootedOps/.env`.
+   Use the isolated RootedOps worker schedule to invoke this mode roughly once
+   a minute after checkout, database and environment verification. The existing
+   token cache is reused and a pickup invocation claims at most one pickup.
+   Keep this mode disabled on production infrastructure. It does not poll or
+   process the postage queue.
+4. Import the canonical Appsmith export privately with the isolated datasource
+   binding. Prepare synthetic boxes through normal shipment preparation and
+   confirm actual label output against known TEM receipts. Unknown-provenance
+   labels, internal labels, unconfirmed prints and manually purchased postage
+   are excluded from the automated TEM selection. Only a persisted USPS
+   receipt with immutable `carrier_environment=tem` is eligible.
+5. In **Carrier Pickup**, use **Refresh USPS pickups**, select one or more
+   eligible boxes, choose a candidate date, and choose **Schedule
+   selected boxes**. Refresh for the USPS confirmation and date. Select the
+   grouped request to reschedule, cancel, or view its audit. The box list and
+   rounded-up aggregate pounds come from stored shipment data. Existing manual
+   pickup and post-office drop-off evidence remains available in the original
+   controls. Actual handover is a separate operator confirmation and TEM labels
+   cannot be handed over.
+
+If a request is still queued before its first submission, withdraw it to
+release its boxes. If a carrier write times out, keep the box group reserved.
+Check the USPS TEM confirmation independently. Enter the recovered confirmation
+and evidence, and choose **Check confirmation with USPS**. This submits only an
+inquiry. If USPS confirms no active pickup, record the evidence and release the
+boxes. An inquiry returning 404 after an ambiguous cancellation also releases
+the group. If a worker stopped after claiming a request, stop and verify that
+worker is idle before recovering the claim after ten minutes. An expired
+heartbeat disables new scheduling. To disable the increment, stop the pickup
+timer and unset its pickup enable flag. Retain the database and audit for
+recovery and include both in the PostgreSQL backup.

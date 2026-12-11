@@ -4,6 +4,11 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Accept five-digit ZIP and ZIP+4 in shipment preparation and display the dedicated shipping printer target in Print Queue.
+- Allow the reviewed Woo worker to confirm zero-balance reservations using separate ERP accounting evidence.
+- Add grouped USPS TEM pickup scheduling, inquiry, rescheduling and cancellation to Carrier Pickup (#127).
+- Add USPS TEM address/quote and approved label adapter with retrieval-only recovery of uncertain purchases; add separately authorized single-box production operation, durable carrier provenance and a production-only handover gate.
+
 - Prefer stable Product and Lot business identifiers when hydrating print queue sources from NocoDB computed views. Keep Record ID lookup for links that lack a business identifier.
 
 - Correct shipping Appsmith import metadata and use a separate shipping datasource. Verify installed migration 066 and shipping-role grants independently of synthetic lifecycle and print acceptance.

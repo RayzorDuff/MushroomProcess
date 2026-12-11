@@ -106,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           for file in schema/pgsql/0{[0-5][0-9],6[0-5]}_*.sql; do
-            case "$file" in *054*|*055*|*056*|*057*|*058*|*059*|*060*|*061*|*063*|*064*|*066*) continue ;; esac
+            case "$file" in *071*|*054*|*055*|*056*|*057*|*058*|*059*|*060*|*061*|*063*|*064*|*066*) continue ;; esac
             psql -X -v ON_ERROR_STOP=1 -f "$file"
           done
       - name: Rollback-only preview, apply, lifecycle tests and scoped rollback
@@ -160,5 +160,7 @@ jobs:
         done
 
         psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/061_commerce_cash_woo.sql
+
+        psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/071_woo_zero_balance.sql
 
         python3 scripts/render_woo_fulfillment_page.py --output /tmp/woo-fulfillment.json'

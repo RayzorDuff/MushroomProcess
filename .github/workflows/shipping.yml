@@ -1,9 +1,9 @@
 name: Shipping isolated acceptance
 on:
   pull_request:
-    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/carrier_pickup.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
   push:
-    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/carrier_pickup.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '20'}
       - run: npm install --prefix /tmp/print-test-deps --no-save --ignore-scripts --no-audit --no-fund dotenv axios pdfkit qrcode pdf-lib
+      - run: python3 -m compileall -q integrations/shipping
+      - run: python3 -m unittest discover -s integrations/shipping/tests -v
       - run: python3 -m unittest discover -s scripts/tests -p test_shipping_appsmith.py -v
       - run: python3 scripts/render_shipping_appsmith.py --output /tmp/shipping-appsmith.json
       - run: node appsmith/shipping_operations_smoke.js
@@ -38,7 +40,7 @@ jobs:
       - name: Clean synthetic schema and lifecycle regressions
         run: |
           set -euo pipefail
-          for f in schema/pgsql/0*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$f"; done
+          for f in schema/pgsql/0*.sql; do [[ "$f" == *072_usps_carrier_provenance.sql || "$f" == *073_usps_pickups.sql ]] || psql -X -v ON_ERROR_STOP=1 -f "$f"; done
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/commerce_ci_seed.sql
           for f in schema/pgsql/tests/05*.sql schema/pgsql/tests/06*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$f"; done
       - name: Installed shipping schema, roles, and existing Shipped location
@@ -75,4 +77,22 @@ jobs:
           validateArtifact({pdf_base64, sha256}).catch(error => { console.error(error); process.exitCode = 1; });
           JS
       - run: python3 -m pip install 'psycopg[binary]>=3.2,<4'
-      - run: python3 schema/pgsql/tests/066_shipping_concurrency.py
+      - name: Concurrent claims and native PostgreSQL 16 backup/restore
+        env:
+          MP_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 schema/pgsql/tests/066_shipping_concurrency.py
+      - name: Upgrade installed schema and verify carrier provenance
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/072_usps_carrier_provenance.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/072_usps_carrier_provenance.sql
+      - name: Verify grouped TEM pickup and zero-balance on upgraded schema
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/073_usps_pickups.sql
+          psql -X -f schema/pgsql/operations/073_pickup_provision.sql
+          psql -X -f schema/pgsql/operations/066_shipping_verify_roles.sql
+          psql -X -f schema/pgsql/tests/073_usps_pickups.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/071_woo_zero_balance.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/069_shipping_zip_and_print_target.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/068_shipment_operations.sql

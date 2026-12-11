@@ -233,7 +233,86 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
             width = 64 // len(names)
             place(named(children, name), top, height, index * width, (index + 1) * width)
         top += height + 1
+    if page == PAGES[0]:
+        named(children, 'inpShipZip')['placeholderText'] = '01234 or 01234-0056'
     root['bottomRow'] = max(root['bottomRow'], top * 10)
+
+
+def update_pickup(root, service_select):
+    page = 'Carrier Pickup'
+    children = root['children']
+    templates = {kind: named(children, name) for kind, name in {
+        'text': 'txtShipQuote', 'button': 'btnShipNote', 'table': 'tblShippingBoxes',
+        'input': 'inpShipNote', 'checkbox': 'chkShipDetails',
+    }.items()}
+    templates['select'] = service_select
+    # Preserve native shipping controls and regenerate only the pickup section.
+    names = set()
+    row = max(w['bottomRow'] for w in children if not w['widgetName'].startswith(
+        ('tblPickup', 'btnPickup', 'inpPickup', 'txtPickupGroup', 'chkPickup', 'selPickup'))) + 2
+
+    def add(kind, name, height, left=0, right=64, **props):
+        widget = clone(templates[kind], page, name, **props)
+        for path in ('dynamicBindingPathList', 'dynamicTriggerPathList', 'dynamicPropertyPathList'):
+            widget[path] = []
+        widget['isVisible'] = True
+        place(widget, row, height, left, right)
+        names.add(name)
+        return widget
+
+    group = add('text', 'txtPickupGroup', 5)
+    bind(group, 'text', 'CarrierPickup.ready()')
+    widgets = [group]
+    row += 6
+    boxes = add('table', 'tblPickupBoxes', 13, multiRowSelection=True, defaultSelectedRowIndices=[],
+                defaultSelectedRowIndex=-1, onRowSelected='', isLoading=False, primaryKeyColumn='id')
+    tables(boxes, {'reference': 'Box', 'order_number': 'Order', 'service': 'USPS service', 'weight_oz': 'Weight (oz)'})
+    bind(boxes, 'tableData', 'CarrierPickup.response().boxes || []')
+    widgets.append(boxes)
+    row += 14
+    date_widget = add('select', 'selPickupDate', 6, 0, 32, label='Candidate pickup date',
+                      labelText='Candidate pickup date', defaultOptionValue='', onOptionChange='')
+    bind(date_widget, 'sourceData', 'CarrierPickup.dates().map(date => ({label: date, value: date}))')
+    bind(date_widget, 'isDisabled', '!CarrierPickup.response().ready')
+    checkbox = add('checkbox', 'chkPickupNext', 6, 32, 64, label='Allow USPS to choose the next available date',
+                   defaultCheckedState=False, onCheckChange='')
+    widgets.extend([date_widget, checkbox])
+    row += 7
+    requests = add('table', 'tblPickupRequests', 14, multiRowSelection=False, defaultSelectedRowIndex=-1,
+                   onRowSelected='', isLoading=False, primaryKeyColumn='id')
+    tables(requests, {'boxes': 'Boxes', 'requested_date': 'Requested', 'confirmed_date': 'USPS date',
+                      'confirmation': 'Confirmation', 'status': 'Status', 'operation': 'Operation', 'error': 'Error'})
+    bind(requests, 'tableData', 'CarrierPickup.response().requests || []')
+    widgets.append(requests)
+    row += 15
+    for index, (action, label) in enumerate((('list','Refresh USPS pickups'),('schedule','Schedule selected boxes'),
+            ('reschedule','Reschedule pickup'),('cancel','Cancel with USPS'),('withdraw','Withdraw unsubmitted pickup'))):
+        widget = add('button', 'btnPickup' + action.title(), 6, index*12, (index+1)*12, text=label)
+        bind(widget, 'onClick', f'CarrierPickup.run("{action}")', 'dynamicTriggerPathList')
+        bind(widget, 'isDisabled', f'!!CarrierPickup.issue("{action}")')
+        bind(widget, 'tooltip', f'CarrierPickup.issue("{action}")')
+        widgets.append(widget)
+    row += 7
+    for index, (name,label) in enumerate((('inpPickupConfirmation','Recovered USPS confirmation'),
+                                          ('inpPickupEvidence','USPS reconciliation evidence'))):
+        widgets.append(add('input', name, 7, index*32, (index+1)*32, label=label,
+                           labelText=label, defaultText='', onTextChanged='', onSubmit=''))
+    row += 8
+    for index, (action,label) in enumerate((('inquire','Check confirmation with USPS'),
+                                             ('release_uncertain','Record verified absence and release boxes'))):
+        widget = add('button', 'btnPickup' + action.title().replace('_',''), 6, index*32, (index+1)*32, text=label)
+        bind(widget, 'onClick', f'CarrierPickup.run("{action}")', 'dynamicTriggerPathList')
+        bind(widget, 'isDisabled', f'!!CarrierPickup.issue("{action}")')
+        bind(widget, 'tooltip', f'CarrierPickup.issue("{action}")')
+        widgets.append(widget)
+    row += 7
+    audit = add('table', 'tblPickupAudit', 12, multiRowSelection=False, defaultSelectedRowIndex=-1, onRowSelected='')
+    tables(audit, {'at': 'When', 'actor': 'Operator or worker', 'action': 'Action', 'detail': 'Evidence'})
+    bind(audit, 'tableData', 'CarrierPickup.pickup().audit || []')
+    widgets.append(audit)
+    children[:] = [w for w in children if w['widgetName'] not in names and
+                   w['widgetName'] != 'txtPickupGroupDates'] + widgets
+    root['bottomRow'] = max(root['bottomRow'], (row + 13) * 10)
 
 
 def update_print_queue(app, root, layout, state, prep_root):
@@ -242,6 +321,17 @@ def update_print_queue(app, root, layout, state, prep_root):
     template = buttons[0]
     base_table = named(children, 'tblPrintQueue')
     widgets = {w['widgetName']: w for w in walk(root)}
+    widgets['selPQTarget']['sourceData'] = json.dumps([
+        {'name': 'All', 'code': 'ALL'},
+        {'name': 'Zebra / standard labels', 'code': 'ZEBRA'},
+        {'name': 'Shipping (JADENS)', 'code': 'SHIPPING'},
+    ], indent=2)
+    queue_action = next(action[state.replace('Page', 'Action')] for action in app['actionList']
+                        if action['id'] == 'Print Queue_qPrintQueue')
+    config = queue_action['actionConfiguration']
+    config['body'] = config['body'].replace(
+        '  v.label_type,\n  v.print_target,',
+        "  v.label_type,\n  CASE v.print_target WHEN 'SHIPPING' THEN 'Shipping (JADENS)' ELSE v.print_target END AS print_target,")
     for name in ('btnPQRequeue', 'btnPQApplyStatus'):
         if name in widgets:
             widget = widgets[name]
@@ -300,6 +390,7 @@ def render_operations(original):
     pages = {page['unpublishedPage']['name']: page for page in app['pageList']}
     for page in PAGES:
         update_collection(app, page, 'ShippingOps', 'shipping_ops.js')
+    update_collection(app, 'Carrier Pickup', 'CarrierPickup', 'carrier_pickup.js')
     update_collection(app, 'Fulfillment', 'WooFulfillment', 'woo_fulfillment_ui.js')
     update_collection(app, 'Print Queue', 'ShippingPrintQueue', 'shipping_print_queue.js')
     action_template = next(action for action in app['actionList'] if action['id']=='Shipment Preparation_qShippingAction')
@@ -321,6 +412,12 @@ SELECT CASE WHEN packet ? 'id' OR packet ? 'queue_id'
                     action[state]['runBehaviour'] = 'AUTOMATIC'
                     action[state]['userSetOnLoad'] = True
             app['actionList'].append(action)
+    if not any(action['id'] == 'Carrier Pickup_qCarrierPickup' for action in app['actionList']):
+        pickup_query = copy.deepcopy(action_template)
+        configure_query(pickup_query, 'qCarrierPickup', 'Carrier Pickup', """SELECT public.mp_pickup_operator(
+            {{ this.params.payload }}::jsonb || jsonb_build_object(
+            'operator',{{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;""")
+        app['actionList'].append(pickup_query)
     for state in PAGE_STATES:
         fulfillment = pages['Fulfillment'][state]['layouts'][0]['dsl']
         assigned = named(fulfillment['children'], 'tblWooAssigned')
@@ -333,6 +430,8 @@ SELECT CASE WHEN packet ? 'id' OR packet ? 'queue_id'
         for page in PAGES:
             update_stage(pages[page][state]['layouts'][0]['dsl'], page, nav, date_template,
                          named(list(walk(queue_root)), 'chkPQClearError'))
+        prep = pages[PAGES[0]][state]['layouts'][0]['dsl']
+        update_pickup(pages['Carrier Pickup'][state]['layouts'][0]['dsl'], named(prep['children'], 'selShipService'))
         update_print_queue(app, queue_root, queue_layout, state, pages[PAGES[0]][state]['layouts'][0]['dsl'])
     return app
 
