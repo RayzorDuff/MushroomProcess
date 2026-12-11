@@ -4,6 +4,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add permanent Inventory & Commerce Mapping workspace (`Inventory - Commerce Mapping`), forward-only migration `074_inventory_commerce_mapping.sql`, restricted `mp_catalog_operator` and `mp_catalog_worker` roles, physical unit drill-down, unmapped inventory discovery, optimistic-revision lifecycle management, and read-only editorial drift / trusted ERPNext & WooCommerce admin links (#145).
 - Accept five-digit ZIP and ZIP+4 in shipment preparation and display the dedicated shipping printer target in Print Queue.
 - Allow the reviewed Woo worker to confirm zero-balance reservations using separate ERP accounting evidence.
 - Add grouped USPS TEM pickup scheduling, inquiry, rescheduling and cancellation to Carrier Pickup (#127).

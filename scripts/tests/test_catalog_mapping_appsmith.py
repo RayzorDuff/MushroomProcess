@@ -1,0 +1,61 @@
+"""Contract tests for the canonical Inventory & Commerce Mapping Appsmith export (#145)."""
+import json
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import render_catalog_mapping as renderer
+
+
+class CatalogMappingAppsmithTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = json.loads((ROOT / 'appsmith/MushroomProcess.json').read_text())
+
+    def test_restricted_datasource_without_credentials(self):
+        ds = next(d for d in self.app['datasourceList'] if d['name'] == 'mushroomprocess-catalog')
+        self.assertEqual(ds['pluginId'], 'postgres-plugin')
+        self.assertNotIn('datasourceConfiguration', ds)
+
+    def test_queries_use_prepared_statements_and_restricted_catalog_rpc_only(self):
+        actions = [a for a in self.app['actionList'] if a['id'].startswith('Inventory - Commerce Mapping_q')]
+        self.assertEqual({a['id'] for a in actions}, {
+            'Inventory - Commerce Mapping_qCatalogList',
+            'Inventory - Commerce Mapping_qCatalogDrilldown',
+            'Inventory - Commerce Mapping_qCatalogAction',
+        })
+        for a in actions:
+            for state in ('unpublishedAction', 'publishedAction'):
+                defn = a[state]
+                self.assertEqual(defn['datasource']['name'], 'mushroomprocess-catalog')
+                self.assertEqual(defn['actionConfiguration']['pluginSpecifiedTemplates'], [{'value': True}])
+                body = defn['actionConfiguration']['body']
+                self.assertIn('public.mp_catalog_operator', body)
+                self.assertNotIn('mp_shipping_', body)
+                self.assertNotIn('mp_catalog_worker', body)
+
+    def test_renderer_is_deterministic_and_matches_canonical_export(self):
+        rerendered = renderer.render_catalog_mapping(self.app)
+        self.assertEqual(
+            json.dumps(self.app, indent=2, ensure_ascii=False),
+            json.dumps(rerendered, indent=2, ensure_ascii=False),
+        )
+
+    def test_navigation_and_three_principal_views_present(self):
+        page = next(p for p in self.app['pageList'] if p['unpublishedPage']['name'] == 'Inventory - Commerce Mapping')
+        self.assertEqual(page['unpublishedPage']['slug'], 'inventory-commerce-mapping')
+        self.assertEqual(page['publishedPage']['slug'], 'inventory-commerce-mapping')
+        names = {w['widgetName'] for w in page['publishedPage']['layouts'][0]['dsl']['children']}
+        for required in (
+            'navMainNavigation', 'tblCatalogMappings', 'tblUnmappedSpecs', 'tblCatalogActivity',
+            'tblCatalogRequests', 'tblCatalogDrilldown', 'chkIncludeZeroStock', 'chkConfirmLiveImpact',
+            'btnLinkErpItem', 'btnLinkErpContent', 'btnLinkErpMapping', 'btnLinkWooAdmin', 'btnLinkWooPublic',
+            'btnCatPreview', 'btnCatCreateDraft', 'btnCatActivate', 'btnCatPause', 'btnCatDisable', 'btnCatReenable',
+        ):
+            self.assertIn(required, names)
+
+
+if __name__ == '__main__':
+    unittest.main()

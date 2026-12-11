@@ -1,9 +1,9 @@
 name: Commerce PostgreSQL clean rebuild
 on:
   push:
-    paths: ['schema/pgsql/**', 'integrations/commerce/**', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Inventory Sync - PGSQL.json', '.github/workflows/commerce-postgres.yml']
+    paths: ['schema/pgsql/**', 'integrations/commerce/**', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Inventory Sync - PGSQL.json', '.github/workflows/commerce-postgres.yml']
   pull_request:
-    paths: ['schema/pgsql/**', 'integrations/commerce/**', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', '.github/workflows/commerce-postgres.yml']
+    paths: ['schema/pgsql/**', 'integrations/commerce/**', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', '.github/workflows/commerce-postgres.yml']
 permissions:
   contents: read
 jobs:
@@ -62,6 +62,13 @@ jobs:
       - run: python3 -m pip install 'psycopg[binary]==3.3.9'
       - run: python3 schema/pgsql/tests/060_fulfillment_concurrency.py
       - run: python3 schema/pgsql/tests/062_product_id_concurrency.py
+      - name: Provision and verify restricted catalog mapping roles and 074 lifecycle
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_provision.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_provision.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_verify_roles.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/074_inventory_commerce_mapping.sql
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js
@@ -83,6 +90,8 @@ jobs:
           for file in appsmith/*smoke.js n8n/tests/*smoke.js print-daemon/tests/*smoke*; do
             node "$file"
           done
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_catalog_mapping_appsmith.py' -v
+      - run: python3 scripts/render_catalog_mapping.py --output /tmp/catalog-mapping.json && cmp appsmith/MushroomProcess.json /tmp/catalog-mapping.json
 
   ecwid-standalone:
     runs-on: ubuntu-latest

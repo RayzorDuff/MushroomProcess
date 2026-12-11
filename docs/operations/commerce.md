@@ -621,3 +621,32 @@ worker is idle before recovering the claim after ten minutes. An expired
 heartbeat disables new scheduling. To disable the increment, stop the pickup
 timer and unset its pickup enable flag. Retain the database and audit for
 recovery and include both in the PostgreSQL backup.
+
+### Inventory & Commerce Mapping (`074_inventory_commerce_mapping.sql`)
+
+Migration `074_inventory_commerce_mapping.sql` adds versioned lifecycle state
+(`mp_catalog_mappings`), immutable audit history (`mp_catalog_mapping_revisions`),
+durable cross-system requests (`mp_catalog_requests`), and trusted origin
+configuration (`mp_catalog_channel_config`) without replacing `public.ecommerce`
+or altering the `058`/`059` shared-pool inventory functions.
+
+- **Ownership**: MushroomProcess owns physical inventory, mappings, reservations,
+  and fulfillment. ERPNext (`Item`, `Item Price`, `Commercial Product Content`,
+  `Commerce Channel Mapping`) owns commercial identity, pricing, canonical public
+  titles/descriptions/SEO, and canonical gallery metadata. WordPress/WooCommerce
+  projects ERPNext content and MushroomProcess availability and retains storefront
+  imagery and presentation management.
+- **Roles**: Provision separate least-privilege roles `mp_catalog_operator`
+  (Appsmith datasource `mushroomprocess-catalog`) and `mp_catalog_worker`
+  (RootedOps server-side catalog/stock worker) with
+  `schema/pgsql/operations/074_catalog_provision.sql` and verify with
+  `schema/pgsql/operations/074_catalog_verify_roles.sql`. Do not reuse shipping
+  roles or store WooCommerce/ERPNext credentials in Appsmith.
+- **Pause vs Disable**: Pausing synchronization (`pause_sync`) temporarily skips
+  stock updates while keeping the mapping active. Disabling sellability
+  (`disable`) requires live-impact confirmation, sets `disable_pending=true`,
+  and queues a remote zero-stock/non-purchasable verification so stale stock is
+  never left purchasable while existing reservations and open orders remain intact.
+- **Editorial projection**: Production editorial writes are not enabled by mapping
+  activation; `editorial_sync_mode` defaults to `staging_draft_only` and reports
+  observed canonical-versus-channel drift read-only.

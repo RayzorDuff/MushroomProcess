@@ -1,0 +1,284 @@
+export default {
+  parse(rows) {
+    const raw = Array.isArray(rows) ? rows[0]?.result : rows?.result;
+    if (!raw) return {};
+    return typeof raw === 'string' ? JSON.parse(raw) : raw;
+  },
+  data() { return this.parse(qCatalogList.data); },
+  view() { return appsmith.store.catalog_view || 'mappings'; },
+  async switchView(name) {
+    await storeValue('catalog_view', name);
+  },
+  formatTime(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value);
+    return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  },
+  summaryBanner() {
+    const s = this.data().summary || {};
+    return [
+      `Mappings: ${s.total_mappings || 0} total`,
+      `${s.active_mappings || 0} active`,
+      `${s.paused_mappings || 0} paused`,
+      `${s.disabled_mappings || 0} disabled`,
+      `${s.draft_or_incomplete || 0} draft/incomplete`,
+      `Unmapped specs: ${s.unmapped_specs || 0}`,
+      `Editorial drift/pending: ${s.editorial_drift_count || 0}`,
+      'Authority: ERPNext owns canonical title/descriptions/SEO; WooCommerce owns storefront imagery; MushroomProcess owns physical stock & mappings.'
+    ].join(' · ');
+  },
+  filteredMappings() {
+    const q = (inpCatSearch.text || '').trim().toLowerCase();
+    const status = selCatStatusFilter.selectedOptionValue || 'ALL';
+    const provider = selCatProviderFilter.selectedOptionValue || 'ALL';
+    const drift = selCatDriftFilter.selectedOptionValue || 'ALL';
+    const stock = selCatStockFilter.selectedOptionValue || 'ALL';
+    return (this.data().mappings || []).filter(row => {
+      if (status !== 'ALL' && row.display_status !== status) return false;
+      if (provider !== 'ALL' && row.provider !== provider) return false;
+      if (drift !== 'ALL' && row.editorial_drift_status !== drift) return false;
+      if (stock === 'IN_STOCK' && Number(row.net_sellable_qty || 0) <= 0) return false;
+      if (stock === 'ZERO_STOCK' && Number(row.net_sellable_qty || 0) > 0) return false;
+      if (stock === 'DRIFT' && row.last_verified_stock !== null && Number(row.last_verified_stock) === Number(row.net_sellable_qty || 0)) return false;
+      if (!q) return true;
+      const hay = [
+        row.item_name, row.item_code, row.strain_name, row.size_display, row.lot_status,
+        row.recipe_spec, row.erp_public_title, row.woo_title, row.external_sku,
+        row.external_product_id, row.external_variation_id, row.erp_item_code, row.display_status
+      ].join(' ').toLowerCase();
+      return hay.includes(q);
+    }).map(row => ({
+      ecommerce_id: row.ecommerce_id,
+      item_name: row.item_name,
+      strain_name: row.strain_name || '—',
+      size_display: row.size_display || '—',
+      lot_status: row.lot_status || '—',
+      recipe_spec: row.recipe_spec || '—',
+      erp_public_title: row.erp_public_title || '—',
+      woo_title: row.woo_title || '—',
+      external_sku: row.external_sku || '—',
+      woo_identity: row.external_variation_id
+        ? `#${row.external_product_id} / var #${row.external_variation_id}`
+        : (row.external_product_id ? `#${row.external_product_id}` : '—'),
+      erp_item_code: row.erp_item_code || '—',
+      display_status: row.display_status,
+      eligible_products: row.eligible_products || 0,
+      eligible_lots: row.eligible_lots || 0,
+      holds_total: Number(row.reserved_qty || 0) + Number(row.legacy_hold_qty || 0),
+      net_sellable_qty: row.net_sellable_qty || 0,
+      last_verified_stock: row.last_verified_stock === null || row.last_verified_stock === undefined ? '—' : String(row.last_verified_stock),
+      last_synced_display: this.formatTime(row.last_synced_at),
+      editorial_drift_status: row.editorial_drift_status || 'unknown',
+      last_sync_error: row.last_sync_error || '',
+      revision: row.revision || 0
+    }));
+  },
+  filteredUnmapped() {
+    const q = (inpCatSearch.text || '').trim().toLowerCase();
+    return (this.data().unmapped || []).filter(row => {
+      if (!q) return true;
+      return [row.item_name, row.item_code, row.strain_name, row.lot_status, row.discovery_status]
+        .join(' ').toLowerCase().includes(q);
+    }).map(row => ({
+      item_id: row.item_id,
+      strain_id: row.strain_id || '',
+      item_name: row.item_name,
+      item_code: row.item_code,
+      strain_name: row.strain_name || '—',
+      lot_status: row.lot_status || '—',
+      default_size: row.default_size || '—',
+      elig_products: row.elig_products || 0,
+      elig_lots: row.elig_lots || 0,
+      total_units: Number(row.total_products || 0) + Number(row.total_lots || 0),
+      discovery_status: row.discovery_status
+    }));
+  },
+  activityRows() {
+    return (this.data().activity || []).map(row => ({
+      id: row.id,
+      when: this.formatTime(row.created_at),
+      mapping_name: row.mapping_name,
+      revision: row.revision,
+      action: row.action,
+      actor: row.actor,
+      reason: row.reason || '—',
+      receipt_id: row.receipt_id || '—'
+    }));
+  },
+  requestRows() {
+    return (this.data().requests || []).map(row => ({
+      request_id: row.request_id,
+      when: this.formatTime(row.created_at),
+      request_kind: row.request_kind,
+      status: row.status,
+      provider_site: `${row.provider} / ${row.site_key}`,
+      requested_by: row.requested_by,
+      reason: row.reason || '—',
+      error: row.error || ''
+    }));
+  },
+  selectedMapping() {
+    const id = tblCatalogMappings.selectedRow?.ecommerce_id;
+    if (!id) return null;
+    return (this.data().mappings || []).find(row => row.ecommerce_id === id) || null;
+  },
+  selectedDetail() {
+    const m = this.selectedMapping();
+    if (!m) return 'Select a mapping row to inspect canonical ERP content, channel links, physical unit drill-down, or lifecycle controls.';
+    const parts = [
+      `Mapping #${m.ecommerce_id} (${m.display_status}, rev ${m.revision}) · ${m.provider} / ${m.site_key}`,
+      `ERP Item: ${m.erp_item_code || 'unlinked'} · Content: ${m.erp_content_name || 'unlinked'} (${m.erp_publication_status || 'unknown'})`,
+      `Editorial: ${m.editorial_drift_status} (projection mode: ${m.links?.editorial_sync_mode || 'staging_draft_only'})` + (m.editorial_drift_detail ? ` — ${m.editorial_drift_detail}` : ''),
+      `Pool owner: ${m.is_pool_owner ? 'Yes' : 'No (non-owner reports 0 sellable)'} · Open orders: ${m.open_order_count || 0} · Reserved: ${m.reserved_qty || 0}`
+    ];
+    if (m.links?.woo_variation_note) parts.push(`Variation: ${m.links.woo_variation_note}`);
+    if (m.last_sync_error) parts.push(`Last error: ${m.last_sync_error}`);
+    return parts.join('\n');
+  },
+  drilldownUnits() {
+    const d = this.parse(qCatalogDrilldown.data);
+    return (d.units || []).map(u => ({
+      kind: u.kind,
+      code: u.code,
+      eligible: u.eligible ? 'Eligible' : 'Excluded',
+      exclusion_reason: u.exclusion_reason,
+      location: u.location,
+      status: u.status || '—',
+      use_by: u.use_by || '—',
+      size: u.size || '—',
+      recipe: u.recipe || '—',
+      assigned_order: u.assigned_order || '—'
+    }));
+  },
+  previewSummary() {
+    const p = appsmith.store.catalog_preview;
+    if (!p) return 'Click Preview Affected Inventory before creating or updating a mapping.';
+    const warns = [];
+    if ((p.duplicate_sku_ids || []).length) warns.push('DUPLICATE SKU on mapping(s): ' + p.duplicate_sku_ids.join(', '));
+    if ((p.duplicate_target_ids || []).length) warns.push('DUPLICATE WOO TARGET on mapping(s): ' + p.duplicate_target_ids.join(', '));
+    if ((p.overlapping_pool_ids || []).length) warns.push('OVERLAPPING POOL on mapping(s): ' + p.overlapping_pool_ids.join(', '));
+    return `Preview: ${p.eligible_products || 0} eligible Products, ${p.eligible_lots || 0} eligible Lots (${p.gross_eligible || 0} gross). ` +
+      (warns.length ? warns.join(' | ') : 'No SKU, target, or active pool conflicts detected.');
+  },
+  openLink(kind) {
+    const m = this.selectedMapping();
+    const url = m?.links?.[kind];
+    if (!url) return showAlert('No verified trusted URL available for ' + kind + '.', 'warning');
+    return navigateTo(url, {}, 'NEW_WINDOW');
+  },
+  async prefillFromUnmapped() {
+    const row = tblUnmappedSpecs.selectedRow;
+    if (!row || !row.item_id) return showAlert('Select an unmapped inventory specification first.', 'warning');
+    await storeValue('catalog_draft_prefill', {
+      item_id: row.item_id,
+      strain_id: row.strain_id || '',
+      status: row.lot_status === '—' ? '' : row.lot_status,
+      name: row.strain_name && row.strain_name !== '—' ? `${row.item_name} — ${row.strain_name}` : row.item_name
+    });
+    await this.switchView('mappings');
+    showAlert('Prefilled Mapping Editor from selected unmapped specification.', 'info');
+  },
+  async loadDrilldown(fromUnmapped) {
+    let payload;
+    if (fromUnmapped) {
+      const row = tblUnmappedSpecs.selectedRow;
+      if (!row || !row.item_id) return showAlert('Select an unmapped specification first.', 'warning');
+      payload = {action: 'drilldown', item_id: row.item_id, strain_id: row.strain_id || null, status: row.lot_status === '—' ? '' : row.lot_status};
+    } else {
+      const m = this.selectedMapping();
+      if (!m) return showAlert('Select a mapping row first.', 'warning');
+      payload = {action: 'drilldown', ecommerce_id: m.ecommerce_id};
+    }
+    await qCatalogDrilldown.run({payload: JSON.stringify(payload)});
+  },
+  issue(action) {
+    if (qCatalogAction.isLoading || qCatalogList.isLoading) return 'Wait for the active catalog request to complete.';
+    const m = this.selectedMapping();
+    const reason = (inpCatReason.text || '').trim();
+    if (action === 'preview' || action === 'create_draft') {
+      return selEditItem.selectedOptionValue ? '' : 'Select an inventory item.';
+    }
+    if (!m) return 'Select an existing mapping row first.';
+    if (action === 'update_draft' || action === 'link_existing') {
+      return m.display_status === 'active' ? 'Disable the active mapping before editing its identity.' : '';
+    }
+    if (action === 'request_new_product') {
+      if (!inpNewTitle.text?.trim() || !inpEditSku.text?.trim() || !inpNewPrice.text?.trim() || !inpNewTaxClass.text?.trim()) {
+        return 'Enter public title, SKU, positive price, and explicit tax class.';
+      }
+      return '';
+    }
+    if (['activate', 'disable', 'reenable'].includes(action)) {
+      if (!chkConfirmLiveImpact.isChecked) return 'Confirm live inventory availability impact first.';
+      if (!reason) return 'Enter an operator review reason.';
+      if (action === 'reenable' && m.lifecycle_state !== 'disabled') return 'Only disabled mappings can be re-enabled.';
+      return '';
+    }
+    if (['pause_sync', 'resume_sync'].includes(action)) {
+      if (m.lifecycle_state !== 'active') return 'Only active mappings can pause or resume sync.';
+      return reason ? '' : 'Enter a reason to pause or resume sync.';
+    }
+    return '';
+  },
+  async run(action) {
+    const problem = this.issue(action);
+    if (problem) return showAlert(problem, 'warning');
+    const m = this.selectedMapping();
+    const packet = {
+      action,
+      reason: (inpCatReason.text || '').trim(),
+      confirmed_live_impact: Boolean(chkConfirmLiveImpact.isChecked)
+    };
+    if (action === 'preview' || action === 'create_draft' || action === 'update_draft' || action === 'link_existing') {
+      Object.assign(packet, {
+        item_id: selEditItem.selectedOptionValue || m?.item_id || null,
+        strain_id: selEditStrain.selectedOptionValue || null,
+        recipe_id: selEditRecipe.selectedOptionValue || null,
+        status: selEditStatus.selectedOptionValue || '',
+        provider: selEditProvider.selectedOptionValue || 'woocommerce',
+        site_key: (inpEditSiteKey.text || 'danks.store').trim(),
+        external_sku: (inpEditSku.text || '').trim() || null,
+        external_product_id: (inpEditWooProductId.text || '').trim() || null,
+        external_variation_id: (inpEditWooVariationId.text || '').trim() || null,
+        erp_item_code: (inpEditErpItem.text || '').trim() || null,
+        source_key: (inpEditSourceKey.text || '').trim() || null
+      });
+    }
+    if (m && action !== 'create_draft') {
+      packet.ecommerce_id = m.ecommerce_id;
+      packet.expected_revision = m.revision;
+    }
+    if (action === 'request_new_product') {
+      packet.idempotency_key = `create:${m.ecommerce_id}:${(inpEditSku.text || '').trim()}:rev:${m.revision}`;
+      packet.product = {
+        public_title: (inpNewTitle.text || '').trim(),
+        sku: (inpEditSku.text || '').trim(),
+        erp_item_code: (inpEditErpItem.text || '').trim() || null,
+        uom: (inpNewUom.text || 'Nos').trim(),
+        category: (inpNewCategory.text || '').trim(),
+        price: (inpNewPrice.text || '').trim(),
+        currency: (inpNewCurrency.text || 'USD').trim(),
+        tax_class: (inpNewTaxClass.text || '').trim(),
+        weight_oz: Number(inpNewWeightOz.text || 0) || null,
+        product_type: selNewProductType.selectedOptionValue || 'simple',
+        parent_woo_id: (inpEditWooProductId.text || '').trim() || null
+      };
+    }
+    try {
+      const result = this.parse(await qCatalogAction.run({payload: JSON.stringify(packet)}));
+      if (action === 'preview') {
+        await storeValue('catalog_preview', result);
+        return result;
+      }
+      showAlert(`Saved ${action} successfully.`, 'success');
+      await qCatalogList.run();
+      if (m) await qCatalogDrilldown.run({payload: JSON.stringify({action: 'drilldown', ecommerce_id: m.ecommerce_id})});
+      await resetWidget('chkConfirmLiveImpact', true);
+      await resetWidget('inpCatReason', true);
+      return result;
+    } catch (error) {
+      showAlert(error.message || String(error), 'error');
+    }
+  }
+};

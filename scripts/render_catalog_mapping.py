@@ -1,0 +1,471 @@
+"""Render the Inventory & Commerce Mapping page into the canonical Appsmith export (#145)."""
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+
+from render_shipping_appsmith import ROOT, configure_query, git_sync_id
+from render_shipment_operations import bind, clone, named, place, tables, update_collection
+
+PAGE_NAME = 'Inventory - Commerce Mapping'
+PAGE_SLUG = 'inventory-commerce-mapping'
+DATASOURCE_NAME = 'mushroomprocess-catalog'
+COLLECTION_NAME = 'CatalogMapping'
+PAGE_STATES = ('unpublishedPage', 'publishedPage')
+
+MAPPING_COLUMNS = {
+    'item_name': 'Inventory Item',
+    'strain_name': 'Strain',
+    'size_display': 'Size / UoM',
+    'lot_status': 'Lot Status',
+    'recipe_spec': 'Recipe',
+    'erp_public_title': 'Canonical ERP Title',
+    'woo_title': 'Woo Title',
+    'external_sku': 'SKU',
+    'woo_identity': 'Woo ID / Variation',
+    'erp_item_code': 'ERP Item',
+    'display_status': 'State',
+    'eligible_products': 'Products',
+    'eligible_lots': 'Lots',
+    'holds_total': 'Holds',
+    'net_sellable_qty': 'Net Sellable',
+    'last_verified_stock': 'Last Woo Stock',
+    'last_synced_display': 'Last Sync',
+    'editorial_drift_status': 'Editorial Status',
+    'last_sync_error': 'Sync Error',
+    'ecommerce_id': 'Mapping ID',
+    'revision': 'Rev',
+}
+
+UNMAPPED_COLUMNS = {
+    'item_name': 'Inventory Item',
+    'item_code': 'Item Code',
+    'strain_name': 'Strain',
+    'lot_status': 'Lot Status',
+    'default_size': 'Default Size',
+    'elig_products': 'Eligible Products',
+    'elig_lots': 'Eligible Lots',
+    'total_units': 'Total Units',
+    'discovery_status': 'Classification',
+    'item_id': 'Item PK',
+    'strain_id': 'Strain PK',
+}
+
+DRILLDOWN_COLUMNS = {
+    'kind': 'Kind',
+    'code': 'Unit Code',
+    'eligible': 'Eligibility',
+    'exclusion_reason': 'Reason',
+    'location': 'Location',
+    'status': 'Stage / Material',
+    'use_by': 'Use By',
+    'size': 'Size',
+    'recipe': 'Recipe',
+    'assigned_order': 'Order',
+}
+
+ACTIVITY_COLUMNS = {
+    'when': 'When',
+    'mapping_name': 'Mapping',
+    'revision': 'Rev',
+    'action': 'Action',
+    'actor': 'Operator',
+    'reason': 'Reason',
+    'receipt_id': 'Receipt',
+}
+
+REQUEST_COLUMNS = {
+    'when': 'When',
+    'request_kind': 'Request',
+    'status': 'Status',
+    'provider_site': 'Channel',
+    'requested_by': 'Operator',
+    'reason': 'Reason',
+    'error': 'Error',
+    'request_id': 'Request ID',
+}
+
+
+def ensure_datasource(app):
+    if any(ds['name'] == DATASOURCE_NAME for ds in app['datasourceList']):
+        return
+    shipping_ds = next(ds for ds in app['datasourceList'] if ds['name'] == 'mushroomprocess-shipping')
+    ds = copy.deepcopy(shipping_ds)
+    ds['name'] = DATASOURCE_NAME
+    ds['gitSyncId'] = git_sync_id('datasource', DATASOURCE_NAME)
+    ds.pop('datasourceConfiguration', None)
+    app['datasourceList'].append(ds)
+
+
+def configure_catalog_query(action, name, body, *, auto_load=False):
+    configure_query(action, name, PAGE_NAME, body)
+    for state in ('unpublishedAction', 'publishedAction'):
+        definition = action[state]
+        definition['datasource']['name'] = DATASOURCE_NAME
+        definition['runBehaviour'] = 'AUTOMATIC' if auto_load else 'MANUAL'
+        definition['userSetOnLoad'] = auto_load
+
+
+def ensure_queries(app):
+    template = next(a for a in app['actionList'] if a['id'] == 'Shipment Preparation_qShippingAction')
+    specs = [
+        ('qCatalogList',
+         "SELECT public.mp_catalog_operator(jsonb_build_object('action','list','include_zero_stock',{{ Boolean(chkIncludeZeroStock.isChecked) }})) AS result;",
+         True),
+        ('qCatalogDrilldown',
+         "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb) AS result;",
+         False),
+        ('qCatalogAction',
+         "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb || jsonb_build_object('operator', {{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;",
+         False),
+    ]
+    for name, body, auto_load in specs:
+        identity = f'{PAGE_NAME}_{name}'
+        action = next((a for a in app['actionList'] if a['id'] == identity), None)
+        if action is None:
+            action = copy.deepcopy(template)
+            app['actionList'].append(action)
+        configure_catalog_query(action, name, body, auto_load=auto_load)
+
+
+def ensure_page_shell(app):
+    for key in ('pages', 'publishedPages'):
+        entries = app['exportedApplication'][key]
+        if not any(item['id'] == PAGE_NAME for item in entries):
+            entries.append({'id': PAGE_NAME, 'isDefault': False})
+    existing = next((p for p in app['pageList'] if p['unpublishedPage']['name'] == PAGE_NAME), None)
+    if existing is not None:
+        return existing
+    template = next(p for p in app['pageList'] if p['unpublishedPage']['name'] == 'Shipment Preparation')
+    page = copy.deepcopy(template)
+    page['gitSyncId'] = git_sync_id('page', PAGE_NAME)
+    for state in PAGE_STATES:
+        page[state]['name'] = PAGE_NAME
+        page[state]['slug'] = PAGE_SLUG
+        page[state]['uniqueSlug'] = PAGE_SLUG
+        page[state]['layouts'][0]['id'] = PAGE_NAME
+        page[state]['layouts'][0]['dsl']['children'] = []
+        page[state]['layouts'][0]['layoutOnLoadActions'] = []
+        page[state]['layouts'][0]['validOnPageLoadActions'] = True
+    app['pageList'].append(page)
+    return page
+
+
+def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
+    prep_children = prep_root['children']
+    templates = {
+        'title': named(prep_children, 'txtShippingTitle'),
+        'text': named(prep_children, 'txtShipQuote'),
+        'button': named(prep_children, 'btnShippingRefresh'),
+        'table': named(prep_children, 'tblShippingBoxes'),
+        'input': named(prep_children, 'inpShipNote'),
+        'select': named(prep_children, 'selShipService'),
+        'checkbox': named(prep_children, 'chkShipDetails'),
+    }
+
+    def mk(kind, name, row, height, left, right, **props):
+        w = clone(templates[kind], PAGE_NAME, name, **props)
+        for key in ('dynamicBindingPathList', 'dynamicTriggerPathList', 'dynamicPropertyPathList'):
+            w[key] = []
+        w['isVisible'] = True
+        place(w, row, height, left, right)
+        return w
+
+    for state in PAGE_STATES:
+        layout = page_obj[state]['layouts'][0]
+        root = layout['dsl']
+        widgets = []
+        row = 0
+
+        title = mk('title', 'txtCatalogTitle', row, 4, 0, 64, text='Inventory & Commerce Mapping')
+        widgets.append(title)
+        row += 5
+
+        nav = clone(nav_widget, PAGE_NAME, 'navMainNavigation')
+        place(nav, row, 5, 0, 64)
+        widgets.append(nav)
+        row += 6
+
+        banner = mk('text', 'txtCatalogSummary', row, 5, 0, 64)
+        bind(banner, 'text', 'CatalogMapping.summaryBanner()')
+        widgets.append(banner)
+        row += 6
+
+        for i, (wname, label, vname) in enumerate([
+            ('btnViewMappings', 'Inventory Mappings', 'mappings'),
+            ('btnViewUnmapped', 'Unmapped Inventory', 'unmapped'),
+            ('btnViewActivity', 'Synchronization & Activity', 'activity'),
+        ]):
+            btn = mk('button', wname, row, 5, i * 16, (i + 1) * 16, text=label)
+            bind(btn, 'onClick', f'CatalogMapping.switchView("{vname}")', 'dynamicTriggerPathList')
+            widgets.append(btn)
+        btn_refresh = mk('button', 'btnCatalogRefresh', row, 5, 48, 64, text='Refresh')
+        bind(btn_refresh, 'onClick', 'qCatalogList.run()', 'dynamicTriggerPathList')
+        widgets.append(btn_refresh)
+        row += 6
+
+        # Search and filter bar
+        inp_search = mk('input', 'inpCatSearch', row, 6, 0, 20, label='Search', labelText='Search',
+                        defaultText='', placeholderText='Item, strain, SKU, ERP, Woo ID...', onTextChanged='', onSubmit='')
+        sel_status = mk('select', 'selCatStatusFilter', row, 6, 20, 31, label='State', labelText='State',
+                        defaultOptionValue='ALL', onOptionChange='',
+                        sourceData=json.dumps([
+                            {'label': 'All states', 'value': 'ALL'},
+                            {'label': 'Active', 'value': 'active'},
+                            {'label': 'Paused', 'value': 'paused'},
+                            {'label': 'Disable pending', 'value': 'disable_pending'},
+                            {'label': 'Disabled', 'value': 'disabled'},
+                            {'label': 'Draft', 'value': 'draft'},
+                            {'label': 'Incomplete', 'value': 'incomplete'},
+                            {'label': 'Review required', 'value': 'review_required'},
+                            {'label': 'Shared-pool alias', 'value': 'shared_pool_alias'},
+                        ]))
+        sel_provider = mk('select', 'selCatProviderFilter', row, 6, 31, 41, label='Channel', labelText='Channel',
+                          defaultOptionValue='ALL', onOptionChange='',
+                          sourceData=json.dumps([
+                              {'label': 'All channels', 'value': 'ALL'},
+                              {'label': 'WooCommerce', 'value': 'woocommerce'},
+                              {'label': 'Ecwid (legacy)', 'value': 'ecwid'},
+                          ]))
+        sel_drift = mk('select', 'selCatDriftFilter', row, 6, 41, 52, label='Editorial', labelText='Editorial',
+                       defaultOptionValue='ALL', onOptionChange='',
+                       sourceData=json.dumps([
+                           {'label': 'All editorial', 'value': 'ALL'},
+                           {'label': 'In sync', 'value': 'in_sync'},
+                           {'label': 'Pending projection', 'value': 'pending_projection'},
+                           {'label': 'Drift detected', 'value': 'drift_detected'},
+                           {'label': 'Unknown', 'value': 'unknown'},
+                       ]))
+        sel_stock = mk('select', 'selCatStockFilter', row, 6, 52, 64, label='Stock', labelText='Stock',
+                       defaultOptionValue='ALL', onOptionChange='',
+                       sourceData=json.dumps([
+                           {'label': 'All stock', 'value': 'ALL'},
+                           {'label': 'In stock (>0)', 'value': 'IN_STOCK'},
+                           {'label': 'Zero stock', 'value': 'ZERO_STOCK'},
+                           {'label': 'Stock drift', 'value': 'DRIFT'},
+                       ]))
+        widgets.extend([inp_search, sel_status, sel_provider, sel_drift, sel_stock])
+        row += 7
+
+        chk_zero = mk('checkbox', 'chkIncludeZeroStock', row, 4, 0, 32,
+                      label='Include zero-stock inventory specifications in Unmapped view',
+                      defaultCheckedState=False)
+        bind(chk_zero, 'onCheckChange', 'qCatalogList.run()', 'dynamicTriggerPathList')
+        widgets.append(chk_zero)
+        row += 5
+
+        # View 1: Inventory Mappings table + detail + trusted admin links + drilldown
+        tbl_map = mk('table', 'tblCatalogMappings', row, 18, 0, 64, multiRowSelection=False,
+                     defaultSelectedRowIndex=0, primaryKeyColumn='ecommerce_id', isLoading=False)
+        tables(tbl_map, MAPPING_COLUMNS, hidden=('ecommerce_id', 'revision'))
+        bind(tbl_map, 'tableData', 'CatalogMapping.filteredMappings()')
+        bind(tbl_map, 'isVisible', 'CatalogMapping.view() === "mappings"')
+        bind(tbl_map, 'onRowSelected', 'CatalogMapping.loadDrilldown(false)', 'dynamicTriggerPathList')
+        widgets.append(tbl_map)
+
+        # View 2: Unmapped Inventory specifications (same vertical slot)
+        tbl_unmap = mk('table', 'tblUnmappedSpecs', row, 18, 0, 64, multiRowSelection=False,
+                       defaultSelectedRowIndex=-1, isLoading=False)
+        tables(tbl_unmap, UNMAPPED_COLUMNS, hidden=('item_id', 'strain_id'))
+        bind(tbl_unmap, 'tableData', 'CatalogMapping.filteredUnmapped()')
+        bind(tbl_unmap, 'isVisible', 'CatalogMapping.view() === "unmapped"')
+        bind(tbl_unmap, 'onRowSelected', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
+        widgets.append(tbl_unmap)
+
+        # View 3: Synchronization & Activity (same vertical slot)
+        tbl_act = mk('table', 'tblCatalogActivity', row, 18, 0, 64, multiRowSelection=False,
+                     defaultSelectedRowIndex=-1, isLoading=False)
+        tables(tbl_act, ACTIVITY_COLUMNS)
+        bind(tbl_act, 'tableData', 'CatalogMapping.activityRows()')
+        bind(tbl_act, 'isVisible', 'CatalogMapping.view() === "activity"')
+        widgets.append(tbl_act)
+        row += 19
+
+        # Unmapped quick actions / Activity requests table
+        btn_prefill = mk('button', 'btnPrefillDraft', row, 5, 0, 32, text='Start Draft Mapping from Selected Spec')
+        bind(btn_prefill, 'onClick', 'CatalogMapping.prefillFromUnmapped()', 'dynamicTriggerPathList')
+        bind(btn_prefill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
+        btn_unmap_drill = mk('button', 'btnUnmappedDrilldown', row, 5, 32, 64, text='Inspect Physical Units for Selected Spec')
+        bind(btn_unmap_drill, 'onClick', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
+        bind(btn_unmap_drill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
+        widgets.extend([btn_prefill, btn_unmap_drill])
+
+        tbl_req = mk('table', 'tblCatalogRequests', row, 12, 0, 64, multiRowSelection=False,
+                     defaultSelectedRowIndex=-1, isLoading=False)
+        tables(tbl_req, REQUEST_COLUMNS, hidden=('request_id',))
+        bind(tbl_req, 'tableData', 'CatalogMapping.requestRows()')
+        bind(tbl_req, 'isVisible', 'CatalogMapping.view() === "activity"')
+        widgets.append(tbl_req)
+        row += 13
+
+        # Selected mapping details & 5 direct admin links
+        txt_sel = mk('text', 'txtCatalogSelected', row, 7, 0, 64)
+        bind(txt_sel, 'text', 'CatalogMapping.selectedDetail()')
+        widgets.append(txt_sel)
+        row += 8
+
+        for i, (wname, label, lkey) in enumerate([
+            ('btnLinkErpItem', 'ERPNext Item', 'erp_item_url'),
+            ('btnLinkErpContent', 'Canonical Product Content', 'erp_content_url'),
+            ('btnLinkErpMapping', 'ERP Channel Mapping', 'erp_channel_mapping_url'),
+            ('btnLinkWooAdmin', 'Woo Admin (Imagery/Layout)', 'woo_admin_edit_url'),
+            ('btnLinkWooPublic', 'Public Product Page', 'woo_public_url'),
+        ]):
+            btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
+            bind(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
+            bind(btn, 'isDisabled', f'!CatalogMapping.selectedMapping()?.links?.{lkey}')
+            widgets.append(btn)
+        row += 6
+
+        # Physical unit drill-down table (eligible & excluded units with reasons)
+        tbl_drill = mk('table', 'tblCatalogDrilldown', row, 14, 0, 64, multiRowSelection=False,
+                       defaultSelectedRowIndex=-1, isLoading=False)
+        tables(tbl_drill, DRILLDOWN_COLUMNS)
+        bind(tbl_drill, 'tableData', 'CatalogMapping.drilldownUnits()')
+        widgets.append(tbl_drill)
+        row += 15
+
+        # Mapping Editor & Lifecycle Controls
+        hdr_edit = mk('title', 'txtEditorHeader', row, 4, 0, 64, text='Mapping Editor & Lifecycle Controls')
+        widgets.append(hdr_edit)
+        row += 5
+
+        sel_item = mk('select', 'selEditItem', row, 6, 0, 16, label='Inventory Item', labelText='Inventory Item', onOptionChange='')
+        bind(sel_item, 'sourceData', '(CatalogMapping.data().lookups?.items || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id}))')
+        bind(sel_item, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || ""')
+
+        sel_strain = mk('select', 'selEditStrain', row, 6, 16, 32, label='Strain (optional)', labelText='Strain (optional)', onOptionChange='')
+        bind(sel_strain, 'sourceData', '[{label: "(None)", value: ""}].concat((CatalogMapping.data().lookups?.strains || []).map(x => ({label: x.name, value: x.id})))')
+        bind(sel_strain, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? ""')
+
+        sel_lstatus = mk('select', 'selEditStatus', row, 6, 32, 48, label='Eligible Lot Status', labelText='Eligible Lot Status', onOptionChange='',
+                         sourceData=json.dumps([
+                             {'label': '(Any / Products only)', 'value': ''},
+                             {'label': 'Sterilized', 'value': 'Sterilized'},
+                             {'label': 'Pasteurized', 'value': 'Pasteurized'},
+                             {'label': 'Fully Colonized', 'value': 'Fully Colonized'},
+                             {'label': 'Inoculated', 'value': 'Inoculated'},
+                         ]))
+        bind(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
+
+        sel_recipe = mk('select', 'selEditRecipe', row, 6, 48, 64, label='Recipe Spec (optional)', labelText='Recipe Spec (optional)', onOptionChange='')
+        bind(sel_recipe, 'sourceData', '[{label: "(Any)", value: ""}].concat((CatalogMapping.data().lookups?.recipes || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id})))')
+        bind(sel_recipe, 'defaultOptionValue', 'CatalogMapping.selectedMapping()?.recipe_id || ""')
+        widgets.extend([sel_item, sel_strain, sel_lstatus, sel_recipe])
+        row += 7
+
+        sel_prov = mk('select', 'selEditProvider', row, 6, 0, 12, label='Channel', labelText='Channel', defaultOptionValue='woocommerce', onOptionChange='',
+                      sourceData=json.dumps([
+                          {'label': 'WooCommerce', 'value': 'woocommerce'},
+                          {'label': 'Goodie Bag (future)', 'value': 'goodie_bag'},
+                      ]))
+        inp_site = mk('input', 'inpEditSiteKey', row, 6, 12, 24, label='Ledger Site Key', labelText='Ledger Site Key', onTextChanged='', onSubmit='')
+        bind(inp_site, 'defaultText', 'CatalogMapping.selectedMapping()?.site_key || "danks.store"')
+        inp_sku = mk('input', 'inpEditSku', row, 6, 24, 36, label='SKU', labelText='SKU', onTextChanged='', onSubmit='')
+        bind(inp_sku, 'defaultText', 'CatalogMapping.selectedMapping()?.external_sku || ""')
+        inp_woo_p = mk('input', 'inpEditWooProductId', row, 6, 36, 46, label='Woo Product ID', labelText='Woo Product ID', onTextChanged='', onSubmit='')
+        bind(inp_woo_p, 'defaultText', 'CatalogMapping.selectedMapping()?.external_product_id || ""')
+        inp_woo_v = mk('input', 'inpEditWooVariationId', row, 6, 46, 55, label='Woo Variation ID', labelText='Woo Variation ID', onTextChanged='', onSubmit='')
+        bind(inp_woo_v, 'defaultText', 'CatalogMapping.selectedMapping()?.external_variation_id || ""')
+        inp_erp = mk('input', 'inpEditErpItem', row, 6, 55, 64, label='ERP Item Code', labelText='ERP Item Code', onTextChanged='', onSubmit='')
+        bind(inp_erp, 'defaultText', 'CatalogMapping.selectedMapping()?.erp_item_code || ""')
+        widgets.extend([sel_prov, inp_site, inp_sku, inp_woo_p, inp_woo_v, inp_erp])
+        row += 7
+
+        # New product draft review fields + source key
+        inp_skey = mk('input', 'inpEditSourceKey', row, 6, 0, 16, label='Canonical Source Key', labelText='Canonical Source Key', onTextChanged='', onSubmit='')
+        bind(inp_skey, 'defaultText', 'CatalogMapping.selectedMapping()?.source_key || ""')
+        inp_title = mk('input', 'inpNewTitle', row, 6, 16, 36, label='New Public Title (ERP)', labelText='New Public Title (ERP)', defaultText='', onTextChanged='', onSubmit='')
+        inp_cat = mk('input', 'inpNewCategory', row, 6, 36, 48, label='Category', labelText='Category', defaultText='', onTextChanged='', onSubmit='')
+        inp_uom = mk('input', 'inpNewUom', row, 6, 48, 56, label='UoM', labelText='UoM', defaultText='Nos', onTextChanged='', onSubmit='')
+        inp_cur = mk('input', 'inpNewCurrency', row, 6, 56, 64, label='Currency', labelText='Currency', defaultText='USD', onTextChanged='', onSubmit='')
+        widgets.extend([inp_skey, inp_title, inp_cat, inp_uom, inp_cur])
+        row += 7
+
+        inp_price = mk('input', 'inpNewPrice', row, 6, 0, 14, label='Reviewed Price', labelText='Reviewed Price', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
+        inp_tax = mk('input', 'inpNewTaxClass', row, 6, 14, 30, label='Tax Classification', labelText='Tax Classification', defaultText='', onTextChanged='', onSubmit='')
+        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 30, 44, label='Weight (oz)', labelText='Weight (oz)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
+        sel_ptype = mk('select', 'selNewProductType', row, 6, 44, 64, label='Woo Product Type', labelText='Woo Product Type',
+                       defaultOptionValue='simple', onOptionChange='',
+                       sourceData=json.dumps([{'label': 'Simple product', 'value': 'simple'}, {'label': 'Variation', 'value': 'variation'}]))
+        widgets.extend([inp_price, inp_tax, inp_wt, sel_ptype])
+        row += 7
+
+        txt_prev = mk('text', 'txtCatalogPreview', row, 5, 0, 64)
+        bind(txt_prev, 'text', 'CatalogMapping.previewSummary()')
+        widgets.append(txt_prev)
+        row += 6
+
+        inp_reason = mk('input', 'inpCatReason', row, 6, 0, 36, label='Operator Review Reason', labelText='Operator Review Reason',
+                        defaultText='', onTextChanged='', onSubmit='')
+        chk_confirm = mk('checkbox', 'chkConfirmLiveImpact', row, 6, 36, 64,
+                         label='I reviewed affected stock/orders and confirm live availability change',
+                         defaultCheckedState=False, onCheckChange='')
+        widgets.extend([inp_reason, chk_confirm])
+        row += 7
+
+        for i, (wname, label, act) in enumerate([
+            ('btnCatPreview', 'Preview Inventory', 'preview'),
+            ('btnCatCreateDraft', 'Create Draft', 'create_draft'),
+            ('btnCatUpdateDraft', 'Save Draft Edit', 'update_draft'),
+            ('btnCatLinkExisting', 'Link ERP / Woo', 'link_existing'),
+            ('btnCatRequestNew', 'Request New Draft Product', 'request_new_product'),
+        ]):
+            btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
+            bind(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
+            bind(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
+            bind(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
+            widgets.append(btn)
+        row += 6
+
+        for i, (wname, label, act) in enumerate([
+            ('btnCatActivate', 'Activate Mapping', 'activate'),
+            ('btnCatPause', 'Pause Sync Only', 'pause_sync'),
+            ('btnCatResume', 'Resume Sync', 'resume_sync'),
+            ('btnCatDisable', 'Disable Sellability', 'disable'),
+            ('btnCatReenable', 'Re-enable Mapping', 'reenable'),
+        ]):
+            btn = mk('button', wname, row, 5, i * 12, (i + 1) * 12, text=label)
+            bind(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
+            bind(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
+            bind(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
+            widgets.append(btn)
+        row += 6
+
+        root['children'] = widgets
+        root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)
+        q_state = q_list_action[state.replace('Page', 'Action')]
+        layout['layoutOnLoadActions'] = [[{
+            'id': f'{PAGE_NAME}_qCatalogList',
+            'name': 'qCatalogList',
+            'pluginType': 'DB',
+            'timeoutInMillisecond': 20000,
+            'confirmBeforeExecute': False,
+            'jsonPathKeys': q_state['jsonPathKeys'],
+        }]]
+
+
+def render_catalog_mapping(original):
+    app = copy.deepcopy(original)
+    ensure_datasource(app)
+    page_obj = ensure_page_shell(app)
+    ensure_queries(app)
+    update_collection(app, PAGE_NAME, COLLECTION_NAME, 'catalog_mapping.js')
+    pages = {p['unpublishedPage']['name']: p for p in app['pageList']}
+    prep_root = pages['Shipment Preparation']['unpublishedPage']['layouts'][0]['dsl']
+    nav_widget = named(pages['Fulfillment']['unpublishedPage']['layouts'][0]['dsl']['children'], 'navMainNavigation')
+    q_list = next(a for a in app['actionList'] if a['id'] == f'{PAGE_NAME}_qCatalogList')
+    build_widgets(page_obj, prep_root, nav_widget, q_list)
+    return app
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=Path, default=ROOT / 'appsmith/MushroomProcess.json')
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    rendered = render_catalog_mapping(json.loads(args.source.read_text()))
+    args.output.write_text(json.dumps(rendered, indent=2, ensure_ascii=False) + '\n')
