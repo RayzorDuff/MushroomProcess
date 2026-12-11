@@ -63,6 +63,11 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertIn({'key': 'isDisabled'}, widgets['btnCatPreview']['dynamicPropertyPathList'])
         self.assertIn({'key': 'onClick'}, widgets['btnCatPreview']['dynamicPropertyPathList'])
         self.assertIn({'key': 'sourceData'}, widgets['selEditItem']['dynamicPropertyPathList'])
+        # Ensure zero stale ShippingOps / qShipping references leaked from cloned templates
+        page_blob = json.dumps(page)
+        self.assertNotIn('ShippingOps', page_blob)
+        self.assertNotIn('qShipping', page_blob)
+        self.assertNotIn('mushroomprocess-shipping', page_blob)
 
 
 if __name__ == '__main__':

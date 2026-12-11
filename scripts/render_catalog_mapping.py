@@ -167,7 +167,13 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
     }
 
     def mk(kind, name, row, height, left, right, **props):
-        w = clone(templates[kind], PAGE_NAME, name, **props)
+        defaults = {}
+        if kind == 'button':
+            defaults = {'isDisabled': False, 'tooltip': '', 'onClick': ''}
+        elif kind == 'table':
+            defaults = {'onRowSelected': ''}
+        defaults.update(props)
+        w = clone(templates[kind], PAGE_NAME, name, **defaults)
         for key in ('dynamicBindingPathList', 'dynamicTriggerPathList', 'dynamicPropertyPathList'):
             w[key] = []
         w['isVisible'] = True

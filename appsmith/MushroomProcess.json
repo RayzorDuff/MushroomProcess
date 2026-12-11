@@ -225125,7 +225125,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": true,
                   "key": "c92f21e454",
@@ -225154,7 +225154,7 @@
                   "version": 1,
                   "widgetId": "c92f21e454",
                   "widgetName": "btnViewMappings",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -225176,7 +225176,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": true,
                   "key": "38acc270e4",
@@ -225205,7 +225205,7 @@
                   "version": 1,
                   "widgetId": "38acc270e4",
                   "widgetName": "btnViewUnmapped",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -225227,7 +225227,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": true,
                   "key": "8b46b66835",
@@ -225256,7 +225256,7 @@
                   "version": 1,
                   "widgetId": "8b46b66835",
                   "widgetName": "btnViewActivity",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -225278,7 +225278,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": true,
                   "key": "0b9ddceb0d",
@@ -225307,7 +225307,7 @@
                   "version": 1,
                   "widgetId": "0b9ddceb0d",
                   "widgetName": "btnCatalogRefresh",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
@@ -227167,7 +227167,7 @@
                   "mobileTopRow": 35,
                   "multiRowSelection": false,
                   "needsErrorInfo": false,
-                  "onRowSelected": "{{ ShippingOps.selectBox() }}",
+                  "onRowSelected": "",
                   "originalBottomRow": 63,
                   "originalTopRow": 35,
                   "parentColumnSpace": 14.1875,
@@ -227455,7 +227455,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.view() === \"unmapped\" }}",
                   "key": "c8d1969647",
@@ -227484,7 +227484,7 @@
                   "version": 1,
                   "widgetId": "c8d1969647",
                   "widgetName": "btnPrefillDraft",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -227513,7 +227513,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.view() === \"unmapped\" }}",
                   "key": "df17a3fbe0",
@@ -227542,7 +227542,7 @@
                   "version": 1,
                   "widgetId": "df17a3fbe0",
                   "widgetName": "btnUnmappedDrilldown",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
@@ -227656,7 +227656,7 @@
                   "mobileTopRow": 64,
                   "multiRowSelection": false,
                   "needsErrorInfo": false,
-                  "onRowSelected": "{{ ShippingOps.selectBox() }}",
+                  "onRowSelected": "",
                   "originalBottomRow": 80,
                   "originalTopRow": 64,
                   "parentColumnSpace": 14.1875,
@@ -228052,7 +228052,7 @@
                   "version": 1,
                   "widgetId": "b70abb8363",
                   "widgetName": "btnLinkErpItem",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -228110,7 +228110,7 @@
                   "version": 1,
                   "widgetId": "aad81bddf2",
                   "widgetName": "btnLinkErpContent",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -228168,7 +228168,7 @@
                   "version": 1,
                   "widgetId": "4c961750a3",
                   "widgetName": "btnLinkErpMapping",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -228226,7 +228226,7 @@
                   "version": 1,
                   "widgetId": "e7140ecc7d",
                   "widgetName": "btnLinkWooAdmin",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -228284,7 +228284,7 @@
                   "version": 1,
                   "widgetId": "43a1583789",
                   "widgetName": "btnLinkWooPublic",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
@@ -228399,7 +228399,7 @@
                   "mobileTopRow": 95,
                   "multiRowSelection": false,
                   "needsErrorInfo": false,
-                  "onRowSelected": "{{ ShippingOps.selectBox() }}",
+                  "onRowSelected": "",
                   "originalBottomRow": 119,
                   "originalTopRow": 95,
                   "parentColumnSpace": 14.1875,
@@ -231284,7 +231284,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": true,
                   "key": "c92f21e454",
@@ -231313,7 +231313,7 @@
                   "version": 1,
                   "widgetId": "c92f21e454",
                   "widgetName": "btnViewMappings",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -231335,7 +231335,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": true,
                   "key": "38acc270e4",
@@ -231364,7 +231364,7 @@
                   "version": 1,
                   "widgetId": "38acc270e4",
                   "widgetName": "btnViewUnmapped",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -231386,7 +231386,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": true,
                   "key": "8b46b66835",
@@ -231415,7 +231415,7 @@
                   "version": 1,
                   "widgetId": "8b46b66835",
                   "widgetName": "btnViewActivity",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -231437,7 +231437,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": true,
                   "key": "0b9ddceb0d",
@@ -231466,7 +231466,7 @@
                   "version": 1,
                   "widgetId": "0b9ddceb0d",
                   "widgetName": "btnCatalogRefresh",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
@@ -233326,7 +233326,7 @@
                   "mobileTopRow": 35,
                   "multiRowSelection": false,
                   "needsErrorInfo": false,
-                  "onRowSelected": "{{ ShippingOps.selectBox() }}",
+                  "onRowSelected": "",
                   "originalBottomRow": 63,
                   "originalTopRow": 35,
                   "parentColumnSpace": 14.1875,
@@ -233614,7 +233614,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.view() === \"unmapped\" }}",
                   "key": "c8d1969647",
@@ -233643,7 +233643,7 @@
                   "version": 1,
                   "widgetId": "c8d1969647",
                   "widgetName": "btnPrefillDraft",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -233672,7 +233672,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ !!ShippingOps.issue(\"refresh\", \"preparation\") }}",
+                  "isDisabled": false,
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.view() === \"unmapped\" }}",
                   "key": "df17a3fbe0",
@@ -233701,7 +233701,7 @@
                   "version": 1,
                   "widgetId": "df17a3fbe0",
                   "widgetName": "btnUnmappedDrilldown",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
@@ -233815,7 +233815,7 @@
                   "mobileTopRow": 64,
                   "multiRowSelection": false,
                   "needsErrorInfo": false,
-                  "onRowSelected": "{{ ShippingOps.selectBox() }}",
+                  "onRowSelected": "",
                   "originalBottomRow": 80,
                   "originalTopRow": 64,
                   "parentColumnSpace": 14.1875,
@@ -234211,7 +234211,7 @@
                   "version": 1,
                   "widgetId": "b70abb8363",
                   "widgetName": "btnLinkErpItem",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -234269,7 +234269,7 @@
                   "version": 1,
                   "widgetId": "aad81bddf2",
                   "widgetName": "btnLinkErpContent",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -234327,7 +234327,7 @@
                   "version": 1,
                   "widgetId": "4c961750a3",
                   "widgetName": "btnLinkErpMapping",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -234385,7 +234385,7 @@
                   "version": 1,
                   "widgetId": "e7140ecc7d",
                   "widgetName": "btnLinkWooAdmin",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -234443,7 +234443,7 @@
                   "version": 1,
                   "widgetId": "43a1583789",
                   "widgetName": "btnLinkWooPublic",
-                  "tooltip": "{{ ShippingOps.issue(\"refresh\", \"preparation\") }}"
+                  "tooltip": ""
                 },
                 {
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
@@ -234558,7 +234558,7 @@
                   "mobileTopRow": 95,
                   "multiRowSelection": false,
                   "needsErrorInfo": false,
-                  "onRowSelected": "{{ ShippingOps.selectBox() }}",
+                  "onRowSelected": "",
                   "originalBottomRow": 119,
                   "originalTopRow": 95,
                   "parentColumnSpace": 14.1875,
