@@ -172,6 +172,8 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             defaults = {'isDisabled': False, 'tooltip': '', 'onClick': ''}
         elif kind == 'table':
             defaults = {'onRowSelected': ''}
+        elif kind in ('title', 'text'):
+            defaults = {'dynamicHeight': 'FIXED', 'overflow': 'NONE'}
         defaults.update(props)
         w = clone(templates[kind], PAGE_NAME, name, **defaults)
         for key in ('dynamicBindingPathList', 'dynamicTriggerPathList', 'dynamicPropertyPathList'):
@@ -202,10 +204,10 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         widgets.append(nav)
         row += 6
 
-        banner = mk('text', 'txtCatalogSummary', row, 5, 0, 64)
+        banner = mk('text', 'txtCatalogSummary', row, 6, 0, 64)
         bind_js(banner, 'text', 'CatalogMapping.summaryBanner()')
         widgets.append(banner)
-        row += 6
+        row += 7
 
         for i, (wname, label, vname) in enumerate([
             ('btnViewMappings', 'Inventory Mappings', 'mappings'),
@@ -315,10 +317,10 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         row += 17
 
         # Selected mapping details & 5 direct admin links
-        txt_sel = mk('text', 'txtCatalogSelected', row, 7, 0, 64)
+        txt_sel = mk('text', 'txtCatalogSelected', row, 9, 0, 64)
         bind_js(txt_sel, 'text', 'CatalogMapping.selectedDetail()')
         widgets.append(txt_sel)
-        row += 8
+        row += 10
 
         five_spans = [(0, 13), (13, 26), (26, 39), (39, 52), (52, 64)]
         for i, (wname, label, lkey) in enumerate([

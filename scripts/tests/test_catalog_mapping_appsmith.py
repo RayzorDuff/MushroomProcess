@@ -68,6 +68,10 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertNotIn('ShippingOps', page_blob)
         self.assertNotIn('qShipping', page_blob)
         self.assertNotIn('mushroomprocess-shipping', page_blob)
+        # Ensure TEXT_WIDGETs use FIXED height so they never expand over adjacent buttons
+        for w in widgets.values():
+            if w['type'] == 'TEXT_WIDGET':
+                self.assertEqual(w.get('dynamicHeight'), 'FIXED', w['widgetName'])
 
 
 if __name__ == '__main__':
