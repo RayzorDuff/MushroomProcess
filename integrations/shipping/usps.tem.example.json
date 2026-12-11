@@ -1,0 +1,33 @@
+{
+  "environment": "tem",
+  "client_id": "INJECT_FROM_PRIVATE_SECRET_STORE",
+  "client_secret": "INJECT_FROM_PRIVATE_SECRET_STORE",
+  "account_type": "EPS",
+  "account_number": "REVIEWED_USPS_ACCOUNT",
+  "rate_indicator": "SP",
+  "processing_category": "MACHINABLE",
+  "from_address": {
+    "firstName": "Synthetic",
+    "lastName": "Sender",
+    "streetAddress": "45 L St SW",
+    "city": "Washington",
+    "state": "DC",
+    "ZIPCode": "20024"
+  },
+  "payment": {
+    "roles": [
+      {
+        "roleName": "LABEL_OWNER",
+        "CRID": "REVIEW_REQUIRED",
+        "MID": "REVIEW_REQUIRED",
+        "manifestMID": "REVIEW_REQUIRED"
+      },
+      {
+        "roleName": "PAYER",
+        "CRID": "REVIEW_REQUIRED",
+        "accountType": "EPS",
+        "accountNumber": "REVIEW_REQUIRED"
+      }
+    ]
+  }
+}
