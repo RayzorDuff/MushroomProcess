@@ -91,6 +91,7 @@ jobs:
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/073_usps_pickups.sql
           psql -X -f schema/pgsql/operations/073_pickup_provision.sql
+          psql -X -f schema/pgsql/operations/066_shipping_verify_roles.sql
           psql -X -f schema/pgsql/tests/073_usps_pickups.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/071_woo_zero_balance.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/069_shipping_zip_and_print_target.sql
