@@ -18,6 +18,28 @@ from uuid import uuid4
 SERVICES = {'USPS_GROUND_ADVANTAGE', 'PRIORITY_MAIL', 'PRIORITY_MAIL_EXPRESS'}
 
 
+def usps_address(address):
+    """Map the saved postal string to USPS address fields without modifying it."""
+    postal = address.get('ZIPCode')
+    match = re.fullmatch(r'([0-9]{5})(?:-([0-9]{4}))?', postal) if isinstance(postal, str) else None
+    if not match:
+        raise ValueError('Expected a five-digit ZIP code or ZIP+4')
+    extra = address.get('ZIPPlus4') or match[2]
+    if extra and (not isinstance(extra, str) or not re.fullmatch(r'[0-9]{4}', extra)
+                  or (match[2] and extra != match[2])):
+        raise ValueError('Expected a matching four-digit ZIP extension')
+    result = dict(address, ZIPCode=match[1])
+    if extra:
+        result['ZIPPlus4'] = extra
+    else:
+        result.pop('ZIPPlus4', None)
+    return result
+
+
+def pricing_zip(address):
+    return '-'.join(filter(None, (address['ZIPCode'], address.get('ZIPPlus4'))))
+
+
 class RateSelectionError(ValueError):
     """Safe, non-sensitive rate selection failure."""
 
@@ -148,44 +170,38 @@ class USPS:
     def address(self, address):
         if self.config.get('address_validation_enabled', False) is not True:
             raise ValueError('Standalone USPS address validation disabled')
-        params = {k: address[k] for k in ['streetAddress', 'secondaryAddress', 'city', 'state', 'ZIPCode'] if address.get(k)}
-        result = self.json('GET', '/addresses/v3/address?' + urlencode(params))
-        return address | result['address']
+        address = usps_address(address)
+        params = {k: address[k] for k in ('streetAddress', 'secondaryAddress', 'city', 'state', 'ZIPCode', 'ZIPPlus4')
+                  if address.get(k)}
+        result = self.json('GET', '/addresses/v3/address?' + urlencode(params))['address']
+        if (result.get('ZIPCode', address['ZIPCode']) != address['ZIPCode']
+                or result.get('streetAddress', '').casefold() != address.get('streetAddress', '').casefold()):
+            address.pop('ZIPPlus4', None)
+        return usps_address(address | result)
 
     def quote(self, box):
         d = box['details']
         if d['service'] not in SERVICES:
             raise ValueError('Unsupported USPS domestic service')
-        destination = dict(d['to_address'])
-        postal_code = destination.get('ZIPCode')
-        if isinstance(postal_code,str) and re.fullmatch(r'[0-9]{5}-[0-9]{4}',postal_code):
-            zip_code, plus_four = postal_code.split('-')
-            if destination.get('ZIPPlus4') not in (None,'',plus_four):
-                raise ValueError('Conflicting destination ZIP+4')
-            destination.update(ZIPCode=zip_code, ZIPPlus4=plus_four)
-        if destination.get('ZIPPlus4') == '':
-            destination.pop('ZIPPlus4')
+        destination = usps_address(d['to_address'])
+        origin = usps_address(self.config['from_address'])
         validated = self.config.get('address_validation_enabled', False) is True
         if validated:
             destination = self.address(destination)
         for field in ('streetAddress', 'city', 'state', 'ZIPCode'):
             if not isinstance(destination.get(field), str) or not destination[field].strip():
                 raise ValueError('Missing destination field: ' + field)
-        if not re.fullmatch(r'[0-9]{5}', destination['ZIPCode']):
-            raise ValueError('Expected five-digit destination ZIP')
-        if 'ZIPPlus4' in destination and not re.fullmatch(r'[0-9]{4}', str(destination['ZIPPlus4'])):
-            raise ValueError('Expected four-digit destination ZIP extension')
         description = {
             'mailClass': d['service'], 'weightUOM': 'lb', 'weight': float(Decimal(str(d['weight_oz'])) / 16),
             'dimensionsUOM': 'in', 'length': float(d['length']), 'width': float(d['width']), 'height': float(d['height']),
             'mailingDate': d['mailing_date'], 'processingCategory': self.config.get('processing_category', 'MACHINABLE'),
             'rateIndicator': self.config.get('rate_indicator', 'SP'), 'destinationEntryFacilityType': 'NONE', 'extraServices': []}
         pricing = {k: v for k, v in description.items() if k not in ('weightUOM', 'dimensionsUOM')}
-        pricing.update(originZIPCode=self.config['from_address']['ZIPCode'], destinationZIPCode=destination['ZIPCode'],
+        pricing.update(originZIPCode=pricing_zip(origin), destinationZIPCode=pricing_zip(destination),
                        priceType='COMMERCIAL', accountType=self.config['account_type'], accountNumber=self.config['account_number'])
         result = self.json('POST', '/prices/v3/total-rates/search', pricing)
         amount, selected_rate = select_single_piece(result, d['service'], description)
-        payload = {'toAddress': destination, 'fromAddress': self.config['from_address'],
+        payload = {'toAddress': destination, 'fromAddress': origin,
                    'packageDescription': description, 'imageInfo': {'imageType': 'PDF', 'labelType': '4X6LABEL', 'receiptOption': 'SEPARATE_PAGE'}}
         return {'id': str(uuid4()), 'amount': amount, 'selected_rate': selected_rate, 'service': d['service'], 'validated_address': destination if validated else None,
                 'address_validation_status': 'usps_validated' if validated else 'not_validated', 'payload': payload}
