@@ -178,6 +178,9 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         w = clone(templates[kind], PAGE_NAME, name, **defaults)
         for key in ('dynamicBindingPathList', 'dynamicTriggerPathList', 'dynamicPropertyPathList'):
             w[key] = []
+        for k, v in w.items():
+            if isinstance(v, str) and '{{' in v and k not in ('onClick', 'onRowSelected', 'onCheckChange', 'onTextChanged', 'onOptionChange', 'onSubmit'):
+                w['dynamicBindingPathList'].append({'key': k})
         w['isVisible'] = True
         place(w, row, height, left, right)
         return w

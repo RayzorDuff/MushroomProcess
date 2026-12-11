@@ -224543,7 +224543,17 @@
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 4,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -225066,7 +225076,16 @@
                   "bottomRow": 17,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
                       "key": "text"
+                    },
+                    {
+                      "key": "truncateButtonColor"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -225113,7 +225132,14 @@
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    }
+                  ],
                   "dynamicPropertyPathList": [
                     {
                       "key": "onClick"
@@ -225164,7 +225190,14 @@
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    }
+                  ],
                   "dynamicPropertyPathList": [
                     {
                       "key": "onClick"
@@ -225215,7 +225248,14 @@
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    }
+                  ],
                   "dynamicPropertyPathList": [
                     {
                       "key": "onClick"
@@ -225266,7 +225306,14 @@
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    }
+                  ],
                   "dynamicPropertyPathList": [
                     {
                       "key": "onClick"
@@ -225317,7 +225364,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -225371,7 +225425,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultOptionValue": "ALL",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -225423,7 +225484,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultOptionValue": "ALL",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -225475,7 +225543,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultOptionValue": "ALL",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -225527,7 +225602,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultOptionValue": "ALL",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -225579,7 +225661,14 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 35,
                   "defaultCheckedState": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "AUTO_HEIGHT",
                   "dynamicTriggerPathList": [
                     {
@@ -225688,6 +225777,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.item_name.computedValue"
                     },
                     {
@@ -225749,9 +225850,6 @@
                     },
                     {
                       "key": "primaryColumns.revision.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     },
                     {
                       "key": "isVisible"
@@ -226587,6 +226685,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.item_name.computedValue"
                     },
                     {
@@ -226618,9 +226728,6 @@
                     },
                     {
                       "key": "primaryColumns.strain_id.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     },
                     {
                       "key": "isVisible"
@@ -227111,6 +227218,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.when.computedValue"
                     },
                     {
@@ -227130,9 +227249,6 @@
                     },
                     {
                       "key": "primaryColumns.receipt_id.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     },
                     {
                       "key": "isVisible"
@@ -227438,6 +227554,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
@@ -227495,6 +227617,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -227597,6 +227725,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.when.computedValue"
                     },
                     {
@@ -227619,9 +227759,6 @@
                     },
                     {
                       "key": "primaryColumns.request_id.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     },
                     {
                       "key": "isVisible"
@@ -227957,7 +228094,16 @@
                   "bottomRow": 91,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
                       "key": "text"
+                    },
+                    {
+                      "key": "truncateButtonColor"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -228005,6 +228151,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     }
@@ -228064,6 +228216,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     }
                   ],
@@ -228121,6 +228279,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     }
@@ -228180,6 +228344,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     }
                   ],
@@ -228237,6 +228407,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     }
@@ -228341,6 +228517,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.kind.computedValue"
                     },
                     {
@@ -228369,9 +228557,6 @@
                     },
                     {
                       "key": "primaryColumns.assigned_order.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     }
                   ],
                   "dynamicPropertyPathList": [],
@@ -228766,7 +228951,17 @@
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 127,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -228812,10 +229007,16 @@
                   "defaultOptionValue": "{{ appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || \"\" }}",
                   "dynamicBindingPathList": [
                     {
-                      "key": "sourceData"
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
                     },
                     {
                       "key": "defaultOptionValue"
+                    },
+                    {
+                      "key": "sourceData"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -228875,10 +229076,16 @@
                   "defaultOptionValue": "{{ appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? \"\" }}",
                   "dynamicBindingPathList": [
                     {
-                      "key": "sourceData"
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
                     },
                     {
                       "key": "defaultOptionValue"
+                    },
+                    {
+                      "key": "sourceData"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -228938,6 +229145,12 @@
                   "defaultOptionValue": "{{ appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? \"\" }}",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "defaultOptionValue"
                     }
                   ],
@@ -228994,10 +229207,16 @@
                   "defaultOptionValue": "{{ CatalogMapping.selectedMapping()?.recipe_id || \"\" }}",
                   "dynamicBindingPathList": [
                     {
-                      "key": "sourceData"
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
                     },
                     {
                       "key": "defaultOptionValue"
+                    },
+                    {
+                      "key": "sourceData"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -229055,7 +229274,14 @@
                   "bottomRow": 141,
                   "boxShadow": "none",
                   "defaultOptionValue": "woocommerce",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229109,6 +229335,12 @@
                   "boxShadow": "none",
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.site_key || \"danks.store\" }}",
                   "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
                     {
                       "key": "defaultText"
                     }
@@ -229169,6 +229401,12 @@
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.external_sku || \"\" }}",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "defaultText"
                     }
                   ],
@@ -229227,6 +229465,12 @@
                   "boxShadow": "none",
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.external_product_id || \"\" }}",
                   "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
                     {
                       "key": "defaultText"
                     }
@@ -229287,6 +229531,12 @@
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.external_variation_id || \"\" }}",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "defaultText"
                     }
                   ],
@@ -229345,6 +229595,12 @@
                   "boxShadow": "none",
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.erp_item_code || \"\" }}",
                   "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
                     {
                       "key": "defaultText"
                     }
@@ -229405,6 +229661,12 @@
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.source_key || \"\" }}",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "defaultText"
                     }
                   ],
@@ -229462,7 +229724,14 @@
                   "bottomRow": 148,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229517,7 +229786,14 @@
                   "bottomRow": 148,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229572,7 +229848,14 @@
                   "bottomRow": 148,
                   "boxShadow": "none",
                   "defaultText": "Nos",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229627,7 +229910,14 @@
                   "bottomRow": 148,
                   "boxShadow": "none",
                   "defaultText": "USD",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229682,7 +229972,14 @@
                   "bottomRow": 155,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229737,7 +230034,14 @@
                   "bottomRow": 155,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229792,7 +230096,14 @@
                   "bottomRow": 155,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229846,7 +230157,14 @@
                   "bottomRow": 155,
                   "boxShadow": "none",
                   "defaultOptionValue": "simple",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229897,7 +230215,16 @@
                   "bottomRow": 161,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
                       "key": "text"
+                    },
+                    {
+                      "key": "truncateButtonColor"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -229944,7 +230271,14 @@
                   "bottomRow": 168,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -229998,7 +230332,14 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 168,
                   "defaultCheckedState": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "AUTO_HEIGHT",
                   "dynamicTriggerPathList": [],
                   "isDisabled": false,
@@ -230042,6 +230383,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -230104,6 +230451,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -230164,6 +230517,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -230226,6 +230585,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -230286,6 +230651,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -230348,6 +230719,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -230408,6 +230785,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -230470,6 +230853,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -230531,6 +230920,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -230591,6 +230986,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -230702,7 +231103,17 @@
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 4,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -231225,7 +231636,16 @@
                   "bottomRow": 17,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
                       "key": "text"
+                    },
+                    {
+                      "key": "truncateButtonColor"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -231272,7 +231692,14 @@
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    }
+                  ],
                   "dynamicPropertyPathList": [
                     {
                       "key": "onClick"
@@ -231323,7 +231750,14 @@
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    }
+                  ],
                   "dynamicPropertyPathList": [
                     {
                       "key": "onClick"
@@ -231374,7 +231808,14 @@
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    }
+                  ],
                   "dynamicPropertyPathList": [
                     {
                       "key": "onClick"
@@ -231425,7 +231866,14 @@
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    }
+                  ],
                   "dynamicPropertyPathList": [
                     {
                       "key": "onClick"
@@ -231476,7 +231924,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -231530,7 +231985,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultOptionValue": "ALL",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -231582,7 +232044,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultOptionValue": "ALL",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -231634,7 +232103,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultOptionValue": "ALL",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -231686,7 +232162,14 @@
                   "bottomRow": 30,
                   "boxShadow": "none",
                   "defaultOptionValue": "ALL",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -231738,7 +232221,14 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 35,
                   "defaultCheckedState": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "AUTO_HEIGHT",
                   "dynamicTriggerPathList": [
                     {
@@ -231847,6 +232337,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.item_name.computedValue"
                     },
                     {
@@ -231908,9 +232410,6 @@
                     },
                     {
                       "key": "primaryColumns.revision.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     },
                     {
                       "key": "isVisible"
@@ -232746,6 +233245,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.item_name.computedValue"
                     },
                     {
@@ -232777,9 +233288,6 @@
                     },
                     {
                       "key": "primaryColumns.strain_id.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     },
                     {
                       "key": "isVisible"
@@ -233270,6 +233778,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.when.computedValue"
                     },
                     {
@@ -233289,9 +233809,6 @@
                     },
                     {
                       "key": "primaryColumns.receipt_id.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     },
                     {
                       "key": "isVisible"
@@ -233597,6 +234114,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
@@ -233654,6 +234177,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -233756,6 +234285,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.when.computedValue"
                     },
                     {
@@ -233778,9 +234319,6 @@
                     },
                     {
                       "key": "primaryColumns.request_id.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     },
                     {
                       "key": "isVisible"
@@ -234116,7 +234654,16 @@
                   "bottomRow": 91,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
                       "key": "text"
+                    },
+                    {
+                      "key": "truncateButtonColor"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -234164,6 +234711,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     }
@@ -234223,6 +234776,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     }
                   ],
@@ -234280,6 +234839,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     }
@@ -234339,6 +234904,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     }
                   ],
@@ -234396,6 +234967,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     }
@@ -234500,6 +235077,18 @@
                   "delimiter": ",",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "boxShadow"
+                    },
+                    {
+                      "key": "tableData"
+                    },
+                    {
                       "key": "primaryColumns.kind.computedValue"
                     },
                     {
@@ -234528,9 +235117,6 @@
                     },
                     {
                       "key": "primaryColumns.assigned_order.computedValue"
-                    },
-                    {
-                      "key": "tableData"
                     }
                   ],
                   "dynamicPropertyPathList": [],
@@ -234925,7 +235511,17 @@
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 127,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -234971,10 +235567,16 @@
                   "defaultOptionValue": "{{ appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || \"\" }}",
                   "dynamicBindingPathList": [
                     {
-                      "key": "sourceData"
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
                     },
                     {
                       "key": "defaultOptionValue"
+                    },
+                    {
+                      "key": "sourceData"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -235034,10 +235636,16 @@
                   "defaultOptionValue": "{{ appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? \"\" }}",
                   "dynamicBindingPathList": [
                     {
-                      "key": "sourceData"
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
                     },
                     {
                       "key": "defaultOptionValue"
+                    },
+                    {
+                      "key": "sourceData"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -235097,6 +235705,12 @@
                   "defaultOptionValue": "{{ appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? \"\" }}",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "defaultOptionValue"
                     }
                   ],
@@ -235153,10 +235767,16 @@
                   "defaultOptionValue": "{{ CatalogMapping.selectedMapping()?.recipe_id || \"\" }}",
                   "dynamicBindingPathList": [
                     {
-                      "key": "sourceData"
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
                     },
                     {
                       "key": "defaultOptionValue"
+                    },
+                    {
+                      "key": "sourceData"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -235214,7 +235834,14 @@
                   "bottomRow": 141,
                   "boxShadow": "none",
                   "defaultOptionValue": "woocommerce",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -235268,6 +235895,12 @@
                   "boxShadow": "none",
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.site_key || \"danks.store\" }}",
                   "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
                     {
                       "key": "defaultText"
                     }
@@ -235328,6 +235961,12 @@
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.external_sku || \"\" }}",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "defaultText"
                     }
                   ],
@@ -235386,6 +236025,12 @@
                   "boxShadow": "none",
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.external_product_id || \"\" }}",
                   "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
                     {
                       "key": "defaultText"
                     }
@@ -235446,6 +236091,12 @@
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.external_variation_id || \"\" }}",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "defaultText"
                     }
                   ],
@@ -235504,6 +236155,12 @@
                   "boxShadow": "none",
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.erp_item_code || \"\" }}",
                   "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
                     {
                       "key": "defaultText"
                     }
@@ -235564,6 +236221,12 @@
                   "defaultText": "{{ CatalogMapping.selectedMapping()?.source_key || \"\" }}",
                   "dynamicBindingPathList": [
                     {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
                       "key": "defaultText"
                     }
                   ],
@@ -235621,7 +236284,14 @@
                   "bottomRow": 148,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -235676,7 +236346,14 @@
                   "bottomRow": 148,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -235731,7 +236408,14 @@
                   "bottomRow": 148,
                   "boxShadow": "none",
                   "defaultText": "Nos",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -235786,7 +236470,14 @@
                   "bottomRow": 148,
                   "boxShadow": "none",
                   "defaultText": "USD",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -235841,7 +236532,14 @@
                   "bottomRow": 155,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -235896,7 +236594,14 @@
                   "bottomRow": 155,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -235951,7 +236656,14 @@
                   "bottomRow": 155,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -236005,7 +236717,14 @@
                   "bottomRow": 155,
                   "boxShadow": "none",
                   "defaultOptionValue": "simple",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -236056,7 +236775,16 @@
                   "bottomRow": 161,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
                       "key": "text"
+                    },
+                    {
+                      "key": "truncateButtonColor"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -236103,7 +236831,14 @@
                   "bottomRow": 168,
                   "boxShadow": "none",
                   "defaultText": "",
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [],
                   "dynamicTriggerPathList": [],
@@ -236157,7 +236892,14 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 168,
                   "defaultCheckedState": false,
-                  "dynamicBindingPathList": [],
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
                   "dynamicHeight": "AUTO_HEIGHT",
                   "dynamicTriggerPathList": [],
                   "isDisabled": false,
@@ -236201,6 +236943,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -236263,6 +237011,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -236323,6 +237077,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -236385,6 +237145,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -236445,6 +237211,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -236507,6 +237279,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -236567,6 +237345,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
@@ -236629,6 +237413,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -236690,6 +237480,12 @@
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
                     {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
                       "key": "isDisabled"
                     },
                     {
@@ -236750,6 +237546,12 @@
                   "buttonVariant": "PRIMARY",
                   "disabledWhenInvalid": false,
                   "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "buttonColor"
+                    },
                     {
                       "key": "isDisabled"
                     },
