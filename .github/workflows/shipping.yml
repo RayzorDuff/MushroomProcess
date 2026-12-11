@@ -86,9 +86,12 @@ jobs:
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/072_usps_carrier_provenance.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/072_usps_carrier_provenance.sql
-      - name: Verify grouped TEM pickup on upgraded schema
+      - name: Verify grouped TEM pickup and zero-balance on upgraded schema
         run: |
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/073_usps_pickups.sql
           psql -X -f schema/pgsql/operations/073_pickup_provision.sql
           psql -X -f schema/pgsql/tests/073_usps_pickups.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/071_woo_zero_balance.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/069_shipping_zip_and_print_target.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/068_shipment_operations.sql

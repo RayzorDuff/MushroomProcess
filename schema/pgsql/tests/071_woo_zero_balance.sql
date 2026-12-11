@@ -8,8 +8,8 @@ BEGIN
  INSERT INTO items(item_id,name,category,active)
  VALUES ('FREE-071','Synthetic free order','grain',true) RETURNING nocopk INTO item;
  INSERT INTO locations(name,active,type) VALUES ('Free order storage',true,'Storage') RETURNING nocopk INTO loc;
- IF NOT EXISTS(SELECT 1 FROM locations WHERE name='Shipped') THEN
-  INSERT INTO locations(name,active,type) VALUES ('Shipped',true,'Terminal');
+ IF NOT EXISTS(SELECT 1 FROM public.locations WHERE active AND regexp_replace(lower(name),'[^a-z0-9]','','g')='shipped') THEN
+  INSERT INTO public.locations(name,active,type) VALUES ('Shipped',true,'Terminal');
  END IF;
  INSERT INTO products(product_id,item_id,storage_location_id,use_by) VALUES
  ('PROD-FREE-071-A',item,loc,current_date+10),('PROD-FREE-071-B',item,loc,current_date+10);
