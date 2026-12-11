@@ -5,6 +5,7 @@ No HTTP listener or new printing service. Production requires explicit local and
 import argparse
 from pathlib import Path
 from carriers import USPS
+from pickup import Pickup, run_pickup
 from env_runtime import config_from_file, RuntimeState
 
 
@@ -42,18 +43,26 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file', type=Path, default=Path.home()/'RootedOps/.env')
     parser.add_argument('--environment', required=True, choices=('tem','production'))
+    parser.add_argument('--pickup', action='store_true', help='Process only isolated TEM pickup jobs')
     parser.add_argument('--reconcile-id',help='Retrieve an uncertain original purchase; never repurchase')
     args = parser.parse_args()
+    if args.pickup and (args.reconcile_id or args.environment != "tem"):
+        parser.error("Pickup mode requires TEM and cannot be combined with label recovery")
     import psycopg
     from psycopg.types.json import Jsonb
-    config = config_from_file(args.env_file, worker=True, environment=args.environment)
+    config = config_from_file(args.env_file, worker=True, environment=args.environment, pickup=args.pickup)
     if not config['database_url']:
         parser.error('Private MP_SHIPPING_DATABASE_URL required')
+    pickup_settings = config.pop('pickup', None)
     with RuntimeState(config) as state, psycopg.connect(config['database_url'], autocommit=True) as db:
         def call(packet):
             return db.execute('SELECT public.mp_shipping_worker(%s)', (Jsonb(packet | {'environment': args.environment}),)).fetchone()[0]
         carrier=USPS(config, state=state)
-        if args.reconcile_id:
+        if args.pickup:
+            def pickup_call(packet):
+                return db.execute('SELECT public.mp_pickup_worker(%s)', (Jsonb(packet),)).fetchone()[0]
+            run_pickup(pickup_call, Pickup(carrier, pickup_settings))
+        elif args.reconcile_id:
             box=call({'action':'inspect','id':args.reconcile_id})
             if box['postage'] not in ('purchasing','uncertain'):
                 raise ValueError('Only uncertain/purchasing receipts need carrier retrieval')

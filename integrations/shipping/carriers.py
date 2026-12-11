@@ -87,6 +87,10 @@ class Carrier(Protocol):
     def tracking(self, tracking_number): ...
 
 
+class CarrierHeaders(dict):
+    include_response_headers = False
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         raise ValueError('Carrier redirect refused')
@@ -99,7 +103,8 @@ def transport(method, url, headers, payload=None):
         body = response.read(3 * 1024 * 1024 + 1)
         if len(body) > 3 * 1024 * 1024:
             raise ValueError('Carrier response too large')
-        return response.headers.get('Content-Type', ''), body
+        return (response.headers if getattr(headers, 'include_response_headers', False)
+                else response.headers.get('Content-Type', '')), body
 
 
 def label_response(content_type, body):
@@ -136,7 +141,7 @@ class USPS:
         self.send = state.wrap(send) if state else send
         self.token, self.payment_token = None, None
 
-    def request(self, method, path, payload=None, *, payment=False, purchase_id=None):
+    def request(self, method, path, payload=None, *, payment=False, purchase_id=None, if_match=None, response_headers=False):
         if self.state:
             self.token = self.state.get('oauth')
             self.payment_token = self.state.get('payment')
@@ -149,7 +154,11 @@ class USPS:
             self.payment_token = None
             if self.state:
                 self.state.put('oauth', self.token, result.get('expires_in', 0))
-        headers = {'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json', 'Accept': 'application/json'}
+        headers = CarrierHeaders({
+            'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json', 'Accept': 'application/json'})
+        headers.include_response_headers = response_headers
+        if if_match:
+            headers['If-Match'] = if_match
         if payment:
             if self.payment_token is None:
                 _, raw = self.request('POST', '/payments/v3/payment-authorization', self.config['payment'])
