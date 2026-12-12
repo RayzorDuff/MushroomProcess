@@ -5,6 +5,18 @@ export default {
     return typeof result === 'string' ? JSON.parse(result) : result || {};
   },
   attempts() { return this.result(qShippingAttempts.data).attempts || []; },
+  selectedPath() {
+    const rows = tblPrintQueue.selectedRows || [];
+    return rows.length === 1 ? rows[0].pdf_path || '' : '';
+  },
+  shortPath(path) {
+    const value = String(path || '');
+    return value.length > 36 ? '…' + value.slice(-35) : value;
+  },
+  labelName(kind) {
+    return {carrier: 'Saved carrier label', local_delivery: 'Local delivery label (no postage)',
+      test: 'Internal test label (no postage)'}[kind] || kind;
+  },
   selected() {
     const id = tblShippingAttempts.selectedRow?.queue_id;
     return this.attempts().find(attempt => attempt.queue_id === id) || {};

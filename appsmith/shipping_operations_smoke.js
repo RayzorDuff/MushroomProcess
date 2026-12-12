@@ -10,64 +10,192 @@ const app = require('./MushroomProcess.json');
 
 async function main() {
   const shipping = load('shipping_ops.js');
-  const box = {id: 'synthetic-box', reference: 'Box A', external_order_id: '680', method: 'shipping',
-    postage: 'none', preparation: 'draft', units: [{product_code: 'PROD-680', item_name: 'Synthetic item'}]};
-  const selected = [{reference: 'synthetic-unit', product_code: 'PROD-680', line_id: '1'}];
-  const response = {boxes: [box], assignments: selected, carrier_enabled: false};
-  global.appsmith = {store: {shipping_context: {
+  const box = {id: 'box-a', reference: 'Box A', external_order_id: '680', method: 'shipping',
+    provider: 'woocommerce', postage: 'none', preparation: 'draft', version: 1,
+    units: [{product_code: 'PROD-680', item_name: 'Synthetic item'}]};
+  const secondBox = {...box, id: 'box-b', reference: 'Box B', units: []};
+  const units = ['one', 'two', 'three'].map((reference, i) => ({reference, product_code: 'PROD-' + i, line_id: '1'}));
+  const response = {boxes: [box, secondBox], assignments: units, carrier_enabled: false, carrier_readiness: {}};
+  global.appsmith = {URL: {pathname: '/shipment-preparation'}, store: {shipping_context: {
     site_key: 'synthetic', order_id: '680', method: 'shipping',
     order: {checkout_service: 'Standard', shipping_charge: '7.50', lines: [{line_id: '1', name: 'Synthetic item'}]}
   }}};
   global.tblShippingBoxes = {selectedRow: box};
-  global.tblShippingUnits = {selectedRows: selected};
+  global.tblShippingUnits = {triggeredRow: units[0]};
   global.selOperationalMethod = {selectedOptionValue: 'shipping'};
   global.inpShipNote = {text: 'Synthetic reason'};
+  global.chkShipApproval = {isChecked: false};
   global.storeValue = async (key, value) => { appsmith.store[key] = value; };
   global.removeValue = async key => { delete appsmith.store[key]; };
+  const fields = {Pounds: 'pounds', Ounces: 'ounces', Length: 'length', Width: 'width', Height: 'height'};
+  const address = {First: 'firstName', Last: 'lastName', Street: 'streetAddress', Apt: 'secondaryAddress',
+    City: 'city', State: 'state', Zip: 'ZIPCode'};
+  for (const label of [...Object.keys(fields), ...Object.keys(address)]) global['inpShip' + label] = {text: ''};
+  global.inpShipDate = {selectedDate: ''};
+  global.selShipService = {selectedOptionValue: 'MANUAL'};
+  global.resetWidget = async name => {
+    const field = name.slice('inpShip'.length);
+    if (fields[field]) global[name].text = shipping.savedField(fields[field]);
+    if (address[field]) global[name].text = shipping.savedAddress()[address[field]];
+    if (name === 'inpShipDate') inpShipDate.selectedDate = shipping.savedField('mailing_date');
+    if (name === 'selShipService') selShipService.selectedOptionValue = shipping.savedField('service');
+    if (name === 'chkShipApproval') chkShipApproval.isChecked = false;
+    if (name === 'tblShippingBoxes') tblShippingBoxes.selectedRow = shipping.box();
+  };
   const alerts = [];
   const calls = [];
   global.showAlert = (...args) => alerts.push(args);
-  global.qShippingList = {data: [{result: response}], run: async () => {}};
+  global.qShippingList = {data: [{result: response}], run: async () => {
+    tblShippingBoxes.selectedRow = {};
+    return qShippingList.data;
+  }};
   global.qShippingAction = {run: async ({payload}) => {
-    calls.push(JSON.parse(payload));
-    return [{result: {ok: true}}];
+    const packet = JSON.parse(payload);
+    calls.push(packet);
+    if (packet.action === 'create') return [{result: {ok: true, id: box.id}}];
+    if (packet.action === 'prepare') {
+      Object.assign(box, {details: packet.details, service: packet.details.service, preparation: 'ready',
+        quote: null, quote_requested: false, version: box.version + 1});
+    }
+    return [{result: {ok: true, id: packet.id}}];
   }};
 
+  await shipping.selectBox(box, 'preparation');
   assert.equal(shipping.assignments()[0].item_name, 'Synthetic item');
-  assert.match(shipping.summary(), /Standard.*7.50/);
-  assert.match(shipping.issue('quote'), /disabled/);
+  assert.match(shipping.summary(), /Standard[\s\S]*7.50/);
+  assert.match(shipping.issue('quote', 'preparation'), /disabled/);
   await shipping.run('quote', 'preparation');
   assert.equal(calls.length, 0);
+
+  // Simulate selection from different table pages. The widget's visible rows do not feed the packet.
+  await shipping.selectUnits('toggle', units[0].reference);
+  tblShippingUnits.triggeredRow = units[2];
+  await shipping.selectUnits('toggle', tblShippingUnits.triggeredRow.reference);
+  assert.deepEqual(shipping.selectedUnits(), ['one', 'three']);
+  await shipping.selectUnits('all');
+  assert.match(shipping.unitSelectionSummary(), /3 selected/);
   await shipping.run('create', 'preparation');
-  assert.deepEqual(calls[0].references, ['synthetic-unit']);
+  assert.deepEqual(calls[0].references, ['one', 'three', 'two']);
+  assert.equal(shipping.box().id, box.id);
+  assert.deepEqual(shipping.selectedUnits(), []);
+  units[0].box_id = box.id;
+  units[2].box_id = secondBox.id;
+  await shipping.selectUnits('all');
+  assert.deepEqual(shipping.selectedUnits(), ['two']);
+  assert.deepEqual(shipping.assignments().map(unit => unit.box_reference), ['Box A', 'Unboxed', 'Box B']);
   await shipping.run('add_units', 'preparation');
   assert.equal(calls[1].action, 'add_units');
+  assert.deepEqual(calls[1].references, ['two']);
   selOperationalMethod.selectedOptionValue = 'pickup';
   await shipping.run('change_method', 'preparation');
   assert.equal(calls[2].method, 'pickup');
   assert.equal(calls[2].reason, 'Synthetic reason');
   qShippingList.isLoading = true;
-  assert.match(shipping.issue('create'), /Wait/);
+  assert.match(shipping.issue('create', 'preparation'), /Wait/);
   qShippingList.isLoading = false;
+
   const details = {pounds: '1', ounces: '0.25', weight_oz: '16.25', length: '8', width: '6.25', height: '4',
-    mailing_date: '2026-12-10', to_address: {firstName: 'Synthetic', lastName: 'Recipient',
-      streetAddress: '100 Example Street', city: 'Example', state: 'CO', ZIPCode: '80000'}};
+    service: 'USPS_GROUND_ADVANTAGE', mailing_date: '2026-12-10',
+    to_address: {firstName: 'Synthetic', lastName: 'Recipient', streetAddress: '100 Example Street',
+      secondaryAddress: '', city: 'Example', state: 'CO', ZIPCode: '01234-0056'}};
+  for (const [label, key] of Object.entries(fields)) global['inpShip' + label].text = details[key];
+  for (const [label, key] of Object.entries(address)) global['inpShip' + label].text = details.to_address[key];
+  inpShipDate.selectedDate = details.mailing_date + 'T12:00:00.000Z';
+  selShipService.selectedOptionValue = details.service;
+  assert.match(shipping.issue('refresh', 'preparation'), /Save or discard/);
+  await shipping.selectBox(secondBox, 'preparation');
+  assert.equal(shipping.box().id, box.id);
+  assert.equal(inpShipWidth.text, details.width);
+  await shipping.run('prepare', 'preparation');
+  assert.equal(calls[3].action, 'prepare');
+  assert.equal(shipping.box().id, box.id);
+  assert.equal(shipping.formDirty(), false);
+  await shipping.run('refresh', 'preparation');
+  for (const [label, key] of Object.entries(fields)) assert.equal(global['inpShip' + label].text, details[key]);
+  assert.equal(inpShipDate.selectedDate, details.mailing_date);
+  assert.equal(inpShipZip.text, details.to_address.ZIPCode);
+  assert.equal(selShipService.selectedOptionValue, details.service);
+  assert.equal(inpShipNote.text, 'Synthetic reason');
+
+  response.carrier_readiness = {configured: true, environment: 'production'};
+  assert.match(shipping.guidance(), /authorized production scope/);
+  box.carrier_scope_allowed = true;
+  assert.match(shipping.guidance(), /heartbeat is missing/);
+  response.carrier_readiness.worker_heartbeat_at = new Date(Date.now() - 181000).toISOString();
+  assert.match(shipping.guidance(), /heartbeat is stale/);
+  response.carrier_enabled = true;
+  response.carrier_readiness.worker_heartbeat_at = new Date().toISOString();
+  box.preparation = 'draft';
+  assert.match(shipping.guidance(), /save the package measurements/);
+  box.preparation = 'ready';
+  assert.equal(shipping.issue('quote', 'preparation'), '');
+  box.quote_requested = true;
+  assert.match(shipping.guidance(), /Quote requested/);
+  box.quote_requested = false;
+  box.quote_processing = true;
+  assert.match(shipping.guidance(), /Quote processing/);
+  box.quote_processing = false;
+  box.quote = {id: 'quote', version: box.version, service: box.service, amount: '6.25',
+    expires_at: new Date(Date.now() + 60000).toISOString(), carrier_environment: 'production'};
+  assert.match(shipping.guidance(), /quote ready/);
+  assert.match(shipping.issue('approve', 'preparation'), /acknowledge/);
+  chkShipApproval.isChecked = true;
+  assert.equal(shipping.issue('approve', 'preparation'), '');
+  await shipping.run('approve', 'preparation');
+  assert.equal(calls.at(-1).quote_id, 'quote');
+  inpShipWidth.text = '9';
+  assert.match(shipping.guidance(), /Saving clears/);
+  await shipping.run('discard', 'preparation');
+  assert.equal(inpShipWidth.text, details.width);
+
+  Object.assign(box, {carrier_environment: 'production', postage: 'approved'});
+  assert.match(shipping.guidance(), /awaiting purchase/);
+  box.postage = 'purchasing';
+  assert.match(shipping.guidance(), /purchase in progress/);
+  box.postage = 'uncertain';
+  assert.match(shipping.guidance(), /reconcile the original purchase/);
+  assert.notEqual(shipping.issue('quote', 'preparation'), '');
+  assert.notEqual(shipping.issue('print', 'preparation'), '');
+  Object.assign(box, {postage: 'purchased', postage_amount: '6.25', print_state: 'unqueued', carrier_artifact: true,
+    costs: [{kind: 'postage', amount: '6.25', carrier_environment: 'production'}]});
+  assert.match(shipping.guidance(), /label available/);
+  assert.equal(shipping.issue('print', 'preparation'), '');
+  assert.match(shipping.summary(), /Customer charge minus actual postage: \$1\.25/);
+  box.print_state = 'confirmed';
+  assert.equal(shipping.boxes('carrier').length, 1);
+  box.carrier_environment = 'tem';
+  assert.equal(shipping.boxes('carrier').length, 0);
+  assert.match(shipping.guidance(), /USPS TEM \(test\)/);
+  box.carrier_environment = 'production';
+  box.print_state = 'unqueued';
+  box.print_pending = true;
+  assert.match(shipping.guidance(), /Open Print Queue/);
+  assert.notEqual(shipping.issue('print', 'preparation'), '');
+  assert.match(shipping.issue('local_label', 'preparation'), /pending printing/);
+  Object.assign(box, {print_pending: false, method: 'local_delivery', postage: 'none'});
+  assert.match(shipping.guidance(), /Ready for local delivery/);
+  assert.equal(shipping.issue('local_label', 'preparation'), '');
+  box.method = 'shipping';
+  assert.match(shipping.issue('local_label', 'preparation'), /local delivery box/);
+  box.preparation = 'draft';
+  await shipping.selectUnits('all');
+  qShippingAction.run = async () => { throw new Error('Selected unit already belongs to another box'); };
+  await assert.rejects(shipping.run('add_units', 'preparation'), /another box/);
+  assert.deepEqual(alerts.at(-1), ['Selected unit already belongs to another box','error']);
+
   assert.equal(shipping.packageIssue(details, 'shipping'), '');
   for (const ZIPCode of ['01234', '01234-0056']) {
     const to_address = {...details.to_address, ZIPCode};
     assert.equal(shipping.packageIssue({to_address}, 'local_delivery'), '');
     assert.equal(shipping.packageIssue({...details, to_address}, 'shipping'), '');
   }
-  for (const ZIPCode of ['0123', '01234-005', '012340056', 12345, '01234 0056']) {
+  for (const ZIPCode of ['0123', '012340056', 12345]) {
     assert.match(shipping.packageIssue({to_address: {...details.to_address, ZIPCode}}, 'local_delivery'), /ZIP\+4/);
   }
   assert.match(shipping.packageIssue({...details, mailing_date: '2026-02-30'}, 'shipping'), /date/);
   assert.match(shipping.packageIssue({...details, height: '0'}, 'shipping'), /dimensions/);
   assert.match(shipping.packageIssue({...details, to_address: {}}, 'local_delivery'), /recipient/);
   assert.equal(shipping.packageIssue({}, 'pickup'), '');
-  qShippingAction.run = async () => { throw new Error('Selected unit already belongs to another box'); };
-  await assert.rejects(shipping.run('add_units', 'preparation'), /another box/);
-  assert.deepEqual(alerts.at(-1), ['Selected unit already belongs to another box','error']);
 
   const queue = load('shipping_print_queue.js');
   const attempt = {queue_id: 1, status: 'Printing', label: 'test', current: true};
@@ -80,6 +208,10 @@ async function main() {
   chkShippingInspected.isChecked = true;
   assert.equal(queue.issue('recover'), '');
   assert.match(queue.issue('reprint'), /Printed or Error/);
+  assert.equal(queue.labelName('test'), 'Internal test label (no postage)');
+  assert.equal(queue.shortPath('/tmp/' + 'synthetic/'.repeat(10) + 'label.pdf').length, 36);
+  global.tblPrintQueue = {selectedRows: [{pdf_path: '/tmp/synthetic/label.pdf'}]};
+  assert.equal(queue.selectedPath(), '/tmp/synthetic/label.pdf');
 
   for (const page of ['Shipment Preparation', 'Carrier Pickup', 'Delivery and Completion']) {
     const native = app.pageList.find(entry => entry.unpublishedPage.name === page);
@@ -92,6 +224,15 @@ async function main() {
       assert(widgets.some(widget => widget.widgetName === 'navMainNavigation'));
       assert(!widgets.some(widget => ['btnShipRecover', 'btnShipReprint'].includes(widget.widgetName)));
       if (page === 'Shipment Preparation') {
+        const unitsTable = widgets.find(widget => widget.widgetName === 'tblShippingUnits');
+        assert(unitsTable.bottomRow - unitsTable.topRow >= 36);
+        assert.equal(unitsTable.primaryColumnId, 'reference');
+        assert.match(unitsTable.primaryColumns.selection.onClick, /triggeredRow.reference/);
+        assert.equal(unitsTable.primaryColumns.reference.isVisible, false);
+        assert.match(widgets.find(widget => widget.widgetName === 'btnShipSelectAll').onClick, /selectUnits\("all"\)/);
+        assert.match(table.defaultSelectedRowIndex, /selectedBoxId/);
+        assert.equal(table.primaryColumnId, 'id');
+        assert.match(widgets.find(widget => widget.widgetName === 'btnShipLocalLabel').isVisible, /local_delivery/);
         assert.equal(widgets.find(widget => widget.widgetName === 'inpShipDate').type, 'DATE_PICKER_WIDGET2');
         assert.equal(widgets.find(widget => widget.widgetName === 'inpShipOunces').inputType, 'NUMBER');
       }

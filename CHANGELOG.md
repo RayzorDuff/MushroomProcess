@@ -18,6 +18,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 - Route tray and fresh production labels to the existing Zebra production queue, reserving the shipping printer for separate 4 × 6 media.
 
 - Improve shipment preparation and box membership controls, add non-postage internal labels, and manage shipping confirmation and recovery in Print Queue.
+- Keep shipment selection and saved package details in view, support selection across pages, and show per-box USPS readiness and postage costs (#144).
 
 ## [1.4.0] - 2026-12-03
 

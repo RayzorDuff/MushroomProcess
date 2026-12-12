@@ -280,6 +280,35 @@ print pipeline can still recover and audit them. Restore service using the
 matching reviewed application and resume the webhook after inspecting any
 jobs left in Printing.
 
+#### Shipment Preparation operator controls
+
+Select units with the row buttons. **Select all unboxed** includes every page
+for the open order, including rows outside a table search. Boxed units stay
+visible with their box reference. Create a box from the current selection, or
+add the selection to an eligible draft box for that order.
+
+The selected box remains open after saving the package. **Refresh** requires
+saving pending package edits or using **Discard package edits and reload**.
+Changing package details or reopening the box clears pending and existing
+quotes. Request a fresh quote after saving the updated package. An uncertain
+purchase requires reconciliation under the original purchase identity.
+
+The selected box shows its carrier service and quote. The customer charge is
+shown once per order. Actual postage totals recorded production and manual
+postage across that order's boxes, less recorded refunds. TEM postage is
+excluded from the comparison. **Queue internal test label (no postage)** is
+available under the details toggle. USPS labels use the saved carrier
+artifact, and the local delivery label action is shown for local delivery.
+
+Deploy `076_shipping_operator_readiness.sql` after carrier provenance
+migration 072 and before importing the updated Appsmith export. Use the
+existing shipping datasource and Appsmith identity. To revert the UI, restore
+the saved prior Appsmith export. The additive RPC can remain installed with
+the prior UI. If the database change also needs to be reverted, run
+`schema/pgsql/rollback/076_shipping_operator_readiness.sql` as the migration
+owner after restoring the prior UI. This restores the prior list RPC and
+retains shipment records and carrier receipts.
+
 #### Private Appsmith import acceptance
 
 1. Save a native export of the live app and record the current app identity. Run
