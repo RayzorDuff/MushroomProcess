@@ -15,6 +15,19 @@ The baseline modules and `100_load.sql` are not incremental upgrade commands. `0
 
 Review grant files under `schema/pgsql/operations/` and `schema/pgsql/ops/` with the actual existing role names. Invoker rights require both function execution and appropriate underlying rights. Never grant to PUBLIC or invent a role from a historical example.
 
+## Commerce migration order
+
+After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
+
+1. `074_inventory_commerce_mapping.sql`
+2. `075_dried_weight_eligibility.sql`
+3. `076_shipping_operator_readiness.sql`
+4. `077_preserve_disabled_order_holds.sql`
+
+Migration 075 recognizes the exact reviewed correction already installed in production. Migration 076 requires carrier provenance from 072. Migration 077 requires the 074 mapping tables and the exact recorded 059 ingestion definition. It preserves existing holds for unchanged admitted orders after disablement. Verify shipping and catalog role grants and the inventory ledger before resuming writers or importing the canonical Appsmith application. Apply the catalog role provision and verification scripts separately from the migrations.
+
+Restore the previous Appsmith export and pause the new writers for application rollback. Retain catalog state, reservations and receipts. The optional 076 rollback restores the previous shipping list RPC after restoring the prior UI. The 075 weight correction and the 077 disabled-line hold protection remain forward-only.
+
 ## Verify and roll back deliberately
 
 Use isolated synthetic fixtures for mutation tests. On the real installation inspect existing identities, read-only page loads, schema compatibility, workflow authentication and intended origins first. Do not repeat a completed physical assignment or sale as acceptance.
