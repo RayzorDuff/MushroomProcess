@@ -151,6 +151,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
     children[:] = [w for w in children if w['widgetName'] not in {
         'navMainNavigation', 'txtActionEligibility', 'btnShipQueue', 'btnShipMethod',
         'btnShipLocalLabel', 'btnShipTestLabel',
+        'inpManualPickupDate', 'inpManualPickupConfirmation', 'btnManualPickupLink',
         'btnShipSelectAll', 'btnShipClearUnits', 'txtShipUnitCount', 'btnShipDiscardPackage',
         'chkShipIdle', 'btnShipConfirm', 'btnShipReprint', 'btnShipRecover', 'txtPickupManual',
     }]
@@ -273,7 +274,21 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
         bind(named(children, 'btnShipPrint'), 'text',
              'ShippingOps.box().carrier_environment === "tem" ? "Queue TEM label (test)" : "Queue saved carrier label"')
     elif stage == 'carrier':
-        actions.update(btnShipNote='note', btnShipHandover='handover')
+        actions.update(btnShipNote='manual_pickup', btnShipHandover='handover')
+        for name, label, example in (
+            ('inpManualPickupDate', 'Pickup / drop-off date', 'YYYY-MM-DD'),
+            ('inpManualPickupConfirmation', 'Pickup confirmation / drop-off details', ''),
+        ):
+            field = clone(named(children, 'inpShipNote'), page, name, label=label, labelText=label,
+                          defaultText='', placeholderText=example)
+            children.append(field)
+        link = clone(button, page, 'btnManualPickupLink', text='Open USPS manual pickup')
+        bind(link, 'onClick', 'navigateTo("https://tools.usps.com/schedule-pickup-steps.htm", {}, "NEW_WINDOW")',
+             'dynamicTriggerPathList')
+        children.append(link)
+        named(children, 'btnShipNote')['text'] = 'Save pickup / drop-off record'
+        named(children, 'inpShipNote').update(label='Actual carrier handover evidence',
+                                             labelText='Actual carrier handover evidence')
     else:
         actions.update(btnShipLocal='handover', btnShipDelivered='delivered', btnShipException='note')
     for name, action in actions.items():
@@ -281,8 +296,11 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
         bind(widget, 'onClick', f'ShippingOps.run("{action}", "{stage}")', 'dynamicTriggerPathList')
         bind(widget, 'isDisabled', f'!!ShippingOps.issue("{action}", "{stage}")')
         bind(widget, 'tooltip', f'ShippingOps.issue("{action}", "{stage}")')
-    bind(hint, 'text', 'ShippingOps.guidance()' if stage == 'preparation' else
-         f'ShippingOps.issue("handover", "{stage}") || "Record actual handover when it occurs."')
+    bind(hint, 'text', {
+        'preparation': 'ShippingOps.guidance()',
+        'carrier': 'ShippingOps.carrierGuidance()',
+        'delivery': 'ShippingOps.issue("handover", "delivery") || "Record actual handover when it occurs."',
+    }[stage])
     rows = [
         (4, ['txtShippingTitle']), (5, ['navMainNavigation']),
         (5, [f'btnStage{i}' for i in range(4)]), (5, list(COMMON_ACTIONS) + ['btnShipQueue']),
@@ -303,8 +321,11 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
             (7, ['inpManualCarrier', 'inpManualService', 'inpManualTracking', 'inpManualAmount', 'inpManualReceipt']),
             (5, ['btnShipManual', 'btnShipCancel', 'btnShipVariance', 'btnShipRelease']),
         ]
+    elif stage == 'carrier':
+        rows += [(5, ['btnManualPickupLink']), (7, ['inpManualPickupDate', 'inpManualPickupConfirmation']),
+                 (5, ['btnShipNote']), (7, ['inpShipNote']), (5, ['btnShipHandover'])]
     else:
-        rows += [(7, ['inpShipNote']), (5, [name for name in actions if name not in COMMON_ACTIONS and name != 'btnShipQueue'])]
+        rows += [(7, ['inpShipNote']), (5, ['btnShipLocal', 'btnShipDelivered', 'btnShipException'])]
     rows.append((5, ['chkShipDetails']))
     if stage == 'preparation':
         rows.append((6, ['btnShipTestLabel']))
@@ -448,7 +469,8 @@ def update_print_queue(app, root, layout, state, prep_root):
                      ') || (tblPrintQueue.selectedRows || []).some(row => row.source_kind === "shipping")')
     children[:] = [w for w in children if w['widgetName'] not in {
         'txtShippingAttempts', 'tblShippingAttempts', 'chkShippingInspected', 'chkPQShowPath', 'txtPQSelectedPath',
-        'btnShippingOpen', 'btnShippingReload', 'btnShippingReprint', 'btnShippingRecover', 'btnShippingConfirm'
+        'btnShippingOpen', 'btnShippingReload', 'btnShippingReprint', 'btnShippingRecover', 'btnShippingConfirm',
+        'txtShippingAttemptsStatus', 'btnShippingPreparation', 'btnShippingCarrierPickup'
     }]
     top = max(w['bottomRow'] for w in children) + 2
     path_toggle = clone(widgets['chkPQClearError'], 'Print Queue', 'chkPQShowPath',
@@ -466,6 +488,11 @@ def update_print_queue(app, root, layout, state, prep_root):
     bind(title, 'text', '"Shipping attempts · " + (ShippingPrintQueue.context().box || "Select one shipping job above")')
     place(title, top, 5, 0, 64)
     children.append(title)
+    status = clone(title, 'Print Queue', 'txtShippingAttemptsStatus')
+    bind(status, 'text', 'ShippingPrintQueue.status()')
+    place(status, top + 6, 6, 0, 64)
+    children.append(status)
+    top += 7
     table = clone(base_table, 'Print Queue', 'tblShippingAttempts', multiRowSelection=False,
                   defaultSelectedRowIndex=-1, defaultSelectedRowIndices=[], onRowSelected='', primaryColumnId='queue_id')
     table['dynamicTriggerPathList'] = []
@@ -498,12 +525,22 @@ def update_print_queue(app, root, layout, state, prep_root):
             bind(widget,'isDisabled','qShippingAttempts.isLoading || qShippingManage.isLoading')
         place(widget, top + 37, 6, i * 12, i * 12 + 12)
         children.append(widget)
-    root['bottomRow'] = max(root['bottomRow'], (top + 44) * 10)
+    for index, (suffix, page) in enumerate((('Preparation', 'Shipment Preparation'), ('CarrierPickup', 'Carrier Pickup'))):
+        button = clone(template, 'Print Queue', 'btnShipping' + suffix, text=page)
+        bind(button, 'onClick', f'ShippingPrintQueue.stage("{page}")', 'dynamicTriggerPathList')
+        bind(button, 'isVisible', '!!ShippingPrintQueue.context().id')
+        place(button, top + 44, 5, index * 20, (index + 1) * 20)
+        children.append(button)
+    root['bottomRow'] = max(root['bottomRow'], (top + 50) * 10)
     query = next(action[state.replace('Page','Action')] for action in app['actionList']
                  if action['id']=='Print Queue_qShippingAttempts')
-    if not any(entry['id']=='Print Queue_qShippingAttempts' for group in layout['layoutOnLoadActions'] for entry in group):
-        layout['layoutOnLoadActions'].append([dict(id='Print Queue_qShippingAttempts', name='qShippingAttempts',
-            pluginType='DB', timeoutInMillisecond=20000, confirmBeforeExecute=False, jsonPathKeys=query['jsonPathKeys'])])
+    for group in layout['layoutOnLoadActions']:
+        for entry in group:
+            if entry['id'] == 'Print Queue_qShippingAttempts':
+                entry['jsonPathKeys'] = query['jsonPathKeys']
+                return
+    layout['layoutOnLoadActions'].append([dict(id='Print Queue_qShippingAttempts', name='qShippingAttempts',
+        pluginType='DB', timeoutInMillisecond=20000, confirmBeforeExecute=False, jsonPathKeys=query['jsonPathKeys'])])
 
 
 def update_admission_actions(app):
@@ -581,7 +618,8 @@ def render_operations(original):
     for query, body in {
         'qShippingManage': action_template['unpublishedAction']['actionConfiguration']['body'],
         'qShippingAttempts': """WITH scope AS (SELECT {{ JSON.stringify(this.params?.queue_id ? {queue_id: this.params.queue_id} : (appsmith.store.shipping_print_context || {})) }}::jsonb AS packet)
-SELECT CASE WHEN packet ? 'id' OR packet ? 'queue_id'
+SELECT CASE WHEN NULLIF(packet->>'id', '') IS NOT NULL
+                  OR NULLIF(packet->>'queue_id', '') IS NOT NULL
   THEN public.mp_shipping_action(packet || jsonb_build_object('action','attempts',
        'operator',{{ String(appsmith.user.email || appsmith.user.name || '') }}::text))
   ELSE '{}'::jsonb END AS result FROM scope;""",
@@ -590,12 +628,15 @@ SELECT CASE WHEN packet ? 'id' OR packet ? 'queue_id'
         action = next((item for item in app['actionList'] if item['id']==identity), None)
         if action is None:
             action = copy.deepcopy(action_template)
-            configure_query(action, query, 'Print Queue', body)
-            if query == 'qShippingAttempts':
-                for state in ('unpublishedAction', 'publishedAction'):
-                    action[state]['runBehaviour'] = 'AUTOMATIC'
-                    action[state]['userSetOnLoad'] = True
             app['actionList'].append(action)
+        if query == 'qShippingAttempts':
+            # Bare PostgreSQL question-mark operators are JDBC parameter markers.
+            configure_query(action, query, 'Print Queue', body)
+            for state in ('unpublishedAction', 'publishedAction'):
+                action[state]['runBehaviour'] = 'AUTOMATIC'
+                action[state]['userSetOnLoad'] = True
+        elif action['id'] != identity:
+            configure_query(action, query, 'Print Queue', body)
     if not any(action['id'] == 'Carrier Pickup_qCarrierPickup' for action in app['actionList']):
         pickup_query = copy.deepcopy(action_template)
         configure_query(pickup_query, 'qCarrierPickup', 'Carrier Pickup', """SELECT public.mp_pickup_operator(

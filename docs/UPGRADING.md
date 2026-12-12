@@ -28,6 +28,18 @@ Migration 075 recognizes the exact reviewed correction already installed in prod
 
 Restore the previous Appsmith export and pause the new writers for application rollback. Retain catalog state, reservations and receipts. The optional 076 rollback restores the previous shipping list RPC after restoring the prior UI. The 075 weight correction and the 077 disabled-line hold protection remain forward-only.
 
+### Shipping operator correction (#127)
+
+After confirming the shipping schema through migration 078, apply only the new confirmation retry migration as the migration owner:
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/079_shipping_print_confirmation_retry.sql
+```
+
+Back up the live Appsmith export, then import the reviewed canonical export into the existing application. Verify the restricted `mushroomprocess-shipping` and existing Print Queue datasource bindings before publishing. Retain the currently installed carrier and print worker configuration.
+
+Open the saved box from Shipment Preparation, select its current Printed attempt, inspect the existing physical label and confirm output. In Carrier Pickup, record the manual pickup or drop-off date and confirmation. Record actual carrier handover separately after custody transfers. A pending postage acknowledgment is visible in the box summary and costs table.
+
 ## Verify and roll back deliberately
 
 Use isolated synthetic fixtures for mutation tests. On the real installation inspect existing identities, read-only page loads, schema compatibility, workflow authentication and intended origins first. Do not repeat a completed physical assignment or sale as acceptance.

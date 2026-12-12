@@ -187,7 +187,25 @@ class NativeShippingExport(unittest.TestCase):
             self.assertEqual(widgets['selPickupDate']['type'], 'SELECT_WIDGET')
             self.assertIn('CarrierPickup.run("schedule")', widgets['btnPickupSchedule']['onClick'])
             self.assertIn('ShippingOps.run("handover"', widgets['btnShipHandover']['onClick'])
-            self.assertIn('ShippingOps.run("note"', widgets['btnShipNote']['onClick'])
+            self.assertIn('ShippingOps.run("manual_pickup"', widgets['btnShipNote']['onClick'])
+            self.assertIn('https://tools.usps.com/schedule-pickup-steps.htm', widgets['btnManualPickupLink']['onClick'])
+
+    def test_attempts_match_jdbc_bindings_on_load_and_refresh(self):
+        import re
+        query = next(a for a in self.app['actionList'] if a['id'] == 'Print Queue_qShippingAttempts')
+        page = next(p for p in self.app['pageList'] if p['unpublishedPage']['name'] == 'Print Queue')
+        for side in ('published', 'unpublished'):
+            action = query[side + 'Action']
+            configuration = action['actionConfiguration']
+            body = configuration['body']
+            self.assertTrue(configuration['pluginSpecifiedTemplates'][0]['value'])
+            self.assertEqual(re.findall(r'\{\{(.*?)\}\}', body), action['jsonPathKeys'])
+            self.assertEqual(len(action['jsonPathKeys']), 2)
+            self.assertNotIn('?', re.sub(r'\{\{.*?\}\}', '', body))
+            layout = page[side + 'Page']['layouts'][0]
+            load, = [entry for group in layout['layoutOnLoadActions'] for entry in group
+                     if entry['id'] == query['id']]
+            self.assertEqual(load['jsonPathKeys'], action['jsonPathKeys'])
 
     def test_restricted_queries_and_collection_source(self):
         actions={a['id']:a for a in self.app['actionList']}

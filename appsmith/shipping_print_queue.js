@@ -4,7 +4,22 @@ export default {
     const result = rows?.[0]?.result;
     return typeof result === 'string' ? JSON.parse(result) : result || {};
   },
-  attempts() { return this.result(qShippingAttempts.data).attempts || []; },
+  attempts() {
+    if (appsmith.store.shipping_print_error) return [];
+    return this.result(qShippingAttempts.data).attempts || [];
+  },
+  status() {
+    if (qShippingAttempts.isLoading) return 'Loading shipping attempts…';
+    if (appsmith.store.shipping_print_error) return appsmith.store.shipping_print_error;
+    if (!this.context().id) return 'Select one shipping job above or open a box from Shipment Preparation.';
+    const response = this.result(qShippingAttempts.data);
+    if (response.id !== this.context().id) return 'Shipping attempts could not be loaded. Select Refresh attempts to retry.';
+    return this.attempts().length ? 'Select the current Printed attempt and inspect the existing physical output.' :
+      'No shipping attempts are recorded for this box.';
+  },
+  stage(page) {
+    return navigateTo(page, this.context().id ? {box_id: this.context().id} : {}, 'SAME_WINDOW');
+  },
   selectedPath() {
     const rows = tblPrintQueue.selectedRows || [];
     return rows.length === 1 ? rows[0].pdf_path || '' : '';
@@ -49,10 +64,14 @@ export default {
       if (response.id) await storeValue('shipping_print_context', {
         id: response.id, site_key: response.site_key, box: response.box
       }, false);
+      await removeValue('shipping_print_error');
       await resetWidget('chkShippingInspected', true);
       return response;
     } catch (error) {
-      showAlert(error?.message || String(error), 'error');
+      const message = 'Could not load shipping attempts. Select Refresh attempts or reopen the shipping job. ' +
+        (error?.message || String(error));
+      await storeValue('shipping_print_error', message, false);
+      showAlert(message, 'error');
       throw error;
     }
   },
