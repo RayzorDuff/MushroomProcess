@@ -1,5 +1,8 @@
 \set ON_ERROR_STOP on
 BEGIN;
+\if :{?verify_confirmation_retry}
+SET LOCAL mp_shipping_test.confirmation_retry = 'on';
+\endif
 DO $$
 DECLARE env text; b uuid; claim jsonb; context jsonb; receipt jsonb; other uuid; operator_packet jsonb;
 BEGIN
@@ -55,6 +58,17 @@ BEGIN
   PERFORM public.mp_shipping_print(claim||'{"action":"result","daemon":"synthetic-jadens","result":"submitted"}');
   PERFORM public.mp_shipping_action(operator_packet||'{"action":"confirm_print"}');
   IF (SELECT print_state FROM public.mp_shipping_boxes WHERE id=b) <> 'confirmed' THEN RAISE EXCEPTION 'Print confirmation missing'; END IF;
+  IF current_setting('mp_shipping_test.confirmation_retry',true)='on' THEN
+   operator_packet:=operator_packet||jsonb_build_object('action','confirm_print','queue_id',claim->'queue_id');
+   IF (public.mp_shipping_action(operator_packet)->>'duplicate') IS DISTINCT FROM 'true'
+    OR (SELECT count(*) FROM public.mp_shipping_audit WHERE box_id=b AND action='confirm_print')<>1 THEN
+    RAISE EXCEPTION 'Confirmation retry changed the existing receipt';
+   END IF;
+   BEGIN
+    PERFORM public.mp_shipping_action(operator_packet||'{"queue_id":-1}');
+    RAISE data_exception USING MESSAGE='Expected stale print attempt refusal';
+   EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Select the latest carrier attempt' THEN RAISE; END IF; END;
+  END IF;
   IF env='tem' THEN
    BEGIN
     UPDATE public.mp_shipping_boxes SET handover_at=now() WHERE id=b;

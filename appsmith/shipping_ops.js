@@ -7,8 +7,7 @@ export default {
   boxes(stage) {
     const boxes = this.result(qShippingList.data).boxes || [];
     if (stage === 'preparation') return boxes.filter(box => !box.handover_at);
-    if (stage === 'carrier') return boxes.filter(box => box.method === 'shipping' && !box.handover_at &&
-      box.preparation === 'ready' && this.handoverPostage(box));
+    if (stage === 'carrier') return boxes.filter(box => box.method === 'shipping' && !box.handover_at);
     if (stage === 'delivery') return boxes.filter(box => box.handover_at ||
       (box.method !== 'shipping' && box.preparation === 'ready'));
     return boxes;
@@ -20,11 +19,11 @@ export default {
   },
   scope() {
     const {site_key, order_id} = this.context();
-    return JSON.stringify([appsmith.URL?.pathname, site_key, order_id]);
+    return JSON.stringify([appsmith.URL?.pathname, site_key, order_id, appsmith.URL?.queryParams?.box_id]);
   },
   selectedBoxId() {
     const selection = appsmith.store.shipping_selected_box;
-    return selection?.scope === this.scope() ? selection.id : '';
+    return selection?.scope === this.scope() ? selection.id : appsmith.URL?.queryParams?.box_id || '';
   },
   box() { return this.boxes().find(box => box.id === this.selectedBoxId()) || {}; },
   assignments() {
@@ -49,7 +48,47 @@ export default {
     await storeValue('shipping_selected_box', {scope: this.scope(), id: row.id}, false);
     if (stage === 'preparation') await this.resetPackage();
   },
-  async refresh() { return qShippingList.run(); },
+  async refresh() {
+    try {
+      const rows = await qShippingList.run();
+      await removeValue('shipping_list_error');
+      return rows;
+    } catch (error) {
+      const message = 'Could not load packages. Refresh package states to retry. ' + (error?.message || String(error));
+      await storeValue('shipping_list_error', {scope: this.scope(), message}, false);
+      showAlert(message, 'error');
+      throw error;
+    }
+  },
+  carrierGuidance() {
+    if (qShippingList.isLoading) return 'Loading packages…';
+    const error = appsmith.store.shipping_list_error;
+    if (error?.scope === this.scope()) return error.message;
+    if (!this.context().site_key) return 'Open an order in Product Fulfillment.';
+    if (!qShippingList.data?.length) return 'Package states could not be loaded. Refresh package states to retry.';
+    if (!this.boxes('carrier').length) return 'No shipping boxes awaiting handover in this order or facility queue.';
+    if (!this.box().id) return 'Select a shipping box to check pickup eligibility.';
+    return this.pickupIssue(this.box()) || 'Ready for manual pickup or drop-off. Record actual carrier handover after the carrier takes custody.';
+  },
+  pickupIssue(box) {
+    if (box.method !== 'shipping' || box.handover_at) return 'Select a shipping box awaiting handover.';
+    if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package measurements and add assigned units.';
+    if (box.print_pending) return 'Resolve the pending print in Print Queue.';
+    if (box.postage === 'purchased' && box.carrier_environment === 'production') {
+      if (box.last_error) return 'Resolve the carrier charge or label error in Shipment Preparation.';
+      if (box.print_state !== 'confirmed') return 'Open this box in Print Queue and confirm the physical label.';
+    }
+    return this.handoverPostage(box) ? '' : 'Record actual manual postage or use a confirmed production carrier label.';
+  },
+  manualPickupIssue(box) {
+    const blocker = this.pickupIssue(box);
+    if (blocker) return blocker;
+    const date = inpManualPickupDate.text?.trim() || '';
+    const parsed = new Date(date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== date) return 'Enter the pickup or drop-off date as YYYY-MM-DD.';
+    return inpManualPickupConfirmation.text?.trim() ? '' : 'Enter the pickup confirmation or drop-off details.';
+  },
   async resetPackage() {
     await Promise.all(['inpShipPounds', 'inpShipOunces', 'inpShipLength', 'inpShipWidth', 'inpShipHeight',
       'inpShipFirst', 'inpShipLast', 'inpShipStreet', 'inpShipApt', 'inpShipCity', 'inpShipState',
@@ -90,6 +129,7 @@ export default {
     }
     if (!box.id) return 'Select a box.';
     if (action === 'queue') return '';
+    if (action === 'manual_pickup') return this.manualPickupIssue(box);
     const editable = !box.handover_at && box.postage === 'none';
     const ready = box.preparation === 'ready';
     const draft = editable && !ready && !box.print_pending;
@@ -130,9 +170,7 @@ export default {
     }
     if (action === 'handover') {
       if (!ready || !box.units?.length || box.handover_at || box.print_pending) return 'Select a prepared box with contents, awaiting handover and with no pending print.';
-      if (stage === 'carrier' && (box.method !== 'shipping' || !this.handoverPostage(box))) {
-        return 'Record manual postage or confirm a production carrier label.';
-      }
+      if (stage === 'carrier' && this.pickupIssue(box)) return this.pickupIssue(box);
       if (stage === 'delivery' && box.method === 'shipping') return 'Record shipping handover in Carrier Pickup.';
     }
     if (action === 'delivered' && (!box.handover_at || box.delivered_at)) return 'Select a handed-over box awaiting delivery confirmation.';
@@ -326,6 +364,9 @@ export default {
           (this.currentQuote(box) ? '' : ' (no longer current)')] : [])
       ] : []),
       'Contents: ' + (contents.join('; ') || 'No units'),
+      ...(box.pickup_note ? ['Pickup / drop-off record: ' + box.pickup_note] : []),
+      ...(box.costs?.length ? ['Postage accounting: ' + (box.costs.every(event => event.acknowledged_at)
+        ? 'Acknowledged' : 'Awaiting ledger acknowledgment. See costs for event details.')] : []),
       ...(box.last_error ? [box.last_error] : [])
     ].join('\n');
   },
@@ -367,7 +408,7 @@ export default {
     try {
       return await this.dispatch(action, stage);
     } catch (error) {
-      if (['refresh', 'discard', 'facility'].includes(action)) showAlert(error?.message || String(error), 'error');
+      if (action === 'discard') showAlert(error?.message || String(error), 'error');
       throw error;
     } finally {
       await removeValue('shipping_busy');
@@ -390,6 +431,8 @@ export default {
     if (action === 'add_units') return this.units();
     if (action === 'prepare') return this.prepare();
     if (action === 'manual') return this.manual();
+    if (action === 'manual_pickup') return this.action('note', {reason:
+      inpManualPickupDate.text.trim() + ' · ' + inpManualPickupConfirmation.text.trim()});
     if (action === 'approve') return this.approve();
     if (action === 'local_label' || action === 'test_label') {
       return this.action('internal_label', {kind: action === 'local_label' ? 'local_delivery' : 'test'});
@@ -429,5 +472,5 @@ export default {
     await storeValue('shipping_context', {...this.context(), order_id: ''}, false);
     return this.refresh();
   },
-  async stage(page) { return navigateTo(page, {}, 'SAME_WINDOW'); }
+  async stage(page) { return navigateTo(page, this.box().id ? {box_id: this.box().id} : {}, 'SAME_WINDOW'); }
 };

@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Restore existing shipping attempts in Print Queue, make physical confirmation retry-safe, and record manual carrier pickup separately from handover (#127).
+
 - Add the Inventory & Commerce Mapping workspace, restricted catalog roles and guarded lifecycle operations. Retain admitted orders and existing holds during listing disablement.
 - Record the installed nominal one-ounce dried mushroom eligibility rule in migration 075.
 - Preserve the selected shipment and saved package details, show per-box postage readiness and enable queueing of eligible purchased labels.
