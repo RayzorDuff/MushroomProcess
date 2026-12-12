@@ -685,3 +685,29 @@ or altering the `058`/`059` shared-pool inventory functions.
 Apply `074_inventory_commerce_mapping.sql` and `077_preserve_disabled_order_holds.sql` in the coordinated sequence in [Upgrading](../UPGRADING.md#commerce-migration-order). A mismatch with the recorded 059 ingestion definition stops migration 077 for review. Provision and verify the restricted 074 roles separately. Before enabling any writer, verify the 24 identities, remote quantities and current reservations. Do not grant direct table writes to catalog roles.
 
 Stock and editorial publishers hold transaction advisory lock 520075 on a dedicated session through readback. Lifecycle changes take 520075 then 520074 then inventory lock 520052. Admission takes shared 520074 before inventory. Stock receipts require the observed mapping_revision per result and a newer stock revision. A disabled target needs verified zero stock to drain. Keep existing holds until cancellation or handoff. An unchanged order may progress after disablement. New sales cannot claim the disabled listing. Pause writers on uncertainty and reconcile receipts before retry. Preserve both migrations and all ledger history during application rollback.
+
+### Reviewed carrier scope invocation (078)
+
+After installing migration 078, grant the dedicated scope login access with
+`schema/pgsql/operations/078_shipping_carrier_scope_grants.sql`. Keep it distinct
+from worker, shipment operator and printer logins. Configure its private libpq
+service and set `MP_REVIEWED_DATABASE` to the verified target name. This identity
+can evaluate readiness, arm one prepared and confirmed Woo shipment for at
+most 24 hours, and drain that same box. It cannot approve the quote or call the
+carrier worker.
+
+```sh
+bash scripts/shipping_carrier_scope.sh status
+bash scripts/shipping_carrier_scope.sh arm "$REVIEWED_BOX" "$REVIEWED_WOO_ORDER" "$EXPIRY_WITH_TIMEZONE" "$APPROVAL_REFERENCE"
+bash scripts/shipping_carrier_scope.sh drain "$REVIEWED_BOX" "$DRAIN_REASON"
+```
+
+Host worker activation remains a separately approved step. Wait for a fresh
+heartbeat, request a quote, and explicitly approve its exact scope and amount
+through Shipment Preparation. Drain the database scope before stopping intake
+to the service. Drain prevents new claims and clears unclaimed approvals and
+quotes. In-flight purchases keep their receipt and recovery identity. Verify
+carrier reconciliation before any new scope when the drain reports an unresolved
+carrier effect. Review the restored carrier configuration and keep the timer
+disabled on restore targets. Migration 078 preserves any pre-existing legacy
+scope so its owner can drain it explicitly.
