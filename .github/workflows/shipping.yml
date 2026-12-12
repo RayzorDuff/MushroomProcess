@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           for f in schema/pgsql/0*.sql; do
             case "$f" in
-              *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql) continue ;;
+              *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql|*078_shipping_carrier_scope.sql) continue ;;
             esac
             psql -X -v ON_ERROR_STOP=1 -f "$f"
           done
@@ -117,10 +117,11 @@ jobs:
       - name: Verify shipping operator readiness on the upgraded schema
         run: |
           set -euo pipefail
-          for migration in 074_inventory_commerce_mapping 075_dried_weight_eligibility 076_shipping_operator_readiness 077_preserve_disabled_order_holds; do
+          for migration in 074_inventory_commerce_mapping 075_dried_weight_eligibility 076_shipping_operator_readiness 077_preserve_disabled_order_holds 078_shipping_carrier_scope; do
             psql -X -v ON_ERROR_STOP=1 -f "schema/pgsql/$migration.sql"
           done
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/076_shipping_operator_readiness.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/078_shipping_carrier_scope.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/066_shipping_verify_roles.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_provision.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_verify_roles.sql
