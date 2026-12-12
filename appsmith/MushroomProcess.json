@@ -293,7 +293,7 @@
       "publishedCollection": {
         "actions": [],
         "archivedActions": [],
-        "body": "export default {\n  order() { return appsmith.store.woo_order || {}; },\n  line() { return this.lines().find(r => String(r.line_id) === String(appsmith.store.woo_line_id)) || {}; },\n  orders() { return appsmith.store.woo_orders || []; },\n  lines() {\n    return (this.order().lines || []).map(line => ({...line,\n      assigned: (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length,\n      remaining: Math.max(0, Number(line.quantity) - (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length)\n    }));\n  },\n  assigned() {\n    const order = this.order();\n    return (order.assigned_units || [])\n      .filter(unit => !appsmith.store.woo_line_id || String(unit.line_id) === String(appsmith.store.woo_line_id))\n      .map(unit => {\n        const line = (order.lines || []).find(line => String(line.line_id) === String(unit.line_id));\n        return {...unit, name: line?.name || unit.name, strain: unit.strain || unit.species_strain};\n      });\n  },\n  canAssign() { return !!this.order().confirmed && this.line().remaining > 0 && !appsmith.store.woo_busy && !this.order().review_required; },\n  progress() {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  },\n  async loadOrders() {\n    if (appsmith.store.woo_busy) return;\n    const response = await apiWooOrders.run();\n    if (!Array.isArray(response?.orders)) throw new Error('Woo order list did not return orders.');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_orders', response.orders);\n    if (response.truncated) showAlert('Showing the newest 100 Woo orders. Older orders remain accessible in WordPress.','info');\n    const selected = response.orders.find(r => String(r.order_id) === String(this.order().order_id));\n    await storeValue('woo_order', selected || {});\n    if (!selected || !(selected.lines || []).some(l=>String(l.line_id)===String(appsmith.store.woo_line_id))) await storeValue('woo_line_id','');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_candidates', []);\n    return response;\n  },\n  async selectOrder(row) {\n    if (appsmith.store.woo_busy) return;\n    // Table selectedRow may omit nested line items; always resolve the complete record.\n    const selected=this.orders().find(r=>String(r.order_id)===String(row?.order_id));\n    await storeValue('woo_order', selected || {});\n    await storeValue('woo_line_id','');\n    await storeValue('woo_candidates', []);\n    await resetWidget('inpWooScan', true);\n    await resetWidget('tblWooLines', true);\n    await resetWidget('selWooMethod', true);\n  },\n  async selectLine(row) {\n    if (appsmith.store.woo_busy) return;\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_line_id', String(row?.line_id || ''));\n    await resetWidget('inpWooScan', true);\n    return this.search('');\n  },\n  async search(query) {\n    if (!this.canAssign()) { await storeValue('woo_candidates', []); return; }\n    const orderId=this.order().order_id, lineId=this.line().line_id;\n    const term=String(query ?? inpWooScan.text ?? '').trim();\n    const token=Date.now().toString(36)+Math.random().toString(36);\n    await storeValue('woo_search_token',token,false);\n    const rows=await qWooInventorySearch.run({external_order_id:String(orderId),line_id:String(lineId),query:term});\n    if (appsmith.store.woo_search_token!==token) return;\n    const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;\n    if (String(this.order().order_id)!==String(orderId) || String(this.line().line_id)!==String(lineId)) return;\n    if (response?.ok !== true) throw new Error('Could not search eligible inventory.');\n    await storeValue('woo_candidates', response.products || []);\n    if (!response.products?.length) showAlert('No eligible matching inventory for this purchased item.','info');\n    await resetWidget('tblWooCandidates', true);\n    if (response.has_more) showAlert('Showing 50 matches. Enter more of the product number or name.','info');\n    return response;\n  },\n  parseCode(value) {\n    const code=decodeURIComponent(String(value || '').trim()).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n    if (!code) throw new Error('Scan a Product or whole Lot QR, or select a matching search result.');\n    return code[0];\n  },\n  async scan(value) {\n    if (!this.canAssign()) return showAlert('Select an order and an item with remaining units first.','warning');\n    return this.assign(this.parseCode(value));\n  },\n  async assign(code) {\n    if (!this.canAssign()) return;\n    const order=this.order(), line=this.line();\n    const productCode=this.parseCode(code || tblWooCandidates.selectedRow?.product_code);\n    const method=selWooMethod.selectedOptionValue;\n    if (!['shipping','pickup','local_delivery'].includes(method)) throw new Error('Select the delivery method.');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_busy',true);\n    try {\n      const rows=await qWooAssign.run({external_order_id:String(order.order_id),line_id:String(line.line_id),product_code:productCode,method,\n        operator:appsmith.user.email || appsmith.user.name || ''});\n      const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;\n      if (response?.ok!==true) throw new Error(response?.error || 'Assignment did not return a receipt. Refresh before retrying.');\n      // Reload while keeping the same order and purchased line selected.\n      const list=await apiWooOrders.run();\n      if (!Array.isArray(list?.orders)) throw new Error('Assignment saved; refresh the order list before scanning again.');\n      await storeValue('woo_orders',list.orders);\n      await storeValue('woo_order',list.orders.find(r=>String(r.order_id)===String(order.order_id)) || {});\n      await storeValue('woo_candidates',[]);\n      await resetWidget('inpWooScan',true);\n      showAlert(`${productCode} assigned. MP stock updated; delivery remains separate.`,'success');\n      return response;\n    } finally { await storeValue('woo_busy',false); }\n  },\n  openOrder: async function () {\n      const o=this.order();\n      if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.','warning');\n      await storeValue('shipping_context',{site_key:o.site_key,order_id:String(o.order_id),method:o.delivery_method || 'shipping',order:o},false);\n      const rows=await qFulfillmentStage.run();const r=typeof rows?.[0]?.result==='string'?JSON.parse(rows[0].result):rows?.[0]?.result;\n      const boxes=r?.boxes || [];\n      const pending=boxes.filter(b=>!b.handover_at);\n      const unboxed=(r?.assignments || []).some(u=>!u.box_id);\n      const page=unboxed?'Shipment Preparation':boxes.length && !pending.length?'Delivery and Completion':pending.some(b=>b.method==='shipping' && (b.postage==='manual' || (b.postage==='purchased' && b.print_state==='confirmed')))?'Carrier Pickup':pending.some(b=>b.method!=='shipping' && b.preparation==='ready')?'Delivery and Completion':'Shipment Preparation';\n      return navigateTo(page,{},'SAME_WINDOW');\n    }\n\n};\n",
+        "body": "export default {\n  order() { return appsmith.store.woo_order || {}; },\n  line() { return this.lines().find(r => String(r.line_id) === String(appsmith.store.woo_line_id)) || {}; },\n  orders() { return appsmith.store.woo_orders || []; },\n  admission() {\n    const review = appsmith.store.woo_admission;\n    return review?.orderId === String(this.order().order_id) ? review : {};\n  },\n  admissionSummary() {\n    if (!this.order().order_id) return '';\n    const { status, error } = this.admission();\n    if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';\n    const label = value => String(value || 'pending').replace(/[_:]/g, ' ');\n    const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';\n    const eligibility = status.fulfillment_prerequisites_verified ? 'prerequisites verified' : 'held for review';\n    return `Next step: ${label(status.next_step)} · Stage: ${label(status.admission_stage)}\\nTax: ${label(status.tax_evidence)} · Payment: ${label(status.payment_evidence)} · Reservation: ${reservation} · Fulfillment: ${eligibility}`;\n  },\n  async refreshAdmission() {\n    const orderId = String(this.order().order_id || '');\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;\n    try {\n      const status = await apiWooAdmission.run({orderId});\n      if (!status?.admission_stage) throw new Error('Missing admission response');\n      if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);\n    } catch {\n      if (String(this.order().order_id) === orderId) {\n        await storeValue('woo_admission', {orderId, error: 'Admission status unavailable. Refresh to try again.'}, false);\n      }\n    }\n  },\n  async retryAdmission() {\n    const { orderId, status } = this.admission();\n    const eventId = status?.safe_retry_event_id || '';\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId)) return;\n    try {\n      await apiWooAdmissionRetry.run({orderId, eventId});\n      showAlert('The existing receipt was queued for the admission worker.', 'success');\n    } catch {\n      showAlert('The receipt could not be queued. Check the refreshed admission status.', 'warning');\n    }\n    if (String(this.order().order_id) === orderId) await this.refreshAdmission();\n  },\n  openAdmissionDocument(key) {\n    const url = this.admission().status?.erp_documents?.[key];\n    if (url?.startsWith('https://erp.danks.store/app/')) return navigateTo(url, {}, 'NEW_WINDOW');\n  },\n  lines() {\n    return (this.order().lines || []).map(line => ({...line,\n      assigned: (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length,\n      remaining: Math.max(0, Number(line.quantity) - (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length)\n    }));\n  },\n  assigned() {\n    const order = this.order();\n    return (order.assigned_units || [])\n      .filter(unit => !appsmith.store.woo_line_id || String(unit.line_id) === String(appsmith.store.woo_line_id))\n      .map(unit => {\n        const line = (order.lines || []).find(line => String(line.line_id) === String(unit.line_id));\n        return {...unit, name: line?.name || unit.name, strain: unit.strain || unit.species_strain};\n      });\n  },\n  canAssign() { return !!this.order().confirmed && this.line().remaining > 0 && !appsmith.store.woo_busy && !this.order().review_required; },\n  progress() {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (!this.order().confirmed && this.admission().status?.next_step &&\n        !this.admission().status.fulfillment_prerequisites_verified) {\n      return 'Admission is pending. Review the next step below before assigning products.';\n    }\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  },\n  async loadOrders() {\n    if (appsmith.store.woo_busy) return;\n    const response = await apiWooOrders.run();\n    if (!Array.isArray(response?.orders)) throw new Error('Woo order list did not return orders.');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_orders', response.orders);\n    if (response.truncated) showAlert('Showing the newest 100 Woo orders. Older orders remain accessible in WordPress.','info');\n    const selected = response.orders.find(r => String(r.order_id) === String(this.order().order_id));\n    await storeValue('woo_order', selected || {});\n    if (!selected || !(selected.lines || []).some(l=>String(l.line_id)===String(appsmith.store.woo_line_id))) await storeValue('woo_line_id','');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_candidates', []);\n    return response;\n  },\n  async selectOrder(row) {\n    if (appsmith.store.woo_busy) return;\n    // Table selectedRow may omit nested line items; always resolve the complete record.\n    const selected=this.orders().find(r=>String(r.order_id)===String(row?.order_id));\n    await storeValue('woo_order', selected || {});\n    await storeValue('woo_line_id','');\n    await storeValue('woo_candidates', []);\n    await resetWidget('inpWooScan', true);\n    await resetWidget('tblWooLines', true);\n    await resetWidget('selWooMethod', true);\n  },\n  async selectLine(row) {\n    if (appsmith.store.woo_busy) return;\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_line_id', String(row?.line_id || ''));\n    await resetWidget('inpWooScan', true);\n    return this.search('');\n  },\n  async search(query) {\n    if (!this.canAssign()) { await storeValue('woo_candidates', []); return; }\n    const orderId=this.order().order_id, lineId=this.line().line_id;\n    const term=String(query ?? inpWooScan.text ?? '').trim();\n    const token=Date.now().toString(36)+Math.random().toString(36);\n    await storeValue('woo_search_token',token,false);\n    const rows=await qWooInventorySearch.run({external_order_id:String(orderId),line_id:String(lineId),query:term});\n    if (appsmith.store.woo_search_token!==token) return;\n    const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;\n    if (String(this.order().order_id)!==String(orderId) || String(this.line().line_id)!==String(lineId)) return;\n    if (response?.ok !== true) throw new Error('Could not search eligible inventory.');\n    await storeValue('woo_candidates', response.products || []);\n    if (!response.products?.length) showAlert('No eligible matching inventory for this purchased item.','info');\n    await resetWidget('tblWooCandidates', true);\n    if (response.has_more) showAlert('Showing 50 matches. Enter more of the product number or name.','info');\n    return response;\n  },\n  parseCode(value) {\n    const code=decodeURIComponent(String(value || '').trim()).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n    if (!code) throw new Error('Scan a Product or whole Lot QR, or select a matching search result.');\n    return code[0];\n  },\n  async scan(value) {\n    if (!this.canAssign()) return showAlert('Select an order and an item with remaining units first.','warning');\n    return this.assign(this.parseCode(value));\n  },\n  async assign(code) {\n    if (!this.canAssign()) return;\n    const order=this.order(), line=this.line();\n    const productCode=this.parseCode(code || tblWooCandidates.selectedRow?.product_code);\n    const method=selWooMethod.selectedOptionValue;\n    if (!['shipping','pickup','local_delivery'].includes(method)) throw new Error('Select the delivery method.');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_busy',true);\n    try {\n      const rows=await qWooAssign.run({external_order_id:String(order.order_id),line_id:String(line.line_id),product_code:productCode,method,\n        operator:appsmith.user.email || appsmith.user.name || ''});\n      const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;\n      if (response?.ok!==true) throw new Error(response?.error || 'Assignment did not return a receipt. Refresh before retrying.');\n      // Reload while keeping the same order and purchased line selected.\n      const list=await apiWooOrders.run();\n      if (!Array.isArray(list?.orders)) throw new Error('Assignment saved; refresh the order list before scanning again.');\n      await storeValue('woo_orders',list.orders);\n      await storeValue('woo_order',list.orders.find(r=>String(r.order_id)===String(order.order_id)) || {});\n      await storeValue('woo_candidates',[]);\n      await resetWidget('inpWooScan',true);\n      showAlert(`${productCode} assigned. MP stock updated; delivery remains separate.`,'success');\n      return response;\n    } finally { await storeValue('woo_busy',false); }\n  },\n  openOrder: async function () {\n      const o=this.order();\n      if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.','warning');\n      await storeValue('shipping_context',{site_key:o.site_key,order_id:String(o.order_id),method:o.delivery_method || 'shipping',order:o},false);\n      const rows=await qFulfillmentStage.run();const r=typeof rows?.[0]?.result==='string'?JSON.parse(rows[0].result):rows?.[0]?.result;\n      const boxes=r?.boxes || [];\n      const pending=boxes.filter(b=>!b.handover_at);\n      const unboxed=(r?.assignments || []).some(u=>!u.box_id);\n      const page=unboxed?'Shipment Preparation':boxes.length && !pending.length?'Delivery and Completion':pending.some(b=>b.method==='shipping' && (b.postage==='manual' || (b.postage==='purchased' && b.print_state==='confirmed')))?'Carrier Pickup':pending.some(b=>b.method!=='shipping' && b.preparation==='ready')?'Delivery and Completion':'Shipment Preparation';\n      return navigateTo(page,{},'SAME_WINDOW');\n    }\n\n};\n",
         "name": "WooFulfillment",
         "pageId": "Fulfillment",
         "pluginId": "js-plugin",
@@ -304,7 +304,7 @@
       "unpublishedCollection": {
         "actions": [],
         "archivedActions": [],
-        "body": "export default {\n  order() { return appsmith.store.woo_order || {}; },\n  line() { return this.lines().find(r => String(r.line_id) === String(appsmith.store.woo_line_id)) || {}; },\n  orders() { return appsmith.store.woo_orders || []; },\n  lines() {\n    return (this.order().lines || []).map(line => ({...line,\n      assigned: (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length,\n      remaining: Math.max(0, Number(line.quantity) - (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length)\n    }));\n  },\n  assigned() {\n    const order = this.order();\n    return (order.assigned_units || [])\n      .filter(unit => !appsmith.store.woo_line_id || String(unit.line_id) === String(appsmith.store.woo_line_id))\n      .map(unit => {\n        const line = (order.lines || []).find(line => String(line.line_id) === String(unit.line_id));\n        return {...unit, name: line?.name || unit.name, strain: unit.strain || unit.species_strain};\n      });\n  },\n  canAssign() { return !!this.order().confirmed && this.line().remaining > 0 && !appsmith.store.woo_busy && !this.order().review_required; },\n  progress() {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  },\n  async loadOrders() {\n    if (appsmith.store.woo_busy) return;\n    const response = await apiWooOrders.run();\n    if (!Array.isArray(response?.orders)) throw new Error('Woo order list did not return orders.');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_orders', response.orders);\n    if (response.truncated) showAlert('Showing the newest 100 Woo orders. Older orders remain accessible in WordPress.','info');\n    const selected = response.orders.find(r => String(r.order_id) === String(this.order().order_id));\n    await storeValue('woo_order', selected || {});\n    if (!selected || !(selected.lines || []).some(l=>String(l.line_id)===String(appsmith.store.woo_line_id))) await storeValue('woo_line_id','');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_candidates', []);\n    return response;\n  },\n  async selectOrder(row) {\n    if (appsmith.store.woo_busy) return;\n    // Table selectedRow may omit nested line items; always resolve the complete record.\n    const selected=this.orders().find(r=>String(r.order_id)===String(row?.order_id));\n    await storeValue('woo_order', selected || {});\n    await storeValue('woo_line_id','');\n    await storeValue('woo_candidates', []);\n    await resetWidget('inpWooScan', true);\n    await resetWidget('tblWooLines', true);\n    await resetWidget('selWooMethod', true);\n  },\n  async selectLine(row) {\n    if (appsmith.store.woo_busy) return;\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_line_id', String(row?.line_id || ''));\n    await resetWidget('inpWooScan', true);\n    return this.search('');\n  },\n  async search(query) {\n    if (!this.canAssign()) { await storeValue('woo_candidates', []); return; }\n    const orderId=this.order().order_id, lineId=this.line().line_id;\n    const term=String(query ?? inpWooScan.text ?? '').trim();\n    const token=Date.now().toString(36)+Math.random().toString(36);\n    await storeValue('woo_search_token',token,false);\n    const rows=await qWooInventorySearch.run({external_order_id:String(orderId),line_id:String(lineId),query:term});\n    if (appsmith.store.woo_search_token!==token) return;\n    const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;\n    if (String(this.order().order_id)!==String(orderId) || String(this.line().line_id)!==String(lineId)) return;\n    if (response?.ok !== true) throw new Error('Could not search eligible inventory.');\n    await storeValue('woo_candidates', response.products || []);\n    if (!response.products?.length) showAlert('No eligible matching inventory for this purchased item.','info');\n    await resetWidget('tblWooCandidates', true);\n    if (response.has_more) showAlert('Showing 50 matches. Enter more of the product number or name.','info');\n    return response;\n  },\n  parseCode(value) {\n    const code=decodeURIComponent(String(value || '').trim()).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n    if (!code) throw new Error('Scan a Product or whole Lot QR, or select a matching search result.');\n    return code[0];\n  },\n  async scan(value) {\n    if (!this.canAssign()) return showAlert('Select an order and an item with remaining units first.','warning');\n    return this.assign(this.parseCode(value));\n  },\n  async assign(code) {\n    if (!this.canAssign()) return;\n    const order=this.order(), line=this.line();\n    const productCode=this.parseCode(code || tblWooCandidates.selectedRow?.product_code);\n    const method=selWooMethod.selectedOptionValue;\n    if (!['shipping','pickup','local_delivery'].includes(method)) throw new Error('Select the delivery method.');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_busy',true);\n    try {\n      const rows=await qWooAssign.run({external_order_id:String(order.order_id),line_id:String(line.line_id),product_code:productCode,method,\n        operator:appsmith.user.email || appsmith.user.name || ''});\n      const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;\n      if (response?.ok!==true) throw new Error(response?.error || 'Assignment did not return a receipt. Refresh before retrying.');\n      // Reload while keeping the same order and purchased line selected.\n      const list=await apiWooOrders.run();\n      if (!Array.isArray(list?.orders)) throw new Error('Assignment saved; refresh the order list before scanning again.');\n      await storeValue('woo_orders',list.orders);\n      await storeValue('woo_order',list.orders.find(r=>String(r.order_id)===String(order.order_id)) || {});\n      await storeValue('woo_candidates',[]);\n      await resetWidget('inpWooScan',true);\n      showAlert(`${productCode} assigned. MP stock updated; delivery remains separate.`,'success');\n      return response;\n    } finally { await storeValue('woo_busy',false); }\n  },\n  openOrder: async function () {\n      const o=this.order();\n      if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.','warning');\n      await storeValue('shipping_context',{site_key:o.site_key,order_id:String(o.order_id),method:o.delivery_method || 'shipping',order:o},false);\n      const rows=await qFulfillmentStage.run();const r=typeof rows?.[0]?.result==='string'?JSON.parse(rows[0].result):rows?.[0]?.result;\n      const boxes=r?.boxes || [];\n      const pending=boxes.filter(b=>!b.handover_at);\n      const unboxed=(r?.assignments || []).some(u=>!u.box_id);\n      const page=unboxed?'Shipment Preparation':boxes.length && !pending.length?'Delivery and Completion':pending.some(b=>b.method==='shipping' && (b.postage==='manual' || (b.postage==='purchased' && b.print_state==='confirmed')))?'Carrier Pickup':pending.some(b=>b.method!=='shipping' && b.preparation==='ready')?'Delivery and Completion':'Shipment Preparation';\n      return navigateTo(page,{},'SAME_WINDOW');\n    }\n\n};\n",
+        "body": "export default {\n  order() { return appsmith.store.woo_order || {}; },\n  line() { return this.lines().find(r => String(r.line_id) === String(appsmith.store.woo_line_id)) || {}; },\n  orders() { return appsmith.store.woo_orders || []; },\n  admission() {\n    const review = appsmith.store.woo_admission;\n    return review?.orderId === String(this.order().order_id) ? review : {};\n  },\n  admissionSummary() {\n    if (!this.order().order_id) return '';\n    const { status, error } = this.admission();\n    if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';\n    const label = value => String(value || 'pending').replace(/[_:]/g, ' ');\n    const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';\n    const eligibility = status.fulfillment_prerequisites_verified ? 'prerequisites verified' : 'held for review';\n    return `Next step: ${label(status.next_step)} · Stage: ${label(status.admission_stage)}\\nTax: ${label(status.tax_evidence)} · Payment: ${label(status.payment_evidence)} · Reservation: ${reservation} · Fulfillment: ${eligibility}`;\n  },\n  async refreshAdmission() {\n    const orderId = String(this.order().order_id || '');\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;\n    try {\n      const status = await apiWooAdmission.run({orderId});\n      if (!status?.admission_stage) throw new Error('Missing admission response');\n      if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);\n    } catch {\n      if (String(this.order().order_id) === orderId) {\n        await storeValue('woo_admission', {orderId, error: 'Admission status unavailable. Refresh to try again.'}, false);\n      }\n    }\n  },\n  async retryAdmission() {\n    const { orderId, status } = this.admission();\n    const eventId = status?.safe_retry_event_id || '';\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId)) return;\n    try {\n      await apiWooAdmissionRetry.run({orderId, eventId});\n      showAlert('The existing receipt was queued for the admission worker.', 'success');\n    } catch {\n      showAlert('The receipt could not be queued. Check the refreshed admission status.', 'warning');\n    }\n    if (String(this.order().order_id) === orderId) await this.refreshAdmission();\n  },\n  openAdmissionDocument(key) {\n    const url = this.admission().status?.erp_documents?.[key];\n    if (url?.startsWith('https://erp.danks.store/app/')) return navigateTo(url, {}, 'NEW_WINDOW');\n  },\n  lines() {\n    return (this.order().lines || []).map(line => ({...line,\n      assigned: (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length,\n      remaining: Math.max(0, Number(line.quantity) - (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length)\n    }));\n  },\n  assigned() {\n    const order = this.order();\n    return (order.assigned_units || [])\n      .filter(unit => !appsmith.store.woo_line_id || String(unit.line_id) === String(appsmith.store.woo_line_id))\n      .map(unit => {\n        const line = (order.lines || []).find(line => String(line.line_id) === String(unit.line_id));\n        return {...unit, name: line?.name || unit.name, strain: unit.strain || unit.species_strain};\n      });\n  },\n  canAssign() { return !!this.order().confirmed && this.line().remaining > 0 && !appsmith.store.woo_busy && !this.order().review_required; },\n  progress() {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (!this.order().confirmed && this.admission().status?.next_step &&\n        !this.admission().status.fulfillment_prerequisites_verified) {\n      return 'Admission is pending. Review the next step below before assigning products.';\n    }\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  },\n  async loadOrders() {\n    if (appsmith.store.woo_busy) return;\n    const response = await apiWooOrders.run();\n    if (!Array.isArray(response?.orders)) throw new Error('Woo order list did not return orders.');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_orders', response.orders);\n    if (response.truncated) showAlert('Showing the newest 100 Woo orders. Older orders remain accessible in WordPress.','info');\n    const selected = response.orders.find(r => String(r.order_id) === String(this.order().order_id));\n    await storeValue('woo_order', selected || {});\n    if (!selected || !(selected.lines || []).some(l=>String(l.line_id)===String(appsmith.store.woo_line_id))) await storeValue('woo_line_id','');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_candidates', []);\n    return response;\n  },\n  async selectOrder(row) {\n    if (appsmith.store.woo_busy) return;\n    // Table selectedRow may omit nested line items; always resolve the complete record.\n    const selected=this.orders().find(r=>String(r.order_id)===String(row?.order_id));\n    await storeValue('woo_order', selected || {});\n    await storeValue('woo_line_id','');\n    await storeValue('woo_candidates', []);\n    await resetWidget('inpWooScan', true);\n    await resetWidget('tblWooLines', true);\n    await resetWidget('selWooMethod', true);\n  },\n  async selectLine(row) {\n    if (appsmith.store.woo_busy) return;\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_line_id', String(row?.line_id || ''));\n    await resetWidget('inpWooScan', true);\n    return this.search('');\n  },\n  async search(query) {\n    if (!this.canAssign()) { await storeValue('woo_candidates', []); return; }\n    const orderId=this.order().order_id, lineId=this.line().line_id;\n    const term=String(query ?? inpWooScan.text ?? '').trim();\n    const token=Date.now().toString(36)+Math.random().toString(36);\n    await storeValue('woo_search_token',token,false);\n    const rows=await qWooInventorySearch.run({external_order_id:String(orderId),line_id:String(lineId),query:term});\n    if (appsmith.store.woo_search_token!==token) return;\n    const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;\n    if (String(this.order().order_id)!==String(orderId) || String(this.line().line_id)!==String(lineId)) return;\n    if (response?.ok !== true) throw new Error('Could not search eligible inventory.');\n    await storeValue('woo_candidates', response.products || []);\n    if (!response.products?.length) showAlert('No eligible matching inventory for this purchased item.','info');\n    await resetWidget('tblWooCandidates', true);\n    if (response.has_more) showAlert('Showing 50 matches. Enter more of the product number or name.','info');\n    return response;\n  },\n  parseCode(value) {\n    const code=decodeURIComponent(String(value || '').trim()).match(/(?:PROD|LOT)-[A-Za-z0-9-]+/);\n    if (!code) throw new Error('Scan a Product or whole Lot QR, or select a matching search result.');\n    return code[0];\n  },\n  async scan(value) {\n    if (!this.canAssign()) return showAlert('Select an order and an item with remaining units first.','warning');\n    return this.assign(this.parseCode(value));\n  },\n  async assign(code) {\n    if (!this.canAssign()) return;\n    const order=this.order(), line=this.line();\n    const productCode=this.parseCode(code || tblWooCandidates.selectedRow?.product_code);\n    const method=selWooMethod.selectedOptionValue;\n    if (!['shipping','pickup','local_delivery'].includes(method)) throw new Error('Select the delivery method.');\n    await storeValue('woo_search_token','',false);\n    await storeValue('woo_busy',true);\n    try {\n      const rows=await qWooAssign.run({external_order_id:String(order.order_id),line_id:String(line.line_id),product_code:productCode,method,\n        operator:appsmith.user.email || appsmith.user.name || ''});\n      const response=typeof rows?.[0]?.result==='string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;\n      if (response?.ok!==true) throw new Error(response?.error || 'Assignment did not return a receipt. Refresh before retrying.');\n      // Reload while keeping the same order and purchased line selected.\n      const list=await apiWooOrders.run();\n      if (!Array.isArray(list?.orders)) throw new Error('Assignment saved; refresh the order list before scanning again.');\n      await storeValue('woo_orders',list.orders);\n      await storeValue('woo_order',list.orders.find(r=>String(r.order_id)===String(order.order_id)) || {});\n      await storeValue('woo_candidates',[]);\n      await resetWidget('inpWooScan',true);\n      showAlert(`${productCode} assigned. MP stock updated; delivery remains separate.`,'success');\n      return response;\n    } finally { await storeValue('woo_busy',false); }\n  },\n  openOrder: async function () {\n      const o=this.order();\n      if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.','warning');\n      await storeValue('shipping_context',{site_key:o.site_key,order_id:String(o.order_id),method:o.delivery_method || 'shipping',order:o},false);\n      const rows=await qFulfillmentStage.run();const r=typeof rows?.[0]?.result==='string'?JSON.parse(rows[0].result):rows?.[0]?.result;\n      const boxes=r?.boxes || [];\n      const pending=boxes.filter(b=>!b.handover_at);\n      const unboxed=(r?.assignments || []).some(u=>!u.box_id);\n      const page=unboxed?'Shipment Preparation':boxes.length && !pending.length?'Delivery and Completion':pending.some(b=>b.method==='shipping' && (b.postage==='manual' || (b.postage==='purchased' && b.print_state==='confirmed')))?'Carrier Pickup':pending.some(b=>b.method!=='shipping' && b.preparation==='ready')?'Delivery and Completion':'Shipment Preparation';\n      return navigateTo(page,{},'SAME_WINDOW');\n    }\n\n};\n",
         "name": "WooFulfillment",
         "pageId": "Fulfillment",
         "pluginId": "js-plugin",
@@ -20996,7 +20996,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "function () {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  }",
+          "body": "function () {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (!this.order().confirmed && this.admission().status?.next_step &&\n        !this.admission().status.fulfillment_prerequisites_verified) {\n      return 'Admission is pending. Review the next step below before assigning products.';\n    }\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -21025,7 +21025,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function () {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  }"
+          "function () {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (!this.order().confirmed && this.admission().status?.next_step &&\n        !this.admission().status.fulfillment_prerequisites_verified) {\n      return 'Admission is pending. Review the next step below before assigning products.';\n    }\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  }"
         ],
         "messages": [],
         "name": "progress",
@@ -21037,7 +21037,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "function () {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  }",
+          "body": "function () {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (!this.order().confirmed && this.admission().status?.next_step &&\n        !this.admission().status.fulfillment_prerequisites_verified) {\n      return 'Admission is pending. Review the next step below before assigning products.';\n    }\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -21066,7 +21066,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function () {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  }"
+          "function () {\n    if (!this.order().order_id) return 'Choose a Woo order above.';\n    const remaining = this.lines().reduce((n,l) => n+l.remaining,0);\n    if (!this.order().confirmed && this.admission().status?.next_step &&\n        !this.admission().status.fulfillment_prerequisites_verified) {\n      return 'Admission is pending. Review the next step below before assigning products.';\n    }\n    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;\n    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';\n    if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';\n    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';\n  }"
         ],
         "messages": [],
         "name": "progress",
@@ -60579,6 +60579,683 @@
         "userPermissions": [],
         "userSetOnLoad": false
       }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "fff0b337dbee8908859b220a_bc93b217-0fb6-5d6e-be20-e6217c06b206",
+      "id": "Fulfillment_WooFulfillment.admission",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    const review = appsmith.store.woo_admission;\n    return review?.orderId === String(this.order().order_id) ? review : {};\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.admission",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    const review = appsmith.store.woo_admission;\n    return review?.orderId === String(this.order().order_id) ? review : {};\n  }"
+        ],
+        "messages": [],
+        "name": "admission",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    const review = appsmith.store.woo_admission;\n    return review?.orderId === String(this.order().order_id) ? review : {};\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.admission",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    const review = appsmith.store.woo_admission;\n    return review?.orderId === String(this.order().order_id) ? review : {};\n  }"
+        ],
+        "messages": [],
+        "name": "admission",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "f0dbfba615c245f72847f587_339115c9-e108-50d8-ae17-ee97f010d98f",
+      "id": "Fulfillment_WooFulfillment.admissionSummary",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    if (!this.order().order_id) return '';\n    const { status, error } = this.admission();\n    if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';\n    const label = value => String(value || 'pending').replace(/[_:]/g, ' ');\n    const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';\n    const eligibility = status.fulfillment_prerequisites_verified ? 'prerequisites verified' : 'held for review';\n    return `Next step: ${label(status.next_step)} · Stage: ${label(status.admission_stage)}\\nTax: ${label(status.tax_evidence)} · Payment: ${label(status.payment_evidence)} · Reservation: ${reservation} · Fulfillment: ${eligibility}`;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.admissionSummary",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    if (!this.order().order_id) return '';\n    const { status, error } = this.admission();\n    if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';\n    const label = value => String(value || 'pending').replace(/[_:]/g, ' ');\n    const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';\n    const eligibility = status.fulfillment_prerequisites_verified ? 'prerequisites verified' : 'held for review';\n    return `Next step: ${label(status.next_step)} · Stage: ${label(status.admission_stage)}\\nTax: ${label(status.tax_evidence)} · Payment: ${label(status.payment_evidence)} · Reservation: ${reservation} · Fulfillment: ${eligibility}`;\n  }"
+        ],
+        "messages": [],
+        "name": "admissionSummary",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    if (!this.order().order_id) return '';\n    const { status, error } = this.admission();\n    if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';\n    const label = value => String(value || 'pending').replace(/[_:]/g, ' ');\n    const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';\n    const eligibility = status.fulfillment_prerequisites_verified ? 'prerequisites verified' : 'held for review';\n    return `Next step: ${label(status.next_step)} · Stage: ${label(status.admission_stage)}\\nTax: ${label(status.tax_evidence)} · Payment: ${label(status.payment_evidence)} · Reservation: ${reservation} · Fulfillment: ${eligibility}`;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.admissionSummary",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    if (!this.order().order_id) return '';\n    const { status, error } = this.admission();\n    if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';\n    const label = value => String(value || 'pending').replace(/[_:]/g, ' ');\n    const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';\n    const eligibility = status.fulfillment_prerequisites_verified ? 'prerequisites verified' : 'held for review';\n    return `Next step: ${label(status.next_step)} · Stage: ${label(status.admission_stage)}\\nTax: ${label(status.tax_evidence)} · Payment: ${label(status.payment_evidence)} · Reservation: ${reservation} · Fulfillment: ${eligibility}`;\n  }"
+        ],
+        "messages": [],
+        "name": "admissionSummary",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "74ffa4a39a8bfd42d9ed3124_e6c4fe4e-caa2-53ee-992a-273d73e3a237",
+      "id": "Fulfillment_WooFulfillment.refreshAdmission",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "async function () {\n    const orderId = String(this.order().order_id || '');\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;\n    try {\n      const status = await apiWooAdmission.run({orderId});\n      if (!status?.admission_stage) throw new Error('Missing admission response');\n      if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);\n    } catch {\n      if (String(this.order().order_id) === orderId) {\n        await storeValue('woo_admission', {orderId, error: 'Admission status unavailable. Refresh to try again.'}, false);\n      }\n    }\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.refreshAdmission",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function () {\n    const orderId = String(this.order().order_id || '');\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;\n    try {\n      const status = await apiWooAdmission.run({orderId});\n      if (!status?.admission_stage) throw new Error('Missing admission response');\n      if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);\n    } catch {\n      if (String(this.order().order_id) === orderId) {\n        await storeValue('woo_admission', {orderId, error: 'Admission status unavailable. Refresh to try again.'}, false);\n      }\n    }\n  }"
+        ],
+        "messages": [],
+        "name": "refreshAdmission",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "async function () {\n    const orderId = String(this.order().order_id || '');\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;\n    try {\n      const status = await apiWooAdmission.run({orderId});\n      if (!status?.admission_stage) throw new Error('Missing admission response');\n      if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);\n    } catch {\n      if (String(this.order().order_id) === orderId) {\n        await storeValue('woo_admission', {orderId, error: 'Admission status unavailable. Refresh to try again.'}, false);\n      }\n    }\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.refreshAdmission",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function () {\n    const orderId = String(this.order().order_id || '');\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;\n    try {\n      const status = await apiWooAdmission.run({orderId});\n      if (!status?.admission_stage) throw new Error('Missing admission response');\n      if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);\n    } catch {\n      if (String(this.order().order_id) === orderId) {\n        await storeValue('woo_admission', {orderId, error: 'Admission status unavailable. Refresh to try again.'}, false);\n      }\n    }\n  }"
+        ],
+        "messages": [],
+        "name": "refreshAdmission",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "a3fa878b9edc24026586a5a3_77efd72d-2ace-56ce-90dc-bd10f94b2391",
+      "id": "Fulfillment_WooFulfillment.retryAdmission",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "async function () {\n    const { orderId, status } = this.admission();\n    const eventId = status?.safe_retry_event_id || '';\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId)) return;\n    try {\n      await apiWooAdmissionRetry.run({orderId, eventId});\n      showAlert('The existing receipt was queued for the admission worker.', 'success');\n    } catch {\n      showAlert('The receipt could not be queued. Check the refreshed admission status.', 'warning');\n    }\n    if (String(this.order().order_id) === orderId) await this.refreshAdmission();\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.retryAdmission",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function () {\n    const { orderId, status } = this.admission();\n    const eventId = status?.safe_retry_event_id || '';\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId)) return;\n    try {\n      await apiWooAdmissionRetry.run({orderId, eventId});\n      showAlert('The existing receipt was queued for the admission worker.', 'success');\n    } catch {\n      showAlert('The receipt could not be queued. Check the refreshed admission status.', 'warning');\n    }\n    if (String(this.order().order_id) === orderId) await this.refreshAdmission();\n  }"
+        ],
+        "messages": [],
+        "name": "retryAdmission",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "async function () {\n    const { orderId, status } = this.admission();\n    const eventId = status?.safe_retry_event_id || '';\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId)) return;\n    try {\n      await apiWooAdmissionRetry.run({orderId, eventId});\n      showAlert('The existing receipt was queued for the admission worker.', 'success');\n    } catch {\n      showAlert('The receipt could not be queued. Check the refreshed admission status.', 'warning');\n    }\n    if (String(this.order().order_id) === orderId) await this.refreshAdmission();\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.retryAdmission",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function () {\n    const { orderId, status } = this.admission();\n    const eventId = status?.safe_retry_event_id || '';\n    if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId)) return;\n    try {\n      await apiWooAdmissionRetry.run({orderId, eventId});\n      showAlert('The existing receipt was queued for the admission worker.', 'success');\n    } catch {\n      showAlert('The receipt could not be queued. Check the refreshed admission status.', 'warning');\n    }\n    if (String(this.order().order_id) === orderId) await this.refreshAdmission();\n  }"
+        ],
+        "messages": [],
+        "name": "retryAdmission",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "eee67cb50b247f254ef7e97f_de18129e-d44b-536e-b9d9-8f38aa84deff",
+      "id": "Fulfillment_WooFulfillment.openAdmissionDocument",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function (key) {\n    const url = this.admission().status?.erp_documents?.[key];\n    if (url?.startsWith('https://erp.danks.store/app/')) return navigateTo(url, {}, 'NEW_WINDOW');\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "key"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.openAdmissionDocument",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function (key) {\n    const url = this.admission().status?.erp_documents?.[key];\n    if (url?.startsWith('https://erp.danks.store/app/')) return navigateTo(url, {}, 'NEW_WINDOW');\n  }"
+        ],
+        "messages": [],
+        "name": "openAdmissionDocument",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function (key) {\n    const url = this.admission().status?.erp_documents?.[key];\n    if (url?.startsWith('https://erp.danks.store/app/')) return navigateTo(url, {}, 'NEW_WINDOW');\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "key"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_WooFulfillment",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "WooFulfillment.openAdmissionDocument",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function (key) {\n    const url = this.admission().status?.erp_documents?.[key];\n    if (url?.startsWith('https://erp.danks.store/app/')) return navigateTo(url, {}, 'NEW_WINDOW');\n  }"
+        ],
+        "messages": [],
+        "name": "openAdmissionDocument",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "53cb11d23ea059b7537a1b6e_84e8634f-e5c7-5537-a3b3-7b7748a2e109",
+      "id": "Fulfillment_apiWooAdmission",
+      "pluginId": "restapi-plugin",
+      "pluginType": "API",
+      "publishedAction": {
+        "actionConfiguration": {
+          "autoGeneratedHeaders": [],
+          "body": "",
+          "bodyFormData": [],
+          "encodeParamsToggle": false,
+          "formData": {
+            "apiContentType": "application/json"
+          },
+          "headers": [],
+          "httpMethod": "GET",
+          "httpVersion": "HTTP11",
+          "paginationType": "NONE",
+          "path": "{{ \"/operator/admission/\" + encodeURIComponent(this.params.orderId) }}",
+          "pluginSpecifiedTemplates": [
+            {
+              "value": true
+            }
+          ],
+          "queryParameters": [],
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "confirmBeforeExecute": false,
+        "createdAt": "2026-04-19T04:13:19Z",
+        "datasource": {
+          "deleted": false,
+          "id": "mushroomprocess-commerce-admission",
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "mushroomprocess-commerce-admission",
+          "pluginId": "restapi-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "path"
+          }
+        ],
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          " \"/operator/admission/\" + encodeURIComponent(this.params.orderId) "
+        ],
+        "messages": [],
+        "name": "apiWooAdmission",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false,
+        "fullyQualifiedName": "apiWooAdmission"
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "autoGeneratedHeaders": [],
+          "body": "",
+          "bodyFormData": [],
+          "encodeParamsToggle": false,
+          "formData": {
+            "apiContentType": "application/json"
+          },
+          "headers": [],
+          "httpMethod": "GET",
+          "httpVersion": "HTTP11",
+          "paginationType": "NONE",
+          "path": "{{ \"/operator/admission/\" + encodeURIComponent(this.params.orderId) }}",
+          "pluginSpecifiedTemplates": [
+            {
+              "value": true
+            }
+          ],
+          "queryParameters": [],
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "confirmBeforeExecute": false,
+        "createdAt": "2026-04-19T04:13:19Z",
+        "datasource": {
+          "deleted": false,
+          "id": "mushroomprocess-commerce-admission",
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "mushroomprocess-commerce-admission",
+          "pluginId": "restapi-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "path"
+          }
+        ],
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          " \"/operator/admission/\" + encodeURIComponent(this.params.orderId) "
+        ],
+        "messages": [],
+        "name": "apiWooAdmission",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false,
+        "fullyQualifiedName": "apiWooAdmission"
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "550fe8b4964b7408066d499e_6f40d388-6c7d-5bf2-b794-9fc3aab6929a",
+      "id": "Fulfillment_apiWooAdmissionRetry",
+      "pluginId": "restapi-plugin",
+      "pluginType": "API",
+      "publishedAction": {
+        "actionConfiguration": {
+          "autoGeneratedHeaders": [],
+          "body": "",
+          "bodyFormData": [],
+          "encodeParamsToggle": false,
+          "formData": {
+            "apiContentType": "application/json"
+          },
+          "headers": [],
+          "httpMethod": "POST",
+          "httpVersion": "HTTP11",
+          "paginationType": "NONE",
+          "path": "{{ \"/operator/admission/\" + encodeURIComponent(this.params.orderId) + \"/retry/\" + encodeURIComponent(this.params.eventId) }}",
+          "pluginSpecifiedTemplates": [
+            {
+              "value": true
+            }
+          ],
+          "queryParameters": [],
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "confirmBeforeExecute": false,
+        "createdAt": "2026-04-19T04:13:19Z",
+        "datasource": {
+          "deleted": false,
+          "id": "mushroomprocess-commerce-admission",
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "mushroomprocess-commerce-admission",
+          "pluginId": "restapi-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "path"
+          }
+        ],
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          " \"/operator/admission/\" + encodeURIComponent(this.params.orderId) + \"/retry/\" + encodeURIComponent(this.params.eventId) "
+        ],
+        "messages": [],
+        "name": "apiWooAdmissionRetry",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false,
+        "fullyQualifiedName": "apiWooAdmissionRetry"
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "autoGeneratedHeaders": [],
+          "body": "",
+          "bodyFormData": [],
+          "encodeParamsToggle": false,
+          "formData": {
+            "apiContentType": "application/json"
+          },
+          "headers": [],
+          "httpMethod": "POST",
+          "httpVersion": "HTTP11",
+          "paginationType": "NONE",
+          "path": "{{ \"/operator/admission/\" + encodeURIComponent(this.params.orderId) + \"/retry/\" + encodeURIComponent(this.params.eventId) }}",
+          "pluginSpecifiedTemplates": [
+            {
+              "value": true
+            }
+          ],
+          "queryParameters": [],
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "confirmBeforeExecute": false,
+        "createdAt": "2026-04-19T04:13:19Z",
+        "datasource": {
+          "deleted": false,
+          "id": "mushroomprocess-commerce-admission",
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "mushroomprocess-commerce-admission",
+          "pluginId": "restapi-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "path"
+          }
+        ],
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          " \"/operator/admission/\" + encodeURIComponent(this.params.orderId) + \"/retry/\" + encodeURIComponent(this.params.eventId) "
+        ],
+        "messages": [],
+        "name": "apiWooAdmissionRetry",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false,
+        "fullyQualifiedName": "apiWooAdmissionRetry"
+      }
     }
   ],
   "artifactJsonType": "APPLICATION",
@@ -60660,6 +61337,19 @@
       "messages": [],
       "name": "mushroomprocess-catalog",
       "pluginId": "postgres-plugin"
+    },
+    {
+      "datasourceConfiguration": {
+        "url": "https://commerce-admission.invalid",
+        "headers": []
+      },
+      "deleted": false,
+      "gitSyncId": "commerce-fulfillment-header-private",
+      "isAutoGenerated": false,
+      "messages": [],
+      "name": "mushroomprocess-commerce-admission",
+      "pluginId": "restapi-plugin",
+      "id": "mushroomprocess-commerce-admission"
     }
   ],
   "editModeTheme": {
@@ -119238,7 +119928,7 @@
             "deleted": false,
             "dsl": {
               "backgroundColor": "none",
-              "bottomRow": 186,
+              "bottomRow": 1970,
               "canExtend": true,
               "children": [
                 {
@@ -120372,7 +121062,7 @@
                   "animateLoading": true,
                   "autoFocus": false,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 103,
+                  "bottomRow": 116,
                   "boxShadow": "none",
                   "defaultText": "",
                   "dynamicBindingPathList": [
@@ -120406,15 +121096,15 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 103,
+                  "mobileBottomRow": 116,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 40,
-                  "mobileTopRow": 96,
+                  "mobileTopRow": 109,
                   "needsErrorInfo": false,
                   "onSubmit": "",
                   "onTextChanged": "",
-                  "originalBottomRow": 103,
-                  "originalTopRow": 96,
+                  "originalBottomRow": 116,
+                  "originalTopRow": 109,
                   "parentColumnSpace": 10.296875,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -120424,7 +121114,7 @@
                   "responsiveBehavior": "fill",
                   "rightColumn": 40,
                   "showStepArrows": false,
-                  "topRow": 96,
+                  "topRow": 109,
                   "type": "INPUT_WIDGET_V2",
                   "version": 2,
                   "widgetId": "ce81cd2f97",
@@ -120434,7 +121124,7 @@
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 96,
+                  "bottomRow": 109,
                   "boxShadow": "none",
                   "defaultOptionValue": "{{ WooFulfillment.order().delivery_method || \"shipping\" }}",
                   "dynamicBindingPathList": [
@@ -120477,16 +121167,16 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 96,
+                  "mobileBottomRow": 109,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 25,
-                  "mobileTopRow": 89,
+                  "mobileTopRow": 102,
                   "needsErrorInfo": false,
                   "onOptionChange": "",
                   "optionLabel": "label",
                   "optionValue": "value",
-                  "originalBottomRow": 96,
-                  "originalTopRow": 89,
+                  "originalBottomRow": 109,
+                  "originalTopRow": 102,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -120496,7 +121186,7 @@
                   "rightColumn": 25,
                   "serverSideFiltering": false,
                   "sourceData": "{{[{\"label\": \"Shipping\", \"value\": \"shipping\"}, {\"label\": \"Pickup\", \"value\": \"pickup\"}, {\"label\": \"Local delivery\", \"value\": \"local_delivery\"}]}}",
-                  "topRow": 89,
+                  "topRow": 102,
                   "type": "SELECT_WIDGET",
                   "version": 1,
                   "widgetId": "c717923c99",
@@ -120505,7 +121195,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 140,
+                  "bottomRow": 153,
                   "boxShadow": "none",
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
@@ -120538,14 +121228,14 @@
                   "key": "a057b2e6f8",
                   "leftColumn": 0,
                   "minWidth": 120,
-                  "mobileBottomRow": 140,
+                  "mobileBottomRow": 153,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 30,
-                  "mobileTopRow": 135,
+                  "mobileTopRow": 148,
                   "needsErrorInfo": false,
                   "onClick": "{{ WooFulfillment.assign() }}",
-                  "originalBottomRow": 140,
-                  "originalTopRow": 135,
+                  "originalBottomRow": 153,
+                  "originalTopRow": 148,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -120557,7 +121247,7 @@
                   "rightColumn": 30,
                   "text": "Assign selected product",
                   "tooltip": "",
-                  "topRow": 135,
+                  "topRow": 148,
                   "type": "BUTTON_WIDGET",
                   "version": 1,
                   "widgetId": "a057b2e6f8",
@@ -120566,7 +121256,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 177,
+                  "bottomRow": 190,
                   "boxShadow": "none",
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
@@ -120599,14 +121289,14 @@
                   "key": "eca10005ce",
                   "leftColumn": 0,
                   "minWidth": 120,
-                  "mobileBottomRow": 177,
+                  "mobileBottomRow": 190,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 30,
-                  "mobileTopRow": 171,
+                  "mobileTopRow": 184,
                   "needsErrorInfo": false,
                   "onClick": "{{ WooFulfillment.openOrder() }}",
-                  "originalBottomRow": 177,
-                  "originalTopRow": 171,
+                  "originalBottomRow": 190,
+                  "originalTopRow": 184,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -120618,7 +121308,7 @@
                   "rightColumn": 30,
                   "text": "Continue fulfillment",
                   "tooltip": "",
-                  "topRow": 171,
+                  "topRow": 184,
                   "type": "BUTTON_WIDGET",
                   "version": 1,
                   "widgetId": "eca10005ce",
@@ -120680,7 +121370,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 65,
+                  "bottomRow": 78,
                   "dynamicBindingPathList": [
                     {
                       "key": "fontFamily"
@@ -120704,13 +121394,13 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 65,
+                  "mobileBottomRow": 78,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 61,
+                  "mobileTopRow": 74,
                   "needsErrorInfo": false,
-                  "originalBottomRow": 65,
-                  "originalTopRow": 61,
+                  "originalBottomRow": 78,
+                  "originalTopRow": 74,
                   "overflow": "NONE",
                   "parentId": "0",
                   "renderMode": "CANVAS",
@@ -120720,7 +121410,7 @@
                   "text": "2. Select a purchased item",
                   "textAlign": "LEFT",
                   "textColor": "#231f20",
-                  "topRow": 61,
+                  "topRow": 74,
                   "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "type": "TEXT_WIDGET",
                   "version": 1,
@@ -120733,7 +121423,7 @@
                   "borderColor": "#E0DEDE",
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "borderWidth": "1",
-                  "bottomRow": 85,
+                  "bottomRow": 98,
                   "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
                   "cachedTableData": {},
                   "canFreezeColumn": true,
@@ -120851,14 +121541,14 @@
                   "label": "Data",
                   "leftColumn": 0,
                   "minWidth": 450,
-                  "mobileBottomRow": 85,
+                  "mobileBottomRow": 98,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 65,
+                  "mobileTopRow": 78,
                   "needsErrorInfo": false,
                   "onRowSelected": "{{ WooFulfillment.selectLine(tblWooLines.selectedRow) }}",
-                  "originalBottomRow": 85,
-                  "originalTopRow": 65,
+                  "originalBottomRow": 98,
+                  "originalTopRow": 78,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -121074,7 +121764,7 @@
                   "searchKey": "",
                   "tableData": "{{ (WooFulfillment.lines()).map(row => ({name: row.name, quantity: row.quantity, assigned: row.assigned, remaining: row.remaining, erp_item_code: row.erp_item_code, line_id: row.line_id})) }}",
                   "textSize": "0.875rem",
-                  "topRow": 65,
+                  "topRow": 78,
                   "totalRecordsCount": 0,
                   "type": "TABLE_WIDGET_V2",
                   "version": 2,
@@ -121087,7 +121777,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 89,
+                  "bottomRow": 102,
                   "dynamicBindingPathList": [
                     {
                       "key": "fontFamily"
@@ -121111,13 +121801,13 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 89,
+                  "mobileBottomRow": 102,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 85,
+                  "mobileTopRow": 98,
                   "needsErrorInfo": false,
-                  "originalBottomRow": 89,
-                  "originalTopRow": 85,
+                  "originalBottomRow": 102,
+                  "originalTopRow": 98,
                   "overflow": "NONE",
                   "parentId": "0",
                   "renderMode": "CANVAS",
@@ -121127,7 +121817,7 @@
                   "text": "3. Assign matching physical inventory",
                   "textAlign": "LEFT",
                   "textColor": "#231f20",
-                  "topRow": 85,
+                  "topRow": 98,
                   "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "type": "TEXT_WIDGET",
                   "version": 1,
@@ -121137,7 +121827,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 103,
+                  "bottomRow": 116,
                   "boxShadow": "none",
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
@@ -121170,14 +121860,14 @@
                   "key": "woo-page-btnWooSearch",
                   "leftColumn": 42,
                   "minWidth": 120,
-                  "mobileBottomRow": 103,
+                  "mobileBottomRow": 116,
                   "mobileLeftColumn": 42,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 98,
+                  "mobileTopRow": 111,
                   "needsErrorInfo": false,
                   "onClick": "{{ WooFulfillment.search(inpWooScan.text) }}",
-                  "originalBottomRow": 103,
-                  "originalTopRow": 98,
+                  "originalBottomRow": 116,
+                  "originalTopRow": 111,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -121188,7 +121878,7 @@
                   "responsiveBehavior": "hug",
                   "rightColumn": 64,
                   "text": "Search matching stock",
-                  "topRow": 98,
+                  "topRow": 111,
                   "type": "BUTTON_WIDGET",
                   "version": 1,
                   "widgetId": "woo-page-btnWooSearch",
@@ -121197,7 +121887,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 109,
+                  "bottomRow": 122,
                   "boxShadow": "none",
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "dynamicBindingPathList": [
@@ -121233,14 +121923,14 @@
                   "key": "woo-scanner",
                   "label": "Scan QR and assign",
                   "leftColumn": 0,
-                  "mobileBottomRow": 109,
+                  "mobileBottomRow": 122,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 26,
-                  "mobileTopRow": 104,
+                  "mobileTopRow": 117,
                   "needsErrorInfo": false,
                   "onCodeDetected": "{{ WooFulfillment.scan(scnWooInventory.value) }}",
-                  "originalBottomRow": 38,
-                  "originalTopRow": 34,
+                  "originalBottomRow": 122,
+                  "originalTopRow": 117,
                   "parentColumnSpace": 14.1875,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -121249,7 +121939,7 @@
                   "responsiveBehavior": "fill",
                   "rightColumn": 26,
                   "scannerLayout": "CLICK_TO_SCAN",
-                  "topRow": 104,
+                  "topRow": 117,
                   "type": "CODE_SCANNER_WIDGET",
                   "version": 1,
                   "widgetId": "woo-scanner",
@@ -121261,7 +121951,7 @@
                   "borderColor": "#E0DEDE",
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "borderWidth": "1",
-                  "bottomRow": 135,
+                  "bottomRow": 148,
                   "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
                   "cachedTableData": {},
                   "canFreezeColumn": true,
@@ -121362,15 +122052,15 @@
                   "label": "Data",
                   "leftColumn": 0,
                   "minWidth": 450,
-                  "mobileBottomRow": 135,
+                  "mobileBottomRow": 148,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 110,
+                  "mobileTopRow": 123,
                   "needsErrorInfo": false,
                   "onPageChange": "",
                   "onRowSelected": "",
-                  "originalBottomRow": 135,
-                  "originalTopRow": 110,
+                  "originalBottomRow": 148,
+                  "originalTopRow": 123,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -121554,7 +122244,7 @@
                   "serverSidePaginationEnabled": false,
                   "tableData": "{{ appsmith.store.woo_candidates || [] }}",
                   "textSize": "0.875rem",
-                  "topRow": 110,
+                  "topRow": 123,
                   "totalRecordsCount": 0,
                   "type": "TABLE_WIDGET_V2",
                   "version": 2,
@@ -121565,7 +122255,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 145,
+                  "bottomRow": 158,
                   "dynamicBindingPathList": [
                     {
                       "key": "fontFamily"
@@ -121589,13 +122279,13 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 145,
+                  "mobileBottomRow": 158,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 141,
+                  "mobileTopRow": 154,
                   "needsErrorInfo": false,
-                  "originalBottomRow": 145,
-                  "originalTopRow": 141,
+                  "originalBottomRow": 158,
+                  "originalTopRow": 154,
                   "overflow": "NONE",
                   "parentId": "0",
                   "renderMode": "CANVAS",
@@ -121605,7 +122295,7 @@
                   "text": "Assigned units · removed from available MP inventory",
                   "textAlign": "LEFT",
                   "textColor": "#231f20",
-                  "topRow": 141,
+                  "topRow": 154,
                   "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "type": "TEXT_WIDGET",
                   "version": 1,
@@ -121618,7 +122308,7 @@
                   "borderColor": "#E0DEDE",
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "borderWidth": "1",
-                  "bottomRow": 166,
+                  "bottomRow": 179,
                   "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
                   "cachedTableData": {},
                   "canFreezeColumn": true,
@@ -121724,14 +122414,14 @@
                   "label": "Data",
                   "leftColumn": 0,
                   "minWidth": 450,
-                  "mobileBottomRow": 166,
+                  "mobileBottomRow": 179,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 145,
+                  "mobileTopRow": 158,
                   "needsErrorInfo": false,
                   "onRowSelected": "{{}}",
-                  "originalBottomRow": 166,
-                  "originalTopRow": 145,
+                  "originalBottomRow": 179,
+                  "originalTopRow": 158,
                   "parentColumnSpace": 14.1875,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -121948,63 +122638,13 @@
                   "searchKey": "",
                   "tableData": "{{ (WooFulfillment.assigned()).map(row => ({code: row.code, name: row.name, strain: row.strain, size: row.size, delivery_state: row.delivery_state, assigned_at: row.assigned_at})) }}",
                   "textSize": "0.875rem",
-                  "topRow": 145,
+                  "topRow": 158,
                   "totalRecordsCount": 0,
                   "type": "TABLE_WIDGET_V2",
                   "version": 2,
                   "verticalAlignment": "CENTER",
                   "widgetId": "woo-page-tblWooAssigned",
                   "widgetName": "tblWooAssigned"
-                },
-                {
-                  "animateLoading": true,
-                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 171,
-                  "dynamicBindingPathList": [
-                    {
-                      "key": "fontFamily"
-                    },
-                    {
-                      "key": "borderRadius"
-                    },
-                    {
-                      "key": "truncateButtonColor"
-                    }
-                  ],
-                  "dynamicHeight": "AUTO_HEIGHT",
-                  "dynamicTriggerPathList": [],
-                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
-                  "fontSize": "0.875rem",
-                  "fontStyle": "BOLD",
-                  "isLoading": false,
-                  "isVisible": true,
-                  "key": "woo-page-txtWooShipTitle",
-                  "leftColumn": 0,
-                  "maxDynamicHeight": 9000,
-                  "minDynamicHeight": 4,
-                  "minWidth": 450,
-                  "mobileBottomRow": 171,
-                  "mobileLeftColumn": 0,
-                  "mobileRightColumn": 64,
-                  "mobileTopRow": 167,
-                  "needsErrorInfo": false,
-                  "originalBottomRow": 171,
-                  "originalTopRow": 167,
-                  "overflow": "NONE",
-                  "parentId": "0",
-                  "renderMode": "CANVAS",
-                  "responsiveBehavior": "fill",
-                  "rightColumn": 64,
-                  "shouldTruncate": false,
-                  "text": "4. Continue to the next fulfillment stage",
-                  "textAlign": "LEFT",
-                  "textColor": "#231f20",
-                  "topRow": 167,
-                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
-                  "type": "TEXT_WIDGET",
-                  "version": 1,
-                  "widgetId": "woo-page-txtWooShipTitle",
-                  "widgetName": "txtWooShipTitle"
                 },
                 {
                   "animateLoading": true,
@@ -122028,7 +122668,7 @@
                   "fontStyle": "BOLD",
                   "isLoading": false,
                   "isVisible": true,
-                  "key": "woo-page-txtWooShippingHint",
+                  "key": "woo-page-txtWooShipTitle",
                   "leftColumn": 0,
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
@@ -122036,10 +122676,60 @@
                   "mobileBottomRow": 184,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 177,
+                  "mobileTopRow": 180,
                   "needsErrorInfo": false,
                   "originalBottomRow": 184,
-                  "originalTopRow": 177,
+                  "originalTopRow": 180,
+                  "overflow": "NONE",
+                  "parentId": "0",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "shouldTruncate": false,
+                  "text": "4. Continue to the next fulfillment stage",
+                  "textAlign": "LEFT",
+                  "textColor": "#231f20",
+                  "topRow": 180,
+                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "type": "TEXT_WIDGET",
+                  "version": 1,
+                  "widgetId": "woo-page-txtWooShipTitle",
+                  "widgetName": "txtWooShipTitle"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 197,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    }
+                  ],
+                  "dynamicHeight": "AUTO_HEIGHT",
+                  "dynamicTriggerPathList": [],
+                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+                  "fontSize": "0.875rem",
+                  "fontStyle": "BOLD",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "woo-page-txtWooShippingHint",
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 197,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 190,
+                  "needsErrorInfo": false,
+                  "originalBottomRow": 197,
+                  "originalTopRow": 190,
                   "overflow": "NONE",
                   "parentId": "0",
                   "renderMode": "CANVAS",
@@ -122049,12 +122739,370 @@
                   "text": "Prepare physical boxes and review postage in MushroomProcess. Actual handover remains a separate confirmation.",
                   "textAlign": "LEFT",
                   "textColor": "#231f20",
-                  "topRow": 177,
+                  "topRow": 190,
                   "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "type": "TEXT_WIDGET",
                   "version": 1,
                   "widgetId": "woo-page-txtWooShippingHint",
                   "widgetName": "txtWooShippingHint"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 69,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    },
+                    {
+                      "key": "text"
+                    }
+                  ],
+                  "dynamicHeight": "AUTO_HEIGHT",
+                  "dynamicTriggerPathList": [],
+                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+                  "fontSize": "0.875rem",
+                  "fontStyle": "BOLD",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "1e375af1d7",
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 69,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 61,
+                  "needsErrorInfo": false,
+                  "originalBottomRow": 69,
+                  "originalTopRow": 61,
+                  "overflow": "NONE",
+                  "parentId": "0",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "shouldTruncate": false,
+                  "text": "{{ WooFulfillment.admissionSummary() }}",
+                  "textAlign": "LEFT",
+                  "textColor": "#231f20",
+                  "topRow": 61,
+                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "type": "TEXT_WIDGET",
+                  "version": 1,
+                  "widgetId": "1e375af1d7",
+                  "widgetName": "txtWooAdmission"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.order().order_id }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "4ff60c701f",
+                  "leftColumn": 0,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 12,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.refreshAdmission() }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 12,
+                  "text": "Refresh admission",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "4ff60c701f",
+                  "widgetName": "btnWooAdmissionRefresh"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.admission().status?.safe_retry_event_id }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "8ad529f5d6",
+                  "leftColumn": 12,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 12,
+                  "mobileRightColumn": 24,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.retryAdmission() }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 24,
+                  "text": "Retry admission",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "8ad529f5d6",
+                  "widgetName": "btnWooAdmissionRetry"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.admission().status?.erp_documents?.sales_order }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "2500e04692",
+                  "leftColumn": 24,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 24,
+                  "mobileRightColumn": 36,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.openAdmissionDocument(\"sales_order\") }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 36,
+                  "text": "Sales Order",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "2500e04692",
+                  "widgetName": "btnWooAdmissionSalesOrder"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.admission().status?.erp_documents?.sales_invoice }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "ebcc3c7e0c",
+                  "leftColumn": 36,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 36,
+                  "mobileRightColumn": 48,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.openAdmissionDocument(\"sales_invoice\") }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 48,
+                  "text": "Sales Invoice",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "ebcc3c7e0c",
+                  "widgetName": "btnWooAdmissionSalesInvoice"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.admission().status?.erp_documents?.payment_entry }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "034b557154",
+                  "leftColumn": 48,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 48,
+                  "mobileRightColumn": 60,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.openAdmissionDocument(\"payment_entry\") }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 60,
+                  "text": "Payment Entry",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "034b557154",
+                  "widgetName": "btnWooAdmissionPaymentEntry"
                 }
               ],
               "containerStyle": "none",
@@ -122095,7 +123143,7 @@
             "deleted": false,
             "dsl": {
               "backgroundColor": "none",
-              "bottomRow": 186,
+              "bottomRow": 1970,
               "canExtend": true,
               "children": [
                 {
@@ -123229,7 +124277,7 @@
                   "animateLoading": true,
                   "autoFocus": false,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 103,
+                  "bottomRow": 116,
                   "boxShadow": "none",
                   "defaultText": "",
                   "dynamicBindingPathList": [
@@ -123263,15 +124311,15 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 103,
+                  "mobileBottomRow": 116,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 40,
-                  "mobileTopRow": 96,
+                  "mobileTopRow": 109,
                   "needsErrorInfo": false,
                   "onSubmit": "",
                   "onTextChanged": "",
-                  "originalBottomRow": 103,
-                  "originalTopRow": 96,
+                  "originalBottomRow": 116,
+                  "originalTopRow": 109,
                   "parentColumnSpace": 10.296875,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -123281,7 +124329,7 @@
                   "responsiveBehavior": "fill",
                   "rightColumn": 40,
                   "showStepArrows": false,
-                  "topRow": 96,
+                  "topRow": 109,
                   "type": "INPUT_WIDGET_V2",
                   "version": 2,
                   "widgetId": "ce81cd2f97",
@@ -123291,7 +124339,7 @@
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 96,
+                  "bottomRow": 109,
                   "boxShadow": "none",
                   "defaultOptionValue": "{{ WooFulfillment.order().delivery_method || \"shipping\" }}",
                   "dynamicBindingPathList": [
@@ -123334,16 +124382,16 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 96,
+                  "mobileBottomRow": 109,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 25,
-                  "mobileTopRow": 89,
+                  "mobileTopRow": 102,
                   "needsErrorInfo": false,
                   "onOptionChange": "",
                   "optionLabel": "label",
                   "optionValue": "value",
-                  "originalBottomRow": 96,
-                  "originalTopRow": 89,
+                  "originalBottomRow": 109,
+                  "originalTopRow": 102,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -123353,7 +124401,7 @@
                   "rightColumn": 25,
                   "serverSideFiltering": false,
                   "sourceData": "{{[{\"label\": \"Shipping\", \"value\": \"shipping\"}, {\"label\": \"Pickup\", \"value\": \"pickup\"}, {\"label\": \"Local delivery\", \"value\": \"local_delivery\"}]}}",
-                  "topRow": 89,
+                  "topRow": 102,
                   "type": "SELECT_WIDGET",
                   "version": 1,
                   "widgetId": "c717923c99",
@@ -123362,7 +124410,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 140,
+                  "bottomRow": 153,
                   "boxShadow": "none",
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
@@ -123395,14 +124443,14 @@
                   "key": "a057b2e6f8",
                   "leftColumn": 0,
                   "minWidth": 120,
-                  "mobileBottomRow": 140,
+                  "mobileBottomRow": 153,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 30,
-                  "mobileTopRow": 135,
+                  "mobileTopRow": 148,
                   "needsErrorInfo": false,
                   "onClick": "{{ WooFulfillment.assign() }}",
-                  "originalBottomRow": 140,
-                  "originalTopRow": 135,
+                  "originalBottomRow": 153,
+                  "originalTopRow": 148,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -123414,7 +124462,7 @@
                   "rightColumn": 30,
                   "text": "Assign selected product",
                   "tooltip": "",
-                  "topRow": 135,
+                  "topRow": 148,
                   "type": "BUTTON_WIDGET",
                   "version": 1,
                   "widgetId": "a057b2e6f8",
@@ -123423,7 +124471,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 177,
+                  "bottomRow": 190,
                   "boxShadow": "none",
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
@@ -123456,14 +124504,14 @@
                   "key": "eca10005ce",
                   "leftColumn": 0,
                   "minWidth": 120,
-                  "mobileBottomRow": 177,
+                  "mobileBottomRow": 190,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 30,
-                  "mobileTopRow": 171,
+                  "mobileTopRow": 184,
                   "needsErrorInfo": false,
                   "onClick": "{{ WooFulfillment.openOrder() }}",
-                  "originalBottomRow": 177,
-                  "originalTopRow": 171,
+                  "originalBottomRow": 190,
+                  "originalTopRow": 184,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -123475,7 +124523,7 @@
                   "rightColumn": 30,
                   "text": "Continue fulfillment",
                   "tooltip": "",
-                  "topRow": 171,
+                  "topRow": 184,
                   "type": "BUTTON_WIDGET",
                   "version": 1,
                   "widgetId": "eca10005ce",
@@ -123537,7 +124585,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 65,
+                  "bottomRow": 78,
                   "dynamicBindingPathList": [
                     {
                       "key": "fontFamily"
@@ -123561,13 +124609,13 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 65,
+                  "mobileBottomRow": 78,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 61,
+                  "mobileTopRow": 74,
                   "needsErrorInfo": false,
-                  "originalBottomRow": 65,
-                  "originalTopRow": 61,
+                  "originalBottomRow": 78,
+                  "originalTopRow": 74,
                   "overflow": "NONE",
                   "parentId": "0",
                   "renderMode": "CANVAS",
@@ -123577,7 +124625,7 @@
                   "text": "2. Select a purchased item",
                   "textAlign": "LEFT",
                   "textColor": "#231f20",
-                  "topRow": 61,
+                  "topRow": 74,
                   "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "type": "TEXT_WIDGET",
                   "version": 1,
@@ -123590,7 +124638,7 @@
                   "borderColor": "#E0DEDE",
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "borderWidth": "1",
-                  "bottomRow": 85,
+                  "bottomRow": 98,
                   "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
                   "cachedTableData": {},
                   "canFreezeColumn": true,
@@ -123708,14 +124756,14 @@
                   "label": "Data",
                   "leftColumn": 0,
                   "minWidth": 450,
-                  "mobileBottomRow": 85,
+                  "mobileBottomRow": 98,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 65,
+                  "mobileTopRow": 78,
                   "needsErrorInfo": false,
                   "onRowSelected": "{{ WooFulfillment.selectLine(tblWooLines.selectedRow) }}",
-                  "originalBottomRow": 85,
-                  "originalTopRow": 65,
+                  "originalBottomRow": 98,
+                  "originalTopRow": 78,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -123931,7 +124979,7 @@
                   "searchKey": "",
                   "tableData": "{{ (WooFulfillment.lines()).map(row => ({name: row.name, quantity: row.quantity, assigned: row.assigned, remaining: row.remaining, erp_item_code: row.erp_item_code, line_id: row.line_id})) }}",
                   "textSize": "0.875rem",
-                  "topRow": 65,
+                  "topRow": 78,
                   "totalRecordsCount": 0,
                   "type": "TABLE_WIDGET_V2",
                   "version": 2,
@@ -123944,7 +124992,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 89,
+                  "bottomRow": 102,
                   "dynamicBindingPathList": [
                     {
                       "key": "fontFamily"
@@ -123968,13 +125016,13 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 89,
+                  "mobileBottomRow": 102,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 85,
+                  "mobileTopRow": 98,
                   "needsErrorInfo": false,
-                  "originalBottomRow": 89,
-                  "originalTopRow": 85,
+                  "originalBottomRow": 102,
+                  "originalTopRow": 98,
                   "overflow": "NONE",
                   "parentId": "0",
                   "renderMode": "CANVAS",
@@ -123984,7 +125032,7 @@
                   "text": "3. Assign matching physical inventory",
                   "textAlign": "LEFT",
                   "textColor": "#231f20",
-                  "topRow": 85,
+                  "topRow": 98,
                   "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "type": "TEXT_WIDGET",
                   "version": 1,
@@ -123994,7 +125042,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 103,
+                  "bottomRow": 116,
                   "boxShadow": "none",
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "buttonVariant": "PRIMARY",
@@ -124027,14 +125075,14 @@
                   "key": "woo-page-btnWooSearch",
                   "leftColumn": 42,
                   "minWidth": 120,
-                  "mobileBottomRow": 103,
+                  "mobileBottomRow": 116,
                   "mobileLeftColumn": 42,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 98,
+                  "mobileTopRow": 111,
                   "needsErrorInfo": false,
                   "onClick": "{{ WooFulfillment.search(inpWooScan.text) }}",
-                  "originalBottomRow": 103,
-                  "originalTopRow": 98,
+                  "originalBottomRow": 116,
+                  "originalTopRow": 111,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -124045,7 +125093,7 @@
                   "responsiveBehavior": "hug",
                   "rightColumn": 64,
                   "text": "Search matching stock",
-                  "topRow": 98,
+                  "topRow": 111,
                   "type": "BUTTON_WIDGET",
                   "version": 1,
                   "widgetId": "woo-page-btnWooSearch",
@@ -124054,7 +125102,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 109,
+                  "bottomRow": 122,
                   "boxShadow": "none",
                   "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "dynamicBindingPathList": [
@@ -124090,14 +125138,14 @@
                   "key": "woo-scanner",
                   "label": "Scan QR and assign",
                   "leftColumn": 0,
-                  "mobileBottomRow": 109,
+                  "mobileBottomRow": 122,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 26,
-                  "mobileTopRow": 104,
+                  "mobileTopRow": 117,
                   "needsErrorInfo": false,
                   "onCodeDetected": "{{ WooFulfillment.scan(scnWooInventory.value) }}",
-                  "originalBottomRow": 38,
-                  "originalTopRow": 34,
+                  "originalBottomRow": 122,
+                  "originalTopRow": 117,
                   "parentColumnSpace": 14.1875,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -124106,7 +125154,7 @@
                   "responsiveBehavior": "fill",
                   "rightColumn": 26,
                   "scannerLayout": "CLICK_TO_SCAN",
-                  "topRow": 104,
+                  "topRow": 117,
                   "type": "CODE_SCANNER_WIDGET",
                   "version": 1,
                   "widgetId": "woo-scanner",
@@ -124118,7 +125166,7 @@
                   "borderColor": "#E0DEDE",
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "borderWidth": "1",
-                  "bottomRow": 135,
+                  "bottomRow": 148,
                   "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
                   "cachedTableData": {},
                   "canFreezeColumn": true,
@@ -124219,15 +125267,15 @@
                   "label": "Data",
                   "leftColumn": 0,
                   "minWidth": 450,
-                  "mobileBottomRow": 135,
+                  "mobileBottomRow": 148,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 110,
+                  "mobileTopRow": 123,
                   "needsErrorInfo": false,
                   "onPageChange": "",
                   "onRowSelected": "",
-                  "originalBottomRow": 135,
-                  "originalTopRow": 110,
+                  "originalBottomRow": 148,
+                  "originalTopRow": 123,
                   "parentColumnSpace": 10.25,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -124411,7 +125459,7 @@
                   "serverSidePaginationEnabled": false,
                   "tableData": "{{ appsmith.store.woo_candidates || [] }}",
                   "textSize": "0.875rem",
-                  "topRow": 110,
+                  "topRow": 123,
                   "totalRecordsCount": 0,
                   "type": "TABLE_WIDGET_V2",
                   "version": 2,
@@ -124422,7 +125470,7 @@
                 {
                   "animateLoading": true,
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 145,
+                  "bottomRow": 158,
                   "dynamicBindingPathList": [
                     {
                       "key": "fontFamily"
@@ -124446,13 +125494,13 @@
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
                   "minWidth": 450,
-                  "mobileBottomRow": 145,
+                  "mobileBottomRow": 158,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 141,
+                  "mobileTopRow": 154,
                   "needsErrorInfo": false,
-                  "originalBottomRow": 145,
-                  "originalTopRow": 141,
+                  "originalBottomRow": 158,
+                  "originalTopRow": 154,
                   "overflow": "NONE",
                   "parentId": "0",
                   "renderMode": "CANVAS",
@@ -124462,7 +125510,7 @@
                   "text": "Assigned units · removed from available MP inventory",
                   "textAlign": "LEFT",
                   "textColor": "#231f20",
-                  "topRow": 141,
+                  "topRow": 154,
                   "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "type": "TEXT_WIDGET",
                   "version": 1,
@@ -124475,7 +125523,7 @@
                   "borderColor": "#E0DEDE",
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "borderWidth": "1",
-                  "bottomRow": 166,
+                  "bottomRow": 179,
                   "boxShadow": "{{appsmith.theme.boxShadow.appBoxShadow}}",
                   "cachedTableData": {},
                   "canFreezeColumn": true,
@@ -124581,14 +125629,14 @@
                   "label": "Data",
                   "leftColumn": 0,
                   "minWidth": 450,
-                  "mobileBottomRow": 166,
+                  "mobileBottomRow": 179,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 145,
+                  "mobileTopRow": 158,
                   "needsErrorInfo": false,
                   "onRowSelected": "{{}}",
-                  "originalBottomRow": 166,
-                  "originalTopRow": 145,
+                  "originalBottomRow": 179,
+                  "originalTopRow": 158,
                   "parentColumnSpace": 14.1875,
                   "parentId": "0",
                   "parentRowSpace": 10,
@@ -124805,63 +125853,13 @@
                   "searchKey": "",
                   "tableData": "{{ (WooFulfillment.assigned()).map(row => ({code: row.code, name: row.name, strain: row.strain, size: row.size, delivery_state: row.delivery_state, assigned_at: row.assigned_at})) }}",
                   "textSize": "0.875rem",
-                  "topRow": 145,
+                  "topRow": 158,
                   "totalRecordsCount": 0,
                   "type": "TABLE_WIDGET_V2",
                   "version": 2,
                   "verticalAlignment": "CENTER",
                   "widgetId": "woo-page-tblWooAssigned",
                   "widgetName": "tblWooAssigned"
-                },
-                {
-                  "animateLoading": true,
-                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
-                  "bottomRow": 171,
-                  "dynamicBindingPathList": [
-                    {
-                      "key": "fontFamily"
-                    },
-                    {
-                      "key": "borderRadius"
-                    },
-                    {
-                      "key": "truncateButtonColor"
-                    }
-                  ],
-                  "dynamicHeight": "AUTO_HEIGHT",
-                  "dynamicTriggerPathList": [],
-                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
-                  "fontSize": "0.875rem",
-                  "fontStyle": "BOLD",
-                  "isLoading": false,
-                  "isVisible": true,
-                  "key": "woo-page-txtWooShipTitle",
-                  "leftColumn": 0,
-                  "maxDynamicHeight": 9000,
-                  "minDynamicHeight": 4,
-                  "minWidth": 450,
-                  "mobileBottomRow": 171,
-                  "mobileLeftColumn": 0,
-                  "mobileRightColumn": 64,
-                  "mobileTopRow": 167,
-                  "needsErrorInfo": false,
-                  "originalBottomRow": 171,
-                  "originalTopRow": 167,
-                  "overflow": "NONE",
-                  "parentId": "0",
-                  "renderMode": "CANVAS",
-                  "responsiveBehavior": "fill",
-                  "rightColumn": 64,
-                  "shouldTruncate": false,
-                  "text": "4. Continue to the next fulfillment stage",
-                  "textAlign": "LEFT",
-                  "textColor": "#231f20",
-                  "topRow": 167,
-                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
-                  "type": "TEXT_WIDGET",
-                  "version": 1,
-                  "widgetId": "woo-page-txtWooShipTitle",
-                  "widgetName": "txtWooShipTitle"
                 },
                 {
                   "animateLoading": true,
@@ -124885,7 +125883,7 @@
                   "fontStyle": "BOLD",
                   "isLoading": false,
                   "isVisible": true,
-                  "key": "woo-page-txtWooShippingHint",
+                  "key": "woo-page-txtWooShipTitle",
                   "leftColumn": 0,
                   "maxDynamicHeight": 9000,
                   "minDynamicHeight": 4,
@@ -124893,10 +125891,60 @@
                   "mobileBottomRow": 184,
                   "mobileLeftColumn": 0,
                   "mobileRightColumn": 64,
-                  "mobileTopRow": 177,
+                  "mobileTopRow": 180,
                   "needsErrorInfo": false,
                   "originalBottomRow": 184,
-                  "originalTopRow": 177,
+                  "originalTopRow": 180,
+                  "overflow": "NONE",
+                  "parentId": "0",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "shouldTruncate": false,
+                  "text": "4. Continue to the next fulfillment stage",
+                  "textAlign": "LEFT",
+                  "textColor": "#231f20",
+                  "topRow": 180,
+                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "type": "TEXT_WIDGET",
+                  "version": 1,
+                  "widgetId": "woo-page-txtWooShipTitle",
+                  "widgetName": "txtWooShipTitle"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 197,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    }
+                  ],
+                  "dynamicHeight": "AUTO_HEIGHT",
+                  "dynamicTriggerPathList": [],
+                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+                  "fontSize": "0.875rem",
+                  "fontStyle": "BOLD",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "woo-page-txtWooShippingHint",
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 197,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 190,
+                  "needsErrorInfo": false,
+                  "originalBottomRow": 197,
+                  "originalTopRow": 190,
                   "overflow": "NONE",
                   "parentId": "0",
                   "renderMode": "CANVAS",
@@ -124906,12 +125954,370 @@
                   "text": "Prepare physical boxes and review postage in MushroomProcess. Actual handover remains a separate confirmation.",
                   "textAlign": "LEFT",
                   "textColor": "#231f20",
-                  "topRow": 177,
+                  "topRow": 190,
                   "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
                   "type": "TEXT_WIDGET",
                   "version": 1,
                   "widgetId": "woo-page-txtWooShippingHint",
                   "widgetName": "txtWooShippingHint"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 69,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    },
+                    {
+                      "key": "text"
+                    }
+                  ],
+                  "dynamicHeight": "AUTO_HEIGHT",
+                  "dynamicTriggerPathList": [],
+                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+                  "fontSize": "0.875rem",
+                  "fontStyle": "BOLD",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "1e375af1d7",
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 69,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 61,
+                  "needsErrorInfo": false,
+                  "originalBottomRow": 69,
+                  "originalTopRow": 61,
+                  "overflow": "NONE",
+                  "parentId": "0",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "shouldTruncate": false,
+                  "text": "{{ WooFulfillment.admissionSummary() }}",
+                  "textAlign": "LEFT",
+                  "textColor": "#231f20",
+                  "topRow": 61,
+                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "type": "TEXT_WIDGET",
+                  "version": 1,
+                  "widgetId": "1e375af1d7",
+                  "widgetName": "txtWooAdmission"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.order().order_id }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "4ff60c701f",
+                  "leftColumn": 0,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 12,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.refreshAdmission() }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 12,
+                  "text": "Refresh admission",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "4ff60c701f",
+                  "widgetName": "btnWooAdmissionRefresh"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.admission().status?.safe_retry_event_id }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "8ad529f5d6",
+                  "leftColumn": 12,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 12,
+                  "mobileRightColumn": 24,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.retryAdmission() }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 24,
+                  "text": "Retry admission",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "8ad529f5d6",
+                  "widgetName": "btnWooAdmissionRetry"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.admission().status?.erp_documents?.sales_order }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "2500e04692",
+                  "leftColumn": 24,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 24,
+                  "mobileRightColumn": 36,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.openAdmissionDocument(\"sales_order\") }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 36,
+                  "text": "Sales Order",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "2500e04692",
+                  "widgetName": "btnWooAdmissionSalesOrder"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.admission().status?.erp_documents?.sales_invoice }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "ebcc3c7e0c",
+                  "leftColumn": 36,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 36,
+                  "mobileRightColumn": 48,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.openAdmissionDocument(\"sales_invoice\") }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 48,
+                  "text": "Sales Invoice",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "ebcc3c7e0c",
+                  "widgetName": "btnWooAdmissionSalesInvoice"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 74,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !WooFulfillment.admission().status?.erp_documents?.payment_entry }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "034b557154",
+                  "leftColumn": 48,
+                  "minWidth": 120,
+                  "mobileBottomRow": 74,
+                  "mobileLeftColumn": 48,
+                  "mobileRightColumn": 60,
+                  "mobileTopRow": 69,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ WooFulfillment.openAdmissionDocument(\"payment_entry\") }}",
+                  "originalBottomRow": 74,
+                  "originalTopRow": 69,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 60,
+                  "text": "Payment Entry",
+                  "tooltip": "",
+                  "topRow": 69,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "034b557154",
+                  "widgetName": "btnWooAdmissionPaymentEntry"
                 }
               ],
               "containerStyle": "none",

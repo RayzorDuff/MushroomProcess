@@ -8,7 +8,7 @@ const collection=app.actionCollectionList.find(c=>c.id==='Fulfillment_WooFulfill
 assert(collection);
 assert(!app.actionCollectionList.some(c=>c.id==='Fulfillment_FulfillmentUI'));
 const actions=app.actionList.filter(a=>a.id.startsWith('Fulfillment_')&&!a.id.startsWith('Fulfillment_WooFulfillment.'));
-assert.deepStrictEqual(actions.map(a=>a.id).sort(),['Fulfillment_apiWooOpenOrder','Fulfillment_apiWooOrders','Fulfillment_qFulfillmentStage','Fulfillment_qWooAssign','Fulfillment_qWooInventorySearch'].sort());
+assert.deepStrictEqual(actions.map(a=>a.id).sort(),['Fulfillment_apiWooAdmission','Fulfillment_apiWooAdmissionRetry','Fulfillment_apiWooOpenOrder','Fulfillment_apiWooOrders','Fulfillment_qFulfillmentStage','Fulfillment_qWooAssign','Fulfillment_qWooInventorySearch'].sort());
 for(const side of ['publishedAction','unpublishedAction']){
  for(const a of actions){
   const d=a[side];assert.strictEqual(d.runBehaviour,'MANUAL');
@@ -23,6 +23,11 @@ for(const side of ['publishedAction','unpublishedAction']){
    assert.strictEqual(d.datasource.name,'mushroomprocess-shipping');
    assert.strictEqual(d.actionConfiguration.pluginSpecifiedTemplates[0].value,true);
    assert(d.actionConfiguration.body.includes('public.mp_shipping_list('));
+  }else if(a.id.startsWith('Fulfillment_apiWooAdmission')){
+   assert.strictEqual(d.datasource.name,'mushroomprocess-commerce-admission');
+   assert.strictEqual(d.actionConfiguration.httpMethod,a.id.endsWith('Retry')?'POST':'GET');
+   assert(d.actionConfiguration.path.includes('encodeURIComponent(this.params.orderId)'));
+   assert.deepStrictEqual(d.actionConfiguration.headers,[]);
   }else {
    assert.strictEqual(d.datasource.name,'mushroomprocess-commerce-n8n');
    if(a.id==='Fulfillment_apiWooOpenOrder'){
