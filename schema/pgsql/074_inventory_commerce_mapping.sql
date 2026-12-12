@@ -146,8 +146,16 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   CROSS JOIN LATERAL jsonb_array_elements(coalesce(o.snapshot->'lines', '[]'::jsonb)) line
   WHERE (line->>'ecommerce_id') ~ '^[0-9]+$'
     AND (line->>'ecommerce_id')::bigint = p_ec
-    AND NOT o.fulfilled
-    AND lower(coalesce(o.status, '')) NOT IN ('cancelled', 'refunded', 'failed', 'completed');
+    AND ((NOT o.fulfilled AND lower(coalesce(o.status, '')) NOT IN ('cancelled','refunded','failed'))
+      OR EXISTS (SELECT 1 FROM public.mp_commerce_reservations r
+                 WHERE r.ecommerce_id=p_ec AND (r.provider,r.site_key,r.external_order_id) =
+                   (o.provider,o.site_key,o.external_order_id))
+      OR EXISTS (SELECT 1 FROM public.mp_commerce_inventory_assignments a
+                 WHERE (a.provider,a.site_key,a.external_order_id)=(o.provider,o.site_key,o.external_order_id)
+                   AND (a.handoff_at IS NULL OR EXISTS (
+                     SELECT 1 FROM public.mp_commerce_shipment_delivery d
+                     WHERE (d.provider,d.site_key,d.movement_reference)=(a.provider,a.site_key,a.reference)
+                       AND d.delivered_at IS NULL))));
 $$;
 
 CREATE FUNCTION public.mp_catalog_build_links(
@@ -850,6 +858,8 @@ BEGIN
 
   -- All mutations require operator identity and serialized catalog lock
   IF who IS NULL THEN RAISE EXCEPTION 'Operator identity required'; END IF;
+  PERFORM pg_advisory_xact_lock(520075);
+  PERFORM pg_advisory_xact_lock(520074);
   PERFORM pg_advisory_xact_lock(520052);
 
   IF act = 'create_draft' THEN
@@ -1306,6 +1316,7 @@ BEGIN
   IF act IS NULL THEN RAISE EXCEPTION 'Worker action required'; END IF;
 
   IF act = 'active_cohort' THEN
+    PERFORM pg_advisory_xact_lock_shared(520074);
     WITH rows AS (
       SELECT
         e.nocopk AS ecommerce_id,
@@ -1327,16 +1338,12 @@ BEGIN
       LEFT JOIN public.mp_inventory_specs() s ON s.ecommerce_id = e.nocopk
       WHERE lower(coalesce(e.provider, '')) = prov
         AND coalesce(e.site_key, '') = site
-        AND (
-          m.lifecycle_state = 'active'
-          OR m.disable_pending
-          OR (m.lifecycle_state = 'disabled' AND public.mp_catalog_open_order_count(e.nocopk) > 0)
-        )
     )
-    SELECT encode(sha256(coalesce(string_agg(
-      ecommerce_id::text || ':' || revision::text || ':' || lifecycle_state || ':' || sync_paused::text || ':' || disable_pending::text || ':' || coalesce(sku, '') || ':' || coalesce(source_key, ''),
+    SELECT encode(sha256(convert_to(coalesce(string_agg(
+      jsonb_build_array(ecommerce_id,revision,lifecycle_state,sync_paused,disable_pending,
+                        sku,source_key,erp_item_code,parent_woo_id_text,variation_woo_id_text,pool_key,is_owner)::text,
       '|' ORDER BY ecommerce_id
-    ), '')::bytea), 'hex')
+    ), ''), 'UTF8')), 'hex')
     INTO cohort_hash
     FROM rows;
 
@@ -1417,6 +1424,10 @@ BEGIN
     );
   END IF;
 
+  IF act <> 'record_sync_readback' THEN
+    PERFORM pg_advisory_xact_lock(520075);
+    PERFORM pg_advisory_xact_lock(520074);
+  END IF;
   PERFORM pg_advisory_xact_lock(520052);
 
   IF act = 'bootstrap_cohort' THEN
@@ -1480,7 +1491,16 @@ BEGIN
     FOR entry IN SELECT value FROM jsonb_array_elements(p->'results') LOOP
       ec_id := (entry->>'ecommerce_id')::bigint;
       SELECT * INTO m_row FROM public.mp_catalog_mappings WHERE ecommerce_id = ec_id FOR UPDATE;
-      IF m_row.ecommerce_id IS NULL THEN CONTINUE; END IF;
+      IF m_row.ecommerce_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM public.ecommerce e WHERE e.nocopk=ec_id AND lower(e.provider)=prov AND e.site_key=site)
+        OR (entry->>'mapping_revision')::bigint IS DISTINCT FROM m_row.revision THEN
+        RAISE EXCEPTION 'Missing or stale catalog mapping readback';
+      END IF;
+      IF entry ? 'woo_stock' AND ((p->>'revision')::bigint IS NULL
+          OR (p->>'revision')::bigint <= coalesce(m_row.last_readback_revision,0)
+          OR (entry->>'woo_stock')::int IS NULL OR (entry->>'woo_stock')::int < 0) THEN
+        RAISE EXCEPTION 'Invalid or stale stock readback';
+      END IF;
       woo_qty := CASE WHEN entry ? 'woo_stock' AND entry->>'woo_stock' IS NOT NULL THEN (entry->>'woo_stock')::int ELSE m_row.last_verified_stock END;
       woo_st := nullif(btrim(coalesce(entry->>'woo_status', m_row.woo_status, '')), '');
       err_txt := nullif(btrim(coalesce(entry->>'error', '')), '');
@@ -1499,7 +1519,7 @@ BEGIN
       );
 
       IF m_row.lifecycle_state = 'disabled' AND m_row.disable_pending AND err_txt IS NULL
-         AND (woo_qty = 0 OR lower(coalesce(woo_st, '')) <> 'publish') THEN
+         AND entry ? 'woo_stock' AND woo_qty = 0 THEN
         new_rev := m_row.revision + 1;
         UPDATE public.mp_catalog_mappings
         SET disable_pending = false,

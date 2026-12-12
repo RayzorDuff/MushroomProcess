@@ -3,6 +3,7 @@
 Meaningful milestones are summarized here. The [complete original changelog](docs/engineering/archive/source/doc/CHANGELOG.md) retains every earlier entry and its wording; [release records](releases/README.md) preserve exact phase identities and provenance.
 
 ## [Unreleased]
+- Serialize catalog lifecycle changes with publication, verify mapping revisions and preserve existing disabled-line holds through migration 075.
 
 - Add permanent Inventory & Commerce Mapping workspace (`Inventory - Commerce Mapping`), forward-only migration `074_inventory_commerce_mapping.sql`, restricted `mp_catalog_operator` and `mp_catalog_worker` roles, physical unit drill-down, unmapped inventory discovery, optimistic-revision lifecycle management, and read-only editorial drift / trusted ERPNext & WooCommerce admin links (#145).
 - Accept five-digit ZIP and ZIP+4 in shipment preparation and display the dedicated shipping printer target in Print Queue.

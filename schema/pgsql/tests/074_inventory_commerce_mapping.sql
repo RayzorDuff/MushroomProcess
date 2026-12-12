@@ -262,6 +262,28 @@ BEGIN
     RAISE EXCEPTION 'Disablement discarded existing reservation!';
   END IF;
 
+  -- An unchanged status progression must retain the hold even when the listing
+  -- has disappeared from publishable inventory. A fresh sale must fail.
+  PERFORM public.mp_commerce_ingest(snapshot || '{"event_id":"ev-later","revision":2,"status":"completed"}'::jsonb)
+    FROM public.mp_commerce_orders WHERE external_order_id='9901' AND site_key='danks.store';
+  IF public.mp_inventory_reserved(ec_25) <> 1 OR public.mp_catalog_open_order_count(ec_25) <> 1 THEN
+    RAISE EXCEPTION 'Status update lost disabled commitment';
+  END IF;
+  BEGIN
+    PERFORM public.mp_commerce_ingest(snapshot || '{"external_order_id":"9902","event_id":"ev-blocked"}'::jsonb)
+      FROM public.mp_commerce_orders WHERE external_order_id='9901' AND site_key='danks.store';
+    RAISE data_exception USING MESSAGE='Disabled listing accepted new sale';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'Unapproved operational mapping%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM public.mp_catalog_worker(jsonb_build_object('action','record_sync_readback','revision','41',
+      'results',jsonb_build_array(jsonb_build_object('ecommerce_id',ec_25,'mapping_revision',4,'woo_stock',0))));
+    RAISE data_exception USING MESSAGE='Stale mapping accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'Missing or stale%' THEN RAISE; END IF;
+  END;
+
   -- Identity cannot be altered once order history exists
   BEGIN
     PERFORM public.mp_catalog_operator(jsonb_build_object(
@@ -278,7 +300,7 @@ BEGIN
     'action', 'record_sync_readback', 'provider', 'woocommerce', 'site_key', 'danks.store',
     'actor', 'stock-worker', 'revision', '42',
     'results', jsonb_build_array(jsonb_build_object(
-      'ecommerce_id', ec_25, 'woo_stock', 0, 'woo_status', 'publish',
+      'ecommerce_id', ec_25, 'mapping_revision', 5, 'woo_stock', 0, 'woo_status', 'publish',
       'erp_editorial_hash', 'hash-erp', 'woo_editorial_hash', 'hash-woo-diff'
     ))
   ));

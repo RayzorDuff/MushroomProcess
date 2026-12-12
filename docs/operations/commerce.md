@@ -650,3 +650,9 @@ or altering the `058`/`059` shared-pool inventory functions.
 - **Editorial projection**: Production editorial writes are not enabled by mapping
   activation; `editorial_sync_mode` defaults to `staging_draft_only` and reports
   observed canonical-versus-channel drift read-only.
+
+### Publication and order handoff
+
+Apply 074 and then 075 before enabling dynamic workers. Verify 075 is unused at release freeze. A mismatch with the recorded 059 ingestion definition stops migration for review. Provision and verify the restricted 074 roles separately. Before enabling any writer, verify the 24 identities, remote quantities and current reservations. Do not grant direct table writes to catalog roles.
+
+Stock and editorial publishers hold transaction advisory lock 520075 on a dedicated session through readback. Lifecycle changes take 520075 then 520074 then inventory lock 520052. Admission takes shared 520074 before inventory. Stock receipts require the observed mapping_revision per result and a newer stock revision. A disabled target needs verified zero stock to drain. Keep existing holds until cancellation or handoff. An unchanged order may progress after disablement. New sales cannot claim the disabled listing. Pause writers on uncertainty and reconcile receipts before retry. Preserve both migrations and all ledger history during application rollback.
