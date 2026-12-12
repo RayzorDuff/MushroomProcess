@@ -4,6 +4,10 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add the Inventory & Commerce Mapping workspace, restricted catalog roles and guarded lifecycle operations. Retain admitted orders and existing holds during listing disablement.
+- Record the installed nominal one-ounce dried mushroom eligibility rule in migration 075.
+- Preserve the selected shipment and saved package details, show per-box postage readiness and enable queueing of eligible purchased labels.
+
 - Accept the private `shipping.env` credential delivered by systemd to the dynamic USPS worker (#127).
 - Accept five-digit ZIP and ZIP+4 in shipment preparation and display the dedicated shipping printer target in Print Queue.
 - Allow the reviewed Woo worker to confirm zero-balance reservations using separate ERP accounting evidence.

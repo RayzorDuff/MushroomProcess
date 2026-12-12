@@ -25,9 +25,10 @@ BOX_COLUMNS = {
     'handover_at': 'Handed over', 'delivered_at': 'Delivered', 'last_error': 'Needs attention',
 }
 UNIT_COLUMNS = {
-    'product_code': 'Product or Lot', 'item_name': 'Purchased item',
-    'strain': 'Strain', 'size': 'Size', 'box_reference': 'Current box',
+    'item_name': 'Product title', 'product_code': 'Product / Lot ID',
+    'strain': 'Species / strain', 'size': 'Package size', 'box_reference': 'Box',
 }
+DATE_COLUMNS = {'created_at', 'assigned_at', 'handover_at', 'delivered_at', 'acknowledged_at', 'at', 'order_date'}
 
 
 def named(sequence, name):
@@ -66,9 +67,17 @@ def tables(widget, columns, hidden=()):
                      isVisible=key not in hidden, isCellVisible=key not in hidden, columnType='text',
                      computedValue='{{ typeof currentRow === "undefined" ? "" : (currentRow['
                      + json.dumps(key) + '] ?? "") }}')
+        if key in DATE_COLUMNS:
+            field.update(columnType='date', outputFormat='MMM D, YYYY h:mm A', width=175)
         widget['primaryColumns'][key] = field
         bindings.append({'key': f'primaryColumns.{key}.computedValue'})
     widget.update(columnOrder=list(columns), columnWidthMap={}, dynamicBindingPathList=bindings)
+
+
+def table_rows(widget, expression, columns):
+    # Limit the Table's automatic column creation to the reviewed display schema.
+    bind(widget, 'tableData', f'({expression}).map(row => ({{' +
+         ', '.join(f'{key}: row.{key}' for key in columns) + '}))')
 
 
 def update_collection(app, page, collection_name, source_file):
@@ -123,14 +132,26 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
     checkout = named(children, 'txtShipQuote')
     bind(checkout, 'text', 'ShippingOps.summary()')
     boxes = named(children, 'tblShippingBoxes')
-    bind(boxes, 'tableData', f'ShippingOps.boxes("{stage}").map(box => ({{...box, internal_print_status: box.internal_print?.status || ""}}))')
-    tables(boxes, {**BOX_COLUMNS, 'id':'Box identifier'}, hidden=('id',))
+    box_columns = {**BOX_COLUMNS, 'id': 'Box identifier'}
+    table_rows(boxes, f'ShippingOps.boxes("{stage}").map(box => ({{...box, internal_print_status: box.internal_print?.status || ""}}))',
+               box_columns)
+    bind(boxes, 'defaultSelectedRowIndex',
+         f'ShippingOps.boxes("{stage}").findIndex(box => box.id === ShippingOps.selectedBoxId())')
+    tables(boxes, box_columns, hidden=('id',))
+    for key in ('method', 'preparation', 'postage', 'print_state'):
+        bind(boxes, f'primaryColumns.{key}.computedValue',
+             f'typeof currentRow === "undefined" ? "" : ShippingOps.words(currentRow.{key})')
+    boxes.update(primaryColumnId='id', isVisibleDownload=False,
+                 columnWidthMap={'reference': 165, 'external_order_id': 105, 'method': 140, 'last_error': 220})
+    bind(boxes, 'onRowSelected', f'ShippingOps.selectBox(tblShippingBoxes.selectedRow, "{stage}")',
+         'dynamicTriggerPathList')
     button = named(children, 'btnShippingRefresh')
     hint = clone(checkout, page, 'txtActionEligibility')
     queue = clone(button, page, 'btnShipQueue', text='Open box in Print Queue')
     children[:] = [w for w in children if w['widgetName'] not in {
         'navMainNavigation', 'txtActionEligibility', 'btnShipQueue', 'btnShipMethod',
         'btnShipLocalLabel', 'btnShipTestLabel',
+        'btnShipSelectAll', 'btnShipClearUnits', 'txtShipUnitCount', 'btnShipDiscardPackage',
         'chkShipIdle', 'btnShipConfirm', 'btnShipReprint', 'btnShipRecover', 'txtPickupManual',
     }]
     if not any(w['widgetName']=='chkShipDetails' for w in children):
@@ -141,25 +162,73 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
     if stage == 'preparation':
         actions.update(PREP_ACTIONS)
         units = named(children, 'tblShippingUnits')
-        tables(units, {**UNIT_COLUMNS, 'reference':'Assignment identifier', 'box_id':'Box identifier'},
-               hidden=('reference','box_id'))
+        unit_columns = {**UNIT_COLUMNS, 'reference': 'Assignment identifier', 'box_id': 'Box identifier'}
+        tables(units, unit_columns, hidden=('reference', 'box_id'))
+        table_rows(units, 'ShippingOps.assignments()', unit_columns)
+        units.update(multiRowSelection=False, primaryColumnId='reference', isVisibleDownload=False,
+                     columnWidthMap={'item_name': 230, 'product_code': 145, 'strain': 170,
+                                     'size': 120, 'box_reference': 155, 'selection': 110})
+        for key in ('item_name', 'strain'):
+            units['primaryColumns'][key]['allowCellWrapping'] = True
+        selection = copy.deepcopy(units['primaryColumns']['item_name'])
+        selection.update(alias='selection', id='selection', originalId='selection', label='Selection',
+                         index=0, isDerived=True, columnType='button', computedValue='',
+                         enableFilter=False, enableSort=False, allowCellWrapping=False, width=110,
+                         buttonVariant='SECONDARY',
+                         onClick='{{ ShippingOps.selectUnits("toggle", tblShippingUnits.triggeredRow.reference) }}',
+                         buttonLabel='{{ currentRow.box_id ? "Boxed" : ShippingOps.selectedUnits().includes(currentRow.reference) ? "Remove" : "Select" }}',
+                         isDisabled='{{ !!currentRow.box_id || !!appsmith.store.shipping_busy || qShippingList.isLoading }}')
+        for field in units['primaryColumns'].values():
+            field['index'] += 1
+        units['primaryColumns']['selection'] = selection
+        units['columnOrder'].insert(0, 'selection')
+        units['dynamicBindingPathList'].extend({'key': 'primaryColumns.selection.' + key}
+                                               for key in ('buttonLabel', 'isDisabled'))
+        units['dynamicTriggerPathList'] = [{'key': 'primaryColumns.selection.onClick'}]
+        count = clone(checkout, page, 'txtShipUnitCount')
+        bind(count, 'text', 'ShippingOps.unitSelectionSummary()')
+        children.append(count)
+        for name, label, action, count_expr in [
+            ('btnShipSelectAll', 'Select all unboxed', 'all', 'ShippingOps.unboxedUnits().length'),
+            ('btnShipClearUnits', 'Clear selection', 'clear', 'ShippingOps.selectedUnits().length'),
+        ]:
+            widget = clone(button, page, name, text=label)
+            bind(widget, 'onClick', f'ShippingOps.selectUnits("{action}")', 'dynamicTriggerPathList')
+            bind(widget, 'isDisabled',
+                 f'!({count_expr}) || !!appsmith.store.shipping_busy || qShippingList.isLoading')
+            bind(widget, 'tooltip', '""')
+            children.append(widget)
+        children.append(clone(button, page, 'btnShipDiscardPackage', text='Discard package edits and reload',
+                              buttonVariant='SECONDARY'))
+        actions['btnShipDiscardPackage'] = 'discard'
         named(children, 'btnShipCreate')['text'] = 'Create box with selected units'
         named(children, 'btnShipUnits')['text'] = 'Add selected units'
         for name, label in [('btnShipMethod', 'Change box method'),
                             ('btnShipLocalLabel', 'Queue local delivery label'),
-                            ('btnShipTestLabel', 'Queue test label')]:
+                            ('btnShipTestLabel', 'Queue internal test label (no postage)')]:
             children.append(clone(button, page, name, text=label))
         input_date = named(children, 'inpShipDate')
         picker = copy.deepcopy(date_template)
         picker.update(widgetId=input_date['widgetId'], key=input_date['key'], widgetName='inpShipDate',
                       parentId='0', label='Mailing date', onDateSelected='', dynamicTriggerPathList=[])
         picker['dynamicPropertyPathList'] = []
-        bind(picker, 'defaultDate', 'ShippingOps.box().details?.mailing_date || ""')
+        picker['dateFormat'] = 'MMM D, YYYY'
+        bind(picker, 'defaultDate', 'ShippingOps.savedField("mailing_date")')
         children[children.index(input_date)] = picker
         select = named(children, 'selShipService')
-        bind(select, 'defaultOptionValue', 'ShippingOps.box().service || "MANUAL"')
+        select['sourceData'] = '{{ ' + json.dumps([
+            {'label': 'USPS Ground Advantage', 'value': 'USPS_GROUND_ADVANTAGE'},
+            {'label': 'USPS Priority Mail', 'value': 'PRIORITY_MAIL'},
+            {'label': 'USPS Priority Mail Express', 'value': 'PRIORITY_MAIL_EXPRESS'},
+            {'label': 'Manual carrier', 'value': 'MANUAL'},
+        ]) + ' }}'
+        bind(select, 'defaultOptionValue', 'ShippingOps.savedField("service")')
         method = clone(select, page, 'selOperationalMethod', label='Operational fulfillment method',
-                       labelText='Operational fulfillment method')
+                       labelText='Operational fulfillment method', isVisible=True)
+        method['dynamicBindingPathList'] = [
+            entry for entry in method['dynamicBindingPathList'] if entry['key'] != 'isVisible'
+        ]
+        bind(method, 'isDisabled', '!!appsmith.store.shipping_busy || qShippingList.isLoading')
         method['sourceData'] = '{{' + json.dumps([
             {'label': 'Shipping', 'value': 'shipping'}, {'label': 'Pickup', 'value': 'pickup'},
             {'label': 'Local delivery', 'value': 'local_delivery'},
@@ -170,18 +239,39 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
         for field in ('Pounds', 'Ounces', 'Length', 'Width', 'Height'):
             widget = named(children, 'inpShip' + field)
             widget['inputType'] = 'NUMBER'
-            fallback = {
-                'Pounds': 'Math.floor(Number(ShippingOps.box().details?.weight_oz || 0) / 16)',
-                'Ounces': 'Number(ShippingOps.box().details?.weight_oz || 0) % 16',
-            }.get(field, '""')
-            bind(widget, 'defaultText', f'String(ShippingOps.box().details?.{field.lower()} ?? ({fallback}))')
+            bind(widget, 'defaultText', f'ShippingOps.savedField("{field.lower()}")')
+            bind(widget, 'isVisible', 'ShippingOps.box().method === "shipping"')
         named(children, 'inpManualAmount')['inputType'] = 'NUMBER'
         for field, saved in [('First','firstName'),('Last','lastName'),('Street','streetAddress'),
                              ('Apt','secondaryAddress'),('City','city'),('State','state'),('Zip','ZIPCode')]:
             widget = named(children, 'inpShip' + field)
-            original = widget['defaultText'].removeprefix('{{ ').removesuffix(' }}')
-            if 'details?.to_address' not in original:
-                bind(widget,'defaultText',f'ShippingOps.box().details?.to_address?.{saved} || ({original})')
+            bind(widget, 'defaultText', f'ShippingOps.savedAddress().{saved}')
+            bind(widget, 'isVisible', '!!ShippingOps.box().id && ShippingOps.box().method !== "pickup"')
+        shipping = 'ShippingOps.box().method === "shipping"'
+        unpurchased = shipping + ' && ShippingOps.box().postage === "none"'
+        purchased = shipping + ' && ShippingOps.box().postage === "purchased"'
+        for name, expr in {
+            'btnShipLocalLabel': 'ShippingOps.box().method === "local_delivery"',
+            'btnShipTestLabel': 'chkShipDetails.isChecked && !!ShippingOps.box().id',
+            'btnShipPrint': purchased,
+            'btnShipQuote': unpurchased,
+            'btnShipApprove': unpurchased + ' && ShippingOps.currentQuote(ShippingOps.box())',
+            'chkShipApproval': unpurchased + ' && ShippingOps.currentQuote(ShippingOps.box())',
+            'btnShipCancel': purchased,
+            'btnShipVariance': purchased + ' && !!ShippingOps.box().last_error',
+            'txtManual': unpurchased,
+            'inpManualCarrier': unpurchased, 'inpManualService': unpurchased, 'inpManualTracking': unpurchased,
+            'inpManualAmount': unpurchased, 'inpManualReceipt': unpurchased, 'btnShipManual': unpurchased,
+            'inpShipDate': shipping, 'selShipService': shipping,
+            'btnShipPrepare': '!!ShippingOps.box().id && ShippingOps.box().postage === "none"',
+            'btnShipDiscardPackage': 'ShippingOps.formDirty()',
+        }.items():
+            bind(named(children, name), 'isVisible', expr)
+        for name in ['inpShip' + field for field in ('Pounds', 'Ounces', 'Length', 'Width', 'Height',
+                     'First', 'Last', 'Street', 'Apt', 'City', 'State', 'Zip', 'Date')] + ['selShipService']:
+            bind(named(children, name), 'isDisabled', '!!appsmith.store.shipping_busy || qShippingList.isLoading || ShippingOps.box().postage !== "none"')
+        bind(named(children, 'btnShipPrint'), 'text',
+             'ShippingOps.box().carrier_environment === "tem" ? "Queue TEM label (test)" : "Queue saved carrier label"')
     elif stage == 'carrier':
         actions.update(btnShipNote='note', btnShipHandover='handover')
     else:
@@ -191,24 +281,23 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
         bind(widget, 'onClick', f'ShippingOps.run("{action}", "{stage}")', 'dynamicTriggerPathList')
         bind(widget, 'isDisabled', f'!!ShippingOps.issue("{action}", "{stage}")')
         bind(widget, 'tooltip', f'ShippingOps.issue("{action}", "{stage}")')
-    bind(hint, 'text', 'ShippingOps.issue("queue") || ' + (
-        '(ShippingOps.issue("prepare", "preparation") || "Box is ready to save.") + " · " + '
-        '(ShippingOps.issue("quote", "preparation") || "USPS quoting available.")' if stage == 'preparation'
-        else f'ShippingOps.issue("handover", "{stage}") || "Record actual handover when it occurs."'))
+    bind(hint, 'text', 'ShippingOps.guidance()' if stage == 'preparation' else
+         f'ShippingOps.issue("handover", "{stage}") || "Record actual handover when it occurs."')
     rows = [
         (4, ['txtShippingTitle']), (5, ['navMainNavigation']),
         (5, [f'btnStage{i}' for i in range(4)]), (5, list(COMMON_ACTIONS) + ['btnShipQueue']),
-        (15, ['tblShippingBoxes']), (13, ['txtShipQuote']), (6, ['txtActionEligibility']),
+        (26, ['tblShippingBoxes']), (9, ['txtActionEligibility']), (23, ['txtShipQuote']),
     ]
     if stage == 'preparation':
         rows += [
-            (14, ['tblShippingUnits']), (7, ['selOperationalMethod', 'inpShipNote']),
+            (6, ['txtShipUnitCount', 'btnShipSelectAll', 'btnShipClearUnits']),
+            (42, ['tblShippingUnits']), (7, ['selOperationalMethod', 'inpShipNote']),
             (5, ['btnShipCreate', 'btnShipUnits', 'btnShipMethod', 'btnShipReopen']),
             (7, ['inpShipFirst', 'inpShipLast', 'inpShipStreet', 'inpShipApt']),
             (7, ['inpShipCity', 'inpShipState', 'inpShipZip']),
             (7, ['inpShipPounds', 'inpShipOunces', 'inpShipLength', 'inpShipWidth', 'inpShipHeight']),
-            (7, ['inpShipDate', 'selShipService', 'btnShipPrepare']),
-            (5, ['btnShipLocalLabel', 'btnShipTestLabel', 'btnShipPrint']),
+            (7, ['inpShipDate', 'selShipService', 'btnShipPrepare', 'btnShipDiscardPackage']),
+            (5, ['btnShipLocalLabel', 'btnShipPrint']),
             (6, ['chkShipApproval', 'btnShipQuote', 'btnShipApprove']),
             (5, ['txtManual']),
             (7, ['inpManualCarrier', 'inpManualService', 'inpManualTracking', 'inpManualAmount', 'inpManualReceipt']),
@@ -217,16 +306,23 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
     else:
         rows += [(7, ['inpShipNote']), (5, [name for name in actions if name not in COMMON_ACTIONS and name != 'btnShipQueue'])]
     rows.append((5, ['chkShipDetails']))
-    detail_columns = {
-        'tblShippingCosts': {'kind':'Event','amount':'Amount','acknowledged_at':'Acknowledged','last_error':'Last error'},
-        'tblShippingAudit': {'created_at':'When','action':'Action','operator':'Operator'},
-        'tblShippingSync': {'target':'Destination','delivered_at':'Delivered at','attempts':'Attempts','last_error':'Last error'},
+    if stage == 'preparation':
+        rows.append((6, ['btnShipTestLabel']))
+    detail_tables = {
+        'tblShippingCosts': ('costs', {'kind':'Event','amount':'Amount','acknowledged_at':'Acknowledged','last_error':'Last error'}),
+        'tblShippingAudit': ('audit', {'created_at':'When','action':'Action','operator':'Operator'}),
+        'tblShippingSync': ('sync', {'target':'Destination','delivered_at':'Delivered at','attempts':'Attempts','last_error':'Last error'}),
     }
-    for name, columns in detail_columns.items():
+    for name, (field, columns) in detail_tables.items():
         widget = named(children, name)
         bind(widget, 'isVisible', 'chkShipDetails.isChecked')
         tables(widget, columns)
-        rows.append((13, [name]))
+        table_rows(widget, f'ShippingOps.box().{field} || []', columns)
+        for key in ('action', 'kind'):
+            if key in columns:
+                bind(widget, f'primaryColumns.{key}.computedValue',
+                     f'typeof currentRow === "undefined" ? "" : ShippingOps.words(currentRow.{key})')
+        rows.append((30 if name == 'tblShippingAudit' else 20, [name]))
     top = 0
     for height, names in rows:
         for index, name in enumerate(names):
@@ -255,7 +351,7 @@ def update_pickup(root, service_select):
         widget = clone(templates[kind], page, name, **props)
         for path in ('dynamicBindingPathList', 'dynamicTriggerPathList', 'dynamicPropertyPathList'):
             widget[path] = []
-        widget['isVisible'] = True
+        bind(widget, 'isVisible', 'ShippingOps.readiness().environment !== "production"')
         place(widget, row, height, left, right)
         names.add(name)
         return widget
@@ -264,12 +360,15 @@ def update_pickup(root, service_select):
     bind(group, 'text', 'CarrierPickup.ready()')
     widgets = [group]
     row += 6
-    boxes = add('table', 'tblPickupBoxes', 13, multiRowSelection=True, defaultSelectedRowIndices=[],
-                defaultSelectedRowIndex=-1, onRowSelected='', isLoading=False, primaryKeyColumn='id')
-    tables(boxes, {'reference': 'Box', 'order_number': 'Order', 'service': 'USPS service', 'weight_oz': 'Weight (oz)'})
-    bind(boxes, 'tableData', 'CarrierPickup.response().boxes || []')
+    boxes = add('table', 'tblPickupBoxes', 20, multiRowSelection=True, defaultSelectedRowIndices=[],
+                defaultSelectedRowIndex=-1, onRowSelected='', isLoading=False, primaryColumnId='id')
+    columns = {'reference': 'Box', 'order_number': 'Order', 'service': 'USPS service', 'weight_oz': 'Weight (oz)', 'id': 'Box identifier'}
+    tables(boxes, columns, hidden=('id',))
+    table_rows(boxes, 'CarrierPickup.response().boxes || []', columns)
+    bind(boxes, 'primaryColumns.service.computedValue',
+         'typeof currentRow === "undefined" ? "" : ShippingOps.serviceName(currentRow.service)')
     widgets.append(boxes)
-    row += 14
+    row += 21
     date_widget = add('select', 'selPickupDate', 6, 0, 32, label='Candidate pickup date',
                       labelText='Candidate pickup date', defaultOptionValue='', onOptionChange='')
     bind(date_widget, 'sourceData', 'CarrierPickup.dates().map(date => ({label: date, value: date}))')
@@ -279,10 +378,11 @@ def update_pickup(root, service_select):
     widgets.extend([date_widget, checkbox])
     row += 7
     requests = add('table', 'tblPickupRequests', 14, multiRowSelection=False, defaultSelectedRowIndex=-1,
-                   onRowSelected='', isLoading=False, primaryKeyColumn='id')
-    tables(requests, {'boxes': 'Boxes', 'requested_date': 'Requested', 'confirmed_date': 'USPS date',
-                      'confirmation': 'Confirmation', 'status': 'Status', 'operation': 'Operation', 'error': 'Error'})
-    bind(requests, 'tableData', 'CarrierPickup.response().requests || []')
+                   onRowSelected='', isLoading=False, primaryColumnId='id')
+    columns = {'boxes': 'Boxes', 'requested_date': 'Requested', 'confirmed_date': 'USPS date',
+               'confirmation': 'Confirmation', 'status': 'Status', 'operation': 'Operation', 'error': 'Error', 'id': 'Pickup identifier'}
+    tables(requests, columns, hidden=('id',))
+    table_rows(requests, 'CarrierPickup.response().requests || []', columns)
     widgets.append(requests)
     row += 15
     for index, (action, label) in enumerate((('list','Refresh USPS pickups'),('schedule','Schedule selected boxes'),
@@ -306,13 +406,14 @@ def update_pickup(root, service_select):
         bind(widget, 'tooltip', f'CarrierPickup.issue("{action}")')
         widgets.append(widget)
     row += 7
-    audit = add('table', 'tblPickupAudit', 12, multiRowSelection=False, defaultSelectedRowIndex=-1, onRowSelected='')
-    tables(audit, {'at': 'When', 'actor': 'Operator or worker', 'action': 'Action', 'detail': 'Evidence'})
-    bind(audit, 'tableData', 'CarrierPickup.pickup().audit || []')
+    audit = add('table', 'tblPickupAudit', 26, multiRowSelection=False, defaultSelectedRowIndex=-1, onRowSelected='')
+    columns = {'at': 'When', 'actor': 'Operator or worker', 'action': 'Action', 'detail': 'Evidence'}
+    tables(audit, columns)
+    table_rows(audit, 'CarrierPickup.pickup().audit || []', columns)
     widgets.append(audit)
     children[:] = [w for w in children if w['widgetName'] not in names and
                    w['widgetName'] != 'txtPickupGroupDates'] + widgets
-    root['bottomRow'] = max(root['bottomRow'], (row + 13) * 10)
+    root['bottomRow'] = max(root['bottomRow'], (row + 27) * 10)
 
 
 def update_print_queue(app, root, layout, state, prep_root):
@@ -332,6 +433,12 @@ def update_print_queue(app, root, layout, state, prep_root):
     config['body'] = config['body'].replace(
         '  v.label_type,\n  v.print_target,',
         "  v.label_type,\n  CASE v.print_target WHEN 'SHIPPING' THEN 'Shipping (JADENS)' ELSE v.print_target END AS print_target,")
+    for key in ('created_at', 'claimed_at', 'printed_at'):
+        base_table['primaryColumns'][key]['outputFormat'] = 'MMM D, YYYY h:mm A'
+    pdf = base_table['primaryColumns']['pdf_path']
+    pdf.update(label='PDF file', allowCellWrapping=False, width=180)
+    bind(base_table, 'primaryColumns.pdf_path.computedValue',
+         'typeof currentRow === "undefined" ? "" : ShippingPrintQueue.shortPath(currentRow.pdf_path)')
     for name in ('btnPQRequeue', 'btnPQApplyStatus'):
         if name in widgets:
             widget = widgets[name]
@@ -340,26 +447,40 @@ def update_print_queue(app, root, layout, state, prep_root):
                 bind(widget, 'isDisabled', '(' + old.removeprefix('{{').removesuffix('}}') +
                      ') || (tblPrintQueue.selectedRows || []).some(row => row.source_kind === "shipping")')
     children[:] = [w for w in children if w['widgetName'] not in {
-        'txtShippingAttempts', 'tblShippingAttempts', 'chkShippingInspected',
+        'txtShippingAttempts', 'tblShippingAttempts', 'chkShippingInspected', 'chkPQShowPath', 'txtPQSelectedPath',
         'btnShippingOpen', 'btnShippingReload', 'btnShippingReprint', 'btnShippingRecover', 'btnShippingConfirm'
     }]
     top = max(w['bottomRow'] for w in children) + 2
+    path_toggle = clone(widgets['chkPQClearError'], 'Print Queue', 'chkPQShowPath',
+                        defaultCheckedState=False, label='Show PDF path for selected job')
+    bind(path_toggle, 'isVisible', '!!ShippingPrintQueue.selectedPath()')
+    place(path_toggle, top, 5, 0, 64)
+    path_detail = clone(named(prep_root['children'], 'txtShippingTitle'), 'Print Queue', 'txtPQSelectedPath',
+                        fontSize='0.875rem')
+    bind(path_detail, 'text', 'ShippingPrintQueue.selectedPath()')
+    bind(path_detail, 'isVisible', 'chkPQShowPath.isChecked && !!ShippingPrintQueue.selectedPath()')
+    place(path_detail, top + 6, 7, 0, 64)
+    children.extend([path_toggle, path_detail])
+    top += 14
     title = clone(named(prep_root['children'], 'txtShippingTitle'), 'Print Queue', 'txtShippingAttempts')
     bind(title, 'text', '"Shipping attempts · " + (ShippingPrintQueue.context().box || "Select one shipping job above")')
     place(title, top, 5, 0, 64)
     children.append(title)
     table = clone(base_table, 'Print Queue', 'tblShippingAttempts', multiRowSelection=False,
-                  defaultSelectedRowIndex=-1, defaultSelectedRowIndices=[], onRowSelected='')
+                  defaultSelectedRowIndex=-1, defaultSelectedRowIndices=[], onRowSelected='', primaryColumnId='queue_id')
     table['dynamicTriggerPathList'] = []
-    bind(table, 'tableData', 'ShippingPrintQueue.attempts()')
-    tables(table, {'box':'Box','label':'Label','status':'Queue status','created_at':'Queued',
-                   'claimed_by':'Daemon','result':'Submission','confirmed':'Confirmed','error':'Last error',
-                   'queue_id':'Attempt identifier'}, hidden=('queue_id',))
-    place(table, top + 6, 16, 0, 64)
+    columns = {'box':'Box','label':'Label','status':'Queue status','created_at':'Queued',
+               'claimed_by':'Daemon','result':'Submission','confirmed':'Confirmed','error':'Last error',
+               'queue_id':'Attempt identifier'}
+    tables(table, columns, hidden=('queue_id',))
+    table_rows(table, 'ShippingPrintQueue.attempts()', columns)
+    bind(table, 'primaryColumns.label.computedValue',
+         'typeof currentRow === "undefined" ? "" : ShippingPrintQueue.labelName(currentRow.label)')
+    place(table, top + 6, 24, 0, 64)
     children.append(table)
     inspected = clone(widgets['chkPQClearError'], 'Print Queue', 'chkShippingInspected',
                       defaultCheckedState=False, label='I inspected the output and the printer is idle')
-    place(inspected, top + 23, 5, 0, 64)
+    place(inspected, top + 31, 5, 0, 64)
     children.append(inspected)
     for i, (suffix, label, call, eligibility) in enumerate([
         ('Open', 'Open selected shipping job', 'open()', 'open'),
@@ -375,14 +496,76 @@ def update_print_queue(app, root, layout, state, prep_root):
             bind(widget,'tooltip',f'ShippingPrintQueue.issue("{eligibility}")')
         else:
             bind(widget,'isDisabled','qShippingAttempts.isLoading || qShippingManage.isLoading')
-        place(widget, top + 29, 6, i * 12, i * 12 + 12)
+        place(widget, top + 37, 6, i * 12, i * 12 + 12)
         children.append(widget)
-    root['bottomRow'] = max(root['bottomRow'], (top + 36) * 10)
+    root['bottomRow'] = max(root['bottomRow'], (top + 44) * 10)
     query = next(action[state.replace('Page','Action')] for action in app['actionList']
                  if action['id']=='Print Queue_qShippingAttempts')
     if not any(entry['id']=='Print Queue_qShippingAttempts' for group in layout['layoutOnLoadActions'] for entry in group):
         layout['layoutOnLoadActions'].append([dict(id='Print Queue_qShippingAttempts', name='qShippingAttempts',
             pluginType='DB', timeoutInMillisecond=20000, confirmBeforeExecute=False, jsonPathKeys=query['jsonPathKeys'])])
+
+
+def update_admission_actions(app):
+    datasource_name = 'mushroomprocess-commerce-admission'
+    datasource = next((d for d in app['datasourceList'] if d['name'] == datasource_name), None)
+    template = next(a for a in app['actionList'] if a['id'] == 'Fulfillment_apiWooOrders')
+    if datasource is None:
+        original = next(d for d in app['datasourceList'] if d['name'] == 'mushroomprocess-commerce-n8n')
+        datasource = copy.deepcopy(original)
+        datasource.update(id=datasource_name, name=datasource_name,
+                          datasourceConfiguration={'url': 'https://commerce-admission.invalid', 'headers': []})
+        app['datasourceList'].append(datasource)
+    for name, method, expression in (
+        ('apiWooAdmission', 'GET', '"/operator/admission/" + encodeURIComponent(this.params.orderId)'),
+        ('apiWooAdmissionRetry', 'POST', '"/operator/admission/" + encodeURIComponent(this.params.orderId) + "/retry/" + encodeURIComponent(this.params.eventId)'),
+    ):
+        identity = 'Fulfillment_' + name
+        if any(a['id'] == identity for a in app['actionList']):
+            continue
+        action = copy.deepcopy(template)
+        action.update(id=identity, gitSyncId=git_sync_id('action', identity))
+        for state in ('unpublishedAction', 'publishedAction'):
+            definition = action[state]
+            definition.update(name=name, fullyQualifiedName=name, runBehaviour='MANUAL',
+                              userSetOnLoad=False, jsonPathKeys=[f' {expression} '],
+                              dynamicBindingPathList=[{'key': 'path'}])
+            definition['datasource'].update(id=datasource_name, name=datasource_name)
+            definition['datasource'].pop('datasourceConfiguration', None)
+            definition['actionConfiguration'].update(httpMethod=method, body='', headers=[],
+                autoGeneratedHeaders=[], path='{{ ' + expression + ' }}', encodeParamsToggle=False)
+        app['actionList'].append(action)
+
+
+def update_admission_widgets(root):
+    children = root['children']
+    panel = 'txtWooAdmission'
+    if any(w['widgetName'] == panel for w in children):
+        return
+    for widget in children:
+        if widget['topRow'] >= 61:
+            place(widget, widget['topRow'] + 13, widget['bottomRow'] - widget['topRow'],
+                  widget['leftColumn'], widget['rightColumn'])
+    progress = named(children, 'txtWooProgress')
+    summary = clone(progress, 'Fulfillment', panel)
+    place(summary, 61, 8, 0, 64)
+    bind(summary, 'text', 'WooFulfillment.admissionSummary()')
+    children.append(summary)
+    template = named(children, 'btnWooRefresh')
+    controls = [
+        ('btnWooAdmissionRefresh', 'Refresh admission', 'refreshAdmission()', '!WooFulfillment.order().order_id'),
+        ('btnWooAdmissionRetry', 'Retry admission', 'retryAdmission()', '!WooFulfillment.admission().status?.safe_retry_event_id'),
+    ]
+    for key, title in (('sales_order', 'Sales Order'), ('sales_invoice', 'Sales Invoice'), ('payment_entry', 'Payment Entry')):
+        controls.append(('btnWooAdmission' + title.replace(' ', ''), title,
+                         f'openAdmissionDocument("{key}")', f'!WooFulfillment.admission().status?.erp_documents?.{key}'))
+    for index, (name, text, action, disabled) in enumerate(controls):
+        button = clone(template, 'Fulfillment', name, text=text)
+        place(button, 69, 5, index * 12, (index + 1) * 12)
+        bind(button, 'onClick', f'WooFulfillment.{action}', 'dynamicTriggerPathList')
+        bind(button, 'isDisabled', disabled)
+        children.append(button)
+    root['bottomRow'] = max(root['bottomRow'], 1970)
 
 
 def render_operations(original):
@@ -392,6 +575,7 @@ def render_operations(original):
         update_collection(app, page, 'ShippingOps', 'shipping_ops.js')
     update_collection(app, 'Carrier Pickup', 'CarrierPickup', 'carrier_pickup.js')
     update_collection(app, 'Fulfillment', 'WooFulfillment', 'woo_fulfillment_ui.js')
+    update_admission_actions(app)
     update_collection(app, 'Print Queue', 'ShippingPrintQueue', 'shipping_print_queue.js')
     action_template = next(action for action in app['actionList'] if action['id']=='Shipment Preparation_qShippingAction')
     for query, body in {
@@ -420,9 +604,33 @@ SELECT CASE WHEN packet ? 'id' OR packet ? 'queue_id'
         app['actionList'].append(pickup_query)
     for state in PAGE_STATES:
         fulfillment = pages['Fulfillment'][state]['layouts'][0]['dsl']
+        update_admission_widgets(fulfillment)
+        orders = named(fulfillment['children'], 'tblWooOrders')
+        orders['primaryColumns']['order_date'].update(columnType='date', outputFormat='MMM D, YYYY h:mm A')
+        orders['columnWidthMap']['order_date'] = 175
+        orders['primaryColumnId'] = 'order_id'
+        orders['columnOrder'] = [key for key in orders['columnOrder'] if key != 'order_id'] + ['order_id']
+        orders['primaryColumns']['order_id'] = dict(orders['primaryColumns']['order_number'], alias='order_id',
+            id='order_id', originalId='order_id', label='Order identifier', index=len(orders['columnOrder']) - 1,
+            isVisible=False, isCellVisible=False)
+        bind(orders, 'primaryColumns.order_id.computedValue',
+             'typeof currentRow === "undefined" ? "" : currentRow.order_id')
+        table_rows(orders, 'WooFulfillment.orders()', orders['columnOrder'])
+        lines = named(fulfillment['children'], 'tblWooLines')
+        lines['primaryColumnId'] = 'line_id'
+        lines['primaryColumns']['erp_item_code'].update(isVisible=False, isCellVisible=False)
+        lines['columnOrder'] = [key for key in lines['columnOrder'] if key != 'line_id'] + ['line_id']
+        lines['primaryColumns']['line_id'] = dict(lines['primaryColumns']['name'], alias='line_id',
+            id='line_id', originalId='line_id', label='Line identifier', index=len(lines['columnOrder']) - 1,
+            isVisible=False, isCellVisible=False)
+        bind(lines, 'primaryColumns.line_id.computedValue',
+             'typeof currentRow === "undefined" ? "" : currentRow.line_id')
+        table_rows(lines, 'WooFulfillment.lines()', lines['columnOrder'])
         assigned = named(fulfillment['children'], 'tblWooAssigned')
-        tables(assigned, {'code':'Product or Lot','name':'Purchased item','strain':'Strain','size':'Size',
-                          'delivery_state':'Delivery','assigned_at':'Assigned at'})
+        columns = {'code':'Product / Lot ID','name':'Product title','strain':'Species / strain','size':'Package size',
+                   'delivery_state':'Delivery','assigned_at':'Assigned at'}
+        tables(assigned, columns)
+        table_rows(assigned, 'WooFulfillment.assigned()', columns)
         queue_layout = pages['Print Queue'][state]['layouts'][0]
         queue_root = queue_layout['dsl']
         date_template = named(list(walk(queue_root)), 'dpPQCreatedFrom')

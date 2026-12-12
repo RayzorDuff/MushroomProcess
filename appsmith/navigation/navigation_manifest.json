@@ -141,12 +141,12 @@
           "enabled": true
         },
         {
-          "label": "Ecommerce",
-          "page": null,
-          "slug": null,
+          "label": "Inventory & Commerce Mapping",
+          "page": "Inventory - Commerce Mapping",
+          "slug": "inventory-commerce-mapping",
           "order": 60,
-          "enabled": false,
-          "issue": 80
+          "enabled": true,
+          "issue": 145
         }
       ]
     },

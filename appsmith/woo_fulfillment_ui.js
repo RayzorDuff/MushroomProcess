@@ -2,6 +2,48 @@ export default {
   order() { return appsmith.store.woo_order || {}; },
   line() { return this.lines().find(r => String(r.line_id) === String(appsmith.store.woo_line_id)) || {}; },
   orders() { return appsmith.store.woo_orders || []; },
+  admission() {
+    const review = appsmith.store.woo_admission;
+    return review?.orderId === String(this.order().order_id) ? review : {};
+  },
+  admissionSummary() {
+    if (!this.order().order_id) return '';
+    const { status, error } = this.admission();
+    if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';
+    const label = value => String(value || 'pending').replace(/[_:]/g, ' ');
+    const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';
+    const eligibility = status.fulfillment_prerequisites_verified ? 'prerequisites verified' : 'held for review';
+    return `Next step: ${label(status.next_step)} · Stage: ${label(status.admission_stage)}\nTax: ${label(status.tax_evidence)} · Payment: ${label(status.payment_evidence)} · Reservation: ${reservation} · Fulfillment: ${eligibility}`;
+  },
+  async refreshAdmission() {
+    const orderId = String(this.order().order_id || '');
+    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;
+    try {
+      const status = await apiWooAdmission.run({orderId});
+      if (!status?.admission_stage) throw new Error('Missing admission response');
+      if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);
+    } catch {
+      if (String(this.order().order_id) === orderId) {
+        await storeValue('woo_admission', {orderId, error: 'Admission status unavailable. Refresh to try again.'}, false);
+      }
+    }
+  },
+  async retryAdmission() {
+    const { orderId, status } = this.admission();
+    const eventId = status?.safe_retry_event_id || '';
+    if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId)) return;
+    try {
+      await apiWooAdmissionRetry.run({orderId, eventId});
+      showAlert('The existing receipt was queued for the admission worker.', 'success');
+    } catch {
+      showAlert('The receipt could not be queued. Check the refreshed admission status.', 'warning');
+    }
+    if (String(this.order().order_id) === orderId) await this.refreshAdmission();
+  },
+  openAdmissionDocument(key) {
+    const url = this.admission().status?.erp_documents?.[key];
+    if (url?.startsWith('https://erp.danks.store/app/')) return navigateTo(url, {}, 'NEW_WINDOW');
+  },
   lines() {
     return (this.order().lines || []).map(line => ({...line,
       assigned: (this.order().assigned_units || []).filter(u => String(u.line_id) === String(line.line_id)).length,
@@ -21,6 +63,10 @@ export default {
   progress() {
     if (!this.order().order_id) return 'Choose a Woo order above.';
     const remaining = this.lines().reduce((n,l) => n+l.remaining,0);
+    if (!this.order().confirmed && this.admission().status?.next_step &&
+        !this.admission().status.fulfillment_prerequisites_verified) {
+      return 'Admission is pending. Review the next step below before assigning products.';
+    }
     if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;
     if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';
     if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';
