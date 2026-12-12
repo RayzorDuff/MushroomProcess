@@ -16,6 +16,19 @@ jobs:
       - run: npm install --prefix /tmp/print-test-deps --no-save --ignore-scripts --no-audit --no-fund dotenv axios pdfkit qrcode pdf-lib
       - run: python3 -m compileall -q integrations/shipping
       - run: python3 -m unittest discover -s integrations/shipping/tests -v
+      - name: Load synthetic configuration through a systemd dynamic service
+        run: |
+          set -euo pipefail
+          probe_dir=$(sudo mktemp -d /run/mp-shipping-probe.XXXXXX)
+          trap 'sudo rm -r -- "$probe_dir"' EXIT
+          sudo chmod 0755 "$probe_dir"
+          sudo install -m 0644 integrations/shipping/env_runtime.py "$probe_dir/"
+          PYTHONPATH=integrations/shipping/tests python3 -c 'from test_env_runtime import SYNTHETIC_ENV; print(SYNTHETIC_ENV)' |
+            sudo install -m 0600 /dev/stdin "$probe_dir/synthetic.env"
+          sudo systemd-run --unit=mp-shipping-credential-probe --wait --collect \
+            -p DynamicUser=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateNetwork=yes \
+            -p "LoadCredential=shipping.env:$probe_dir/synthetic.env" -p "WorkingDirectory=$probe_dir" \
+            /usr/bin/python3 -B -c 'from os import environ; from pathlib import Path; from env_runtime import config_from_file; assert config_from_file(Path(environ["CREDENTIALS_DIRECTORY"]) / "shipping.env", worker=True, environment="production")["production_authorized"]'
       - run: python3 -m unittest discover -s scripts/tests -p test_shipping_appsmith.py -v
       - run: python3 scripts/render_shipping_appsmith.py --output /tmp/shipping-appsmith.json
       - run: node appsmith/shipping_operations_smoke.js

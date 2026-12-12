@@ -4,6 +4,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Accept the private `shipping.env` credential delivered by systemd to the dynamic USPS worker (#127).
 - Accept five-digit ZIP and ZIP+4 in shipment preparation and display the dedicated shipping printer target in Print Queue.
 - Allow the reviewed Woo worker to confirm zero-balance reservations using separate ERP accounting evidence.
 - Add grouped USPS TEM pickup scheduling, inquiry, rescheduling and cancellation to Carrier Pickup (#127).

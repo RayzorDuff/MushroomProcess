@@ -2,6 +2,8 @@
 
 The server-side USPS TEM adapter is implemented in `carriers.py` and `worker.py`; private configuration uses RootedOps `.env` (the JSON example is a synthetic test fixture only). The recurring worker supports separately authorized production mode. See [carrier operations](../../docs/operations/commerce.md#usps-carrier-adapter-tem-staging) and [purchase recovery contracts](../../docs/engineering/specifications/commerce.md#usps-adapter-and-purchase-recovery). Run synthetic tests with `python3 -m unittest discover -s integrations/shipping/tests -v`. No live carrier authorization is implied.
 
+The RootedOps systemd unit passes `%d/shipping.env` with `LoadCredential=`. The worker accepts the root-owned 0440 projection directly in that service's root-owned directory under `/run/credentials`, as named by `CREDENTIALS_DIRECTORY`. Ordinary dotenv files must remain private to the file owner, such as mode 0600.
+
 ## Standalone TEM diagnostics
 
 Run from the reviewed checkout as the same private Linux account that will execute the worker:

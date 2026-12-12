@@ -11,12 +11,46 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError
 
+SYSTEMD_CREDENTIALS_ROOT = Path('/run/credentials')
+
+
+def _systemd_credential(path, metadata):
+    directory = path.parent
+    if (path.name != 'shipping.env'
+            or str(directory) != os.environ.get('CREDENTIALS_DIRECTORY')
+            or directory.parent != SYSTEMD_CREDENTIALS_ROOT
+            or not directory.name.endswith('.service')
+            or metadata.st_uid != 0
+            or stat.S_IMODE(metadata.st_mode) != 0o440):
+        return False
+    # The service environment alone does not confer trust. Require the system
+    # manager's root-owned directory chain without writable or symlink components.
+    for parent in (directory, *directory.parents):
+        info = parent.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            return False
+        if parent == directory and info.st_mode & 0o007:
+            return False
+    return True
+
+
 def config_from_file(path, worker=False, environment="tem", pickup=False):
-    path=Path(path)
-    if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode)&0o077:
-        raise ValueError('Private regular dotenv file required')
+    path = Path(path)
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError('Private regular dotenv file required')
+        # Recheck the same descriptor we read, including if the path was replaced.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY)
+        with os.fdopen(fd) as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or (
+                    info.st_mode & 0o077 and not (worker and _systemd_credential(path, info))):
+                raise ValueError('Private regular dotenv file required')
+            lines = source.read().splitlines()
+    except OSError:
+        raise ValueError('Private regular dotenv file required') from None
     env={}
-    for line in path.read_text().splitlines():
+    for line in lines:
         key,sep,value=line.partition('=')
         key=key.strip()
         if sep and key.startswith('MP_SHIPPING_'):
