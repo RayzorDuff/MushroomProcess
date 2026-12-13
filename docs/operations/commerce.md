@@ -721,7 +721,7 @@ Only ERP accounting reviewers can record an effective-dated review. Item
 classification is shared between channels and is not a stock setting.
 Refresh to view a new readback after the catalog synchronization runs.
 
-Apply `080_catalog_tax_readiness.sql` after 079, then `081_catalog_tax_commit.sql`.
+Apply `080_catalog_tax_readiness.sql` after 079, then `081_catalog_tax_commit.sql` and `082_catalog_activation_upsert.sql`.
 Reapply `074_catalog_provision.sql` and verify
 `074_catalog_verify_roles.sql` before importing the canonical application.
 This migration adds derived readiness to the existing roles and does not
