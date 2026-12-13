@@ -26,6 +26,7 @@ for(const side of ['publishedAction','unpublishedAction']){
   }else if(a.id.startsWith('Fulfillment_apiWooAdmission')){
    assert.strictEqual(d.datasource.name,'mushroomprocess-commerce-admission');
    assert.strictEqual(d.actionConfiguration.httpMethod,a.id.endsWith('Retry')?'POST':'GET');
+   assert.strictEqual(d.confirmBeforeExecute,a.id.endsWith('Retry'));
    assert(d.actionConfiguration.path.includes('encodeURIComponent(this.params.orderId)'));
    assert.deepStrictEqual(d.actionConfiguration.headers,[]);
   }else {

@@ -9,7 +9,7 @@ A source checkout is separate from database migration, application import, workf
 3. Do not infer migration application from order/business receipts or object existence alone. There is no universal migration ledger that proves every file has been applied.
 4. Back up and verify recovery prerequisites through the hosting administrator. Restrict only affected writers under the reviewed deployment plan.
 5. Apply only genuinely missing reviewed migrations and grants in their dependency order. Unknown signatures or partial installation require protected-clone investigation or a forward correction.
-6. Update existing Appsmith/n8n identities through the supported import mechanism, preserving private bindings. Cold-load/read first; enable affected writers only after scoped acceptance.
+6. Update existing Appsmith/n8n identities through the supported import mechanism, preserving private bindings. Run the [Appsmith datasource deployment gate](operations/application-maintenance.md#deployment-gate-evidence) before import and publication. Cold-load/read first; enable affected writers only after scoped acceptance.
 
 The baseline modules and `100_load.sql` are not incremental upgrade commands. `021_personnel_reviews.sql` contains destructive rebuild statements; it must not be replayed over existing personnel data. Both `051_*` migrations retain their full names. The `064_woo_inventory_assignment.sql` migration clones guarded installed dispatch definitions and creates history tables; do not rerun it when assignment objects already exist. The old deployment helper is not a generic upgrade installer.
 

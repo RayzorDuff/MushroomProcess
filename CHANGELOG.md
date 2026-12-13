@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Gate Appsmith publication on persistent datasource bindings and require confirmation for admission retry.
+
 - Restore existing shipping attempts in Print Queue, make physical confirmation retry-safe, and record manual carrier pickup separately from handover (#127).
 
 - Add the Inventory & Commerce Mapping workspace, restricted catalog roles and guarded lifecycle operations. Retain admitted orders and existing holds during listing disablement.
