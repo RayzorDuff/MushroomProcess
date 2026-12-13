@@ -5,6 +5,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 ## [Unreleased]
 
 - Gate Appsmith publication on persistent datasource bindings and require confirmation for admission retry.
+- Improve fulfillment unit selection, missing-stock diagnostics, carrier quote and purchase progress, current-box print confirmation, and manual pickup records (#144).
 
 - Restore existing shipping attempts in Print Queue, make physical confirmation retry-safe, and record manual carrier pickup separately from handover (#127).
 

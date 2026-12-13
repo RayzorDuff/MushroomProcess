@@ -185,6 +185,10 @@ class NativeShippingExport(unittest.TestCase):
             widgets = {w['widgetName']: w for w in walk(page[side + 'Page']['layouts'][0]['dsl'])}
             self.assertTrue(widgets['tblPickupBoxes']['multiRowSelection'])
             self.assertEqual(widgets['selPickupDate']['type'], 'SELECT_WIDGET')
+            self.assertEqual(widgets['inpManualPickupDate']['type'], 'DATE_PICKER_WIDGET2')
+            self.assertEqual(widgets['inpManualPickupDate']['dateFormat'], 'YYYY-MM-DD')
+            self.assertIn('Actual carrier handover evidence (text)', widgets['inpShipNote']['label'])
+            self.assertIn('environment === "tem"', widgets['btnPickupSchedule']['isVisible'])
             self.assertIn('CarrierPickup.run("schedule")', widgets['btnPickupSchedule']['onClick'])
             self.assertIn('ShippingOps.run("handover"', widgets['btnShipHandover']['onClick'])
             self.assertIn('ShippingOps.run("manual_pickup"', widgets['btnShipNote']['onClick'])
@@ -204,8 +208,18 @@ class NativeShippingExport(unittest.TestCase):
             self.assertNotIn('?', re.sub(r'\{\{.*?\}\}', '', body))
             layout = page[side + 'Page']['layouts'][0]
             load, = [entry for group in layout['layoutOnLoadActions'] for entry in group
-                     if entry['id'] == query['id']]
-            self.assertEqual(load['jsonPathKeys'], action['jsonPathKeys'])
+                     if entry['name'] == 'ShippingPrintQueue.openCurrentBox']
+            self.assertEqual(load['pluginType'], 'JS')
+            self.assertIn('appsmith.URL.queryParams?.box_id', body)
+            self.assertEqual(action['runBehaviour'], 'MANUAL')
+            widgets = {widget['widgetName']: widget for widget in walk(layout['dsl'])}
+            canvas = widgets['modalShippingAttempts']['children'][0]
+            self.assertEqual(widgets['tblShippingAttempts']['parentId'], canvas['widgetId'])
+            self.assertIn('defaultAttemptIndex', widgets['tblShippingAttempts']['defaultSelectedRowIndex'])
+
+    def test_operations_renderer_repeats_without_drift(self):
+        from render_shipment_operations import render_operations
+        self.assertEqual(render_operations(self.app), self.app)
 
     def test_restricted_queries_and_collection_source(self):
         actions={a['id']:a for a in self.app['actionList']}

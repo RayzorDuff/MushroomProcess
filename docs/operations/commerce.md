@@ -10,6 +10,11 @@ MushroomProcess owns physical inventory, lineage and operational availability. E
 4. Review the assignment result and refreshed progress. Partial assignment leaves remaining units open. The order and purchased line are retained for repeated scans where still applicable.
 5. On the rendered shipping application, use **Continue fulfillment** to move to the appropriate shipment stage. The published baseline retains **Open order in WordPress** until the rendered application is separately accepted and promoted.
 
+If a known unit is missing from search results, search by its exact Product or
+Lot ID. The diagnostic shows the saved package size or weight, location, and
+the reason the unit is excluded when the inventory rules can determine it.
+Use the diagnostic to review inventory or the purchased listing before assigning.
+
 Assignment revalidates the order, line, pool/specification and current unit availability. It moves that unit to MP's Shipped location and converts its reservation in the same transaction, recording unit/operator/time and a stable receipt. Retrying the same unit/order/line/method returns the existing assignment; changing identity fails. Do not assign an additional unit after an uncertain response before inspecting the receipt.
 
 **Shipped in MP is the inventory boundary here, not proof of carrier handoff or delivery.** Assignment leaves `handoff_at` unset, enqueues no Woo/ERP delivery, posts no payment/accounting and buys no postage; the shipping extension queues delivery receipts at actual handover. The old dispatch API's label/tracking checks remain for existing callers; they are not a new action on this page. Do not bypass Woo completion-proof guards merely to make an order appear complete.
@@ -109,8 +114,9 @@ and a prominent NOT VALID FOR POSTAGE notice. Both use the shipping daemon
 queue and retain the original bytes for deliberate reprint. Postage, tracking,
 inventory movements and Woo/ERP delivery receipts are unaffected.
 
-Use **Open box in Print Queue** to view the shipping attempts for this box.
-Print Queue can also open a single selected shipping job directly. For
+Use **Open this box in Print Queue** to open its shipping attempts and select
+the current carrier label attempt. Print Queue can also open a single selected
+shipping job directly. For
 reprint or interrupted-print recovery, select its current attempt, enter a
 reason, and attest that you inspected the output and the printer is idle.
 Confirm physical output after a Submitted receipt. A queued internal label
@@ -120,8 +126,11 @@ requires manual postage evidence or a confirmed purchased carrier label.
 
 Automatic grouped pickup scheduling, available-date selection/reschedule/cancel,
 carrier tracking polling and automatic delivery updates are subsequent increments.
-Manual pickup notes never imply handover. Local delivery/collection needs no USPS
-access. Replacement requires confirmed cancellation/refund, release of unused box
+In **Carrier Pickup**, choose the calendar date and save the pickup confirmation
+or drop-off details. After the carrier takes the box, record the actual date and
+time, carrier or drop-off location, and any receipt or scan reference in the
+text evidence field. Keep receipt files in approved private storage. Local
+delivery and collection need no USPS access. Replacement requires confirmed cancellation/refund, release of unused box
 membership with a reason, then a new box/purchase identity and fresh approval.
 
 ### Isolated installation and configuration
@@ -282,7 +291,8 @@ jobs left in Printing.
 
 #### Shipment Preparation operator controls
 
-Select units with the row buttons. **Select all unboxed** includes every page
+Use **Select unit** or **Deselect unit** on each row. The selection persists
+across table pages. **Select all unboxed** includes every page
 for the open order, including rows outside a table search. Boxed units stay
 visible with their box reference. Create a box from the current selection, or
 add the selection to an eligible draft box for that order.
@@ -293,8 +303,12 @@ Changing package details or reopening the box clears pending and existing
 quotes. Request a fresh quote after saving the updated package. An uncertain
 purchase requires reconciliation under the original purchase identity.
 
-The selected box shows its carrier service and quote. The customer charge is
-shown once per order. Actual postage totals recorded production and manual
+The ready quote shows its amount, service, expiry and the order shipping charge
+minus this box's quoted postage beside approval. Review the quote and check the
+acknowledgment before approving. The page checks for carrier progress every four
+seconds for up to one minute while the package form has no unsaved changes. Use
+**Refresh carrier status** for another check. The customer charge is shown once
+per order. Actual postage totals recorded production and manual
 postage across that order's boxes, less recorded refunds. TEM postage is
 excluded from the comparison. **Queue internal test label (no postage)** is
 available under the details toggle. USPS labels use the saved carrier
@@ -334,7 +348,10 @@ retains shipment records and carrier receipts.
    In **Carrier Pickup**, verify that a confirmed or manual box offers handover
    and an unconfirmed box stays in preparation. In **Delivery and Completion**,
    check handed-over shipment and local collection/delivery states. Test saved
-   changes and a reload in both editor and published views. Verify a missing
+   changes and a reload in both editor and published views. Import the same
+   export again in the isolated environment and repeat the pagination, quote
+   review, box-specific print confirmation, and pickup calendar interactions.
+   Verify a missing
    selection, a refused SQL operation, and a retry after a connection failure
    report errors without navigating unexpectedly or duplicating the operation.
 4. Record each stage separately from the static renderer tests. Re-export the
