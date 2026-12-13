@@ -25,6 +25,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             'Inventory - Commerce Mapping_qCatalogList',
             'Inventory - Commerce Mapping_qCatalogDrilldown',
             'Inventory - Commerce Mapping_qCatalogAction',
+            'Inventory - Commerce Mapping_qCatalogTaxStatus',
         })
         for a in actions:
             for state in ('unpublishedAction', 'publishedAction'):
@@ -33,7 +34,8 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
                 self.assertEqual(defn['datasource']['id'], 'mushroomprocess-catalog')
                 self.assertEqual(defn['actionConfiguration']['pluginSpecifiedTemplates'], [{'value': True}])
                 body = defn['actionConfiguration']['body']
-                self.assertIn('public.mp_catalog_operator', body)
+                self.assertIn('public.mp_catalog_tax_status' if a['id'].endswith('_qCatalogTaxStatus')
+                              else 'public.mp_catalog_operator', body)
                 if a['id'].endswith('_qCatalogList'):
                     self.assertIn('::boolean', body)
                 self.assertNotIn('mp_shipping_', body)
@@ -56,6 +58,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             'navMainNavigation', 'tblCatalogMappings', 'tblUnmappedSpecs', 'tblCatalogActivity',
             'tblCatalogRequests', 'tblCatalogDrilldown', 'chkIncludeZeroStock', 'chkConfirmLiveImpact',
             'btnLinkErpItem', 'btnLinkErpContent', 'btnLinkErpMapping', 'btnLinkWooAdmin', 'btnLinkWooPublic',
+            'txtCatalogComplianceTitle', 'txtCatalogTaxStatus', 'btnCatalogReviewTax', 'txtCatalogGeoEligibility',
             'btnCatPreview', 'btnCatCreateDraft', 'btnCatActivate', 'btnCatPause', 'btnCatDisable', 'btnCatReenable',
         ):
             self.assertIn(required, names)

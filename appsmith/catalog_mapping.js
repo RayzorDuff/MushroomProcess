@@ -179,6 +179,45 @@ export default {
     await this.switchView('mappings');
     showAlert('Prefilled Mapping Editor from selected unmapped specification.', 'info');
   },
+  async loadTaxStatus() {
+    const id = this.selectedMapping()?.ecommerce_id;
+    if (!id) return;
+    try {
+      const status = this.parse(await qCatalogTaxStatus.run({ ecommerce_id: id }));
+      if (this.selectedMapping()?.ecommerce_id === id) {
+        await storeValue('catalog_tax_readback', { ...status, ecommerce_id: id });
+      }
+    } catch (_) {
+      if (this.selectedMapping()?.ecommerce_id === id) {
+        await storeValue('catalog_tax_readback', { ecommerce_id: id, issue: 'synchronization_unavailable' });
+      }
+    }
+  },
+  taxStatusText() {
+    const mapping = this.selectedMapping();
+    if (!mapping) return 'Select a mapping to review tax readiness.';
+    const state = appsmith.store.catalog_tax_readback;
+    if (state?.ecommerce_id !== mapping.ecommerce_id) return 'Refresh to view the last verified tax readback.';
+    const classes = { grocery_food: 'Culinary food', cultivation_supply: 'Cultivation supplies',
+      other_reviewed: 'Other reviewed merchandise' };
+    const findings = { readback_required: 'Awaiting ERP and Woo readback', erp_identity_mismatch: 'Verify the ERP channel link',
+      erp_review_required: 'ERP tax review required', woo_identity_mismatch: 'Verify the Woo product link',
+      woo_tax_status_review: 'Woo tax status needs synchronization', policy_pending: 'Awaiting matching active policy',
+      synchronization_unavailable: 'Tax readback temporarily unavailable' };
+    const summary = state.commercial_class
+      ? `${classes[state.commercial_class] || state.commercial_class} · Colorado GIS ${state.gis_classification} · effective ${state.effective_from}`
+      : 'No verified classification';
+    return `Tax · ${summary} · Woo ${state.woo_tax_status || 'unverified'} · ${findings[state.issue] || 'Ready'}`;
+  },
+  geoStatusText() {
+    const mapping = this.selectedMapping();
+    const state = appsmith.store.catalog_tax_readback;
+    const findings = { reviewed: 'ERP review on file', review_required: 'ERP review required',
+      pending: 'Compliance review pending', review_expired: 'ERP review expired' };
+    const reason = mapping && mapping.ecommerce_id === state?.ecommerce_id
+      ? findings[state?.geo_status] : null;
+    return `Geographic eligibility · ${reason || 'No verified readback'} · Enforcement inactive`;
+  },
   async loadDrilldown(fromUnmapped) {
     let payload;
     if (fromUnmapped) {
@@ -191,6 +230,7 @@ export default {
       payload = {action: 'drilldown', ecommerce_id: m.ecommerce_id};
     }
     await qCatalogDrilldown.run({payload: JSON.stringify(payload)});
+    if (!fromUnmapped) await this.loadTaxStatus();
   },
   issue(action) {
     if (qCatalogAction.isLoading || qCatalogList.isLoading) return 'Wait for the active catalog request to complete.';
@@ -212,6 +252,10 @@ export default {
     if (['activate', 'disable', 'reenable'].includes(action)) {
       if (!chkConfirmLiveImpact.isChecked) return 'Confirm live inventory availability impact first.';
       if (!reason) return 'Enter an operator review reason.';
+      const readback = appsmith.store.catalog_tax_readback;
+      if (action !== 'disable' && readback?.ecommerce_id === m.ecommerce_id && readback.enforced && readback.issue) {
+        return 'Resolve the tax readiness finding before activation.';
+      }
       if (action === 'reenable' && m.lifecycle_state !== 'disabled') return 'Only disabled mappings can be re-enabled.';
       return '';
     }

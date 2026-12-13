@@ -118,6 +118,9 @@ def ensure_queries(app):
         ('qCatalogDrilldown',
          "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb) AS result;",
          False),
+        ('qCatalogTaxStatus',
+         "SELECT public.mp_catalog_tax_status({{ this.params.ecommerce_id }}::bigint) AS result;",
+         False),
         ('qCatalogAction',
          "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb || jsonb_build_object('operator', {{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;",
          False),
@@ -400,6 +403,23 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         bind_js(inp_erp, 'defaultText', 'CatalogMapping.selectedMapping()?.erp_item_code || ""')
         widgets.extend([sel_prov, inp_site, inp_sku, inp_woo_p, inp_woo_v, inp_erp])
         row += 7
+
+        tax_title = mk('text', 'txtCatalogComplianceTitle', row, 4, 0, 64, text='Commercial Compliance')
+        widgets.append(tax_title)
+        row += 5
+        tax_info = mk('text', 'txtCatalogTaxStatus', row, 7, 0, 42)
+        bind_js(tax_info, 'text', 'CatalogMapping.taxStatusText()')
+        review_tax = mk('button', 'btnCatalogReviewTax', row, 5, 42, 56, text='Review in ERPNext')
+        bind_js(review_tax, 'onClick', 'CatalogMapping.openLink("erp_item_url")', 'dynamicTriggerPathList')
+        bind_js(review_tax, 'isDisabled', '!CatalogMapping.selectedMapping()?.links?.erp_item_url')
+        refresh_tax = mk('button', 'btnCatalogRefreshTax', row, 5, 56, 64, text='Refresh')
+        bind_js(refresh_tax, 'onClick', 'CatalogMapping.loadTaxStatus()', 'dynamicTriggerPathList')
+        widgets.extend([tax_info, review_tax, refresh_tax])
+        row += 8
+        eligibility = mk('text', 'txtCatalogGeoEligibility', row, 4, 0, 64)
+        bind_js(eligibility, 'text', 'CatalogMapping.geoStatusText()')
+        widgets.append(eligibility)
+        row += 5
 
         # New product draft review fields + source key
         inp_skey = mk('input', 'inpEditSourceKey', row, 6, 0, 16, label='Canonical Source Key', labelText='Canonical Source Key', onTextChanged='', onSubmit='')

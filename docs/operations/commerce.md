@@ -711,3 +711,25 @@ carrier reconciliation before any new scope when the drain reports an unresolved
 carrier effect. Review the restored carrier configuration and keep the timer
 disabled on restore targets. Migration 078 preserves any pre-existing legacy
 scope so its owner can drain it explicitly.
+
+#### Commercial Compliance
+
+The mapping editor shows the last verified ERP Item tax review and Woo tax
+status. **Review in ERPNext** opens the linked Item in the operator's own
+ERPNext session. In the Item's **Commerce** menu, select **Tax Classification**.
+Only ERP accounting reviewers can record an effective-dated review. Item
+classification is shared between channels and is not a stock setting.
+Refresh to view a new readback after the catalog synchronization runs.
+
+Apply migration `080_catalog_tax_readiness.sql` after 079 and verify
+`074_catalog_verify_roles.sql` before importing the canonical application.
+This migration adds derived readiness to the existing roles and does not
+change the sellability of existing mappings. Leave the site's
+`tax_policy_digest` empty until checkout, Woo, admission and ERP policy
+readbacks match the same approved revision. Once separately enabled, new
+activation and re-enablement require verified tax readiness. Pausing and
+disabling preserve review history and keep existing fulfillment controls.
+
+The Geographic Eligibility section is separate from tax. Until coordinated
+channel and dispatch enforcement is reviewed and enabled, the mapping page
+does not infer that a destination is eligible.

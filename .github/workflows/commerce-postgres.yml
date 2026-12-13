@@ -69,6 +69,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_provision.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_verify_roles.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/074_inventory_commerce_mapping.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/080_catalog_tax_readiness.sql
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js
