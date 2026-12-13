@@ -558,14 +558,17 @@ def update_admission_actions(app):
         ('apiWooAdmissionRetry', 'POST', '"/operator/admission/" + encodeURIComponent(this.params.orderId) + "/retry/" + encodeURIComponent(this.params.eventId)'),
     ):
         identity = 'Fulfillment_' + name
-        if any(a['id'] == identity for a in app['actionList']):
+        existing = next((a for a in app['actionList'] if a['id'] == identity), None)
+        if existing is not None:
+            for state in ('unpublishedAction', 'publishedAction'):
+                existing[state]['confirmBeforeExecute'] = method == 'POST'
             continue
         action = copy.deepcopy(template)
         action.update(id=identity, gitSyncId=git_sync_id('action', identity))
         for state in ('unpublishedAction', 'publishedAction'):
             definition = action[state]
             definition.update(name=name, fullyQualifiedName=name, runBehaviour='MANUAL',
-                              userSetOnLoad=False, jsonPathKeys=[f' {expression} '],
+                              confirmBeforeExecute=method == 'POST', userSetOnLoad=False, jsonPathKeys=[f' {expression} '],
                               dynamicBindingPathList=[{'key': 'path'}])
             definition['datasource'].update(id=datasource_name, name=datasource_name)
             definition['datasource'].pop('datasourceConfiguration', None)

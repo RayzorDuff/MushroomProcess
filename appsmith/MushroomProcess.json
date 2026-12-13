@@ -61169,7 +61169,7 @@
           "selfReferencingDataPaths": [],
           "timeoutInMillisecond": 10000
         },
-        "confirmBeforeExecute": false,
+        "confirmBeforeExecute": true,
         "createdAt": "2026-04-19T04:13:19Z",
         "datasource": {
           "deleted": false,
@@ -61224,7 +61224,7 @@
           "selfReferencingDataPaths": [],
           "timeoutInMillisecond": 10000
         },
-        "confirmBeforeExecute": false,
+        "confirmBeforeExecute": true,
         "createdAt": "2026-04-19T04:13:19Z",
         "datasource": {
           "deleted": false,
@@ -62285,7 +62285,7 @@
         },
         "endpoints": [
           {
-            "host": "mushroomprocess-bridge-postgres",
+            "host": "mushroomprocess-postgres.invalid",
             "port": 5432
           }
         ],
@@ -62308,7 +62308,7 @@
         },
         "endpoints": [
           {
-            "host": "mushroomprocess-bridge-postgres",
+            "host": "mushroomprocess-postgres.invalid",
             "port": 5432
           }
         ]
@@ -62327,14 +62327,9 @@
             "authType": "DEFAULT"
           }
         },
-        "headers": [
-          {
-            "key": "X-MP-Commerce-Key",
-            "value": "DMMPCommerceKey"
-          }
-        ],
+        "headers": [],
         "queryParameters": [],
-        "url": "http://n8n:5678/webhook"
+        "url": "https://mushroomprocess-commerce-n8n.invalid/webhook"
       },
       "deleted": false,
       "gitSyncId": "commerce-fulfillment-header-private",
