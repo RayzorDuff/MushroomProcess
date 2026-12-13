@@ -721,7 +721,8 @@ Only ERP accounting reviewers can record an effective-dated review. Item
 classification is shared between channels and is not a stock setting.
 Refresh to view a new readback after the catalog synchronization runs.
 
-Apply migration `080_catalog_tax_readiness.sql` after 079 and verify
+Apply `080_catalog_tax_readiness.sql` after 079, then `081_catalog_tax_commit.sql`.
+Reapply `074_catalog_provision.sql` and verify
 `074_catalog_verify_roles.sql` before importing the canonical application.
 This migration adds derived readiness to the existing roles and does not
 change the sellability of existing mappings. Leave the site's
@@ -729,6 +730,15 @@ change the sellability of existing mappings. Leave the site's
 readbacks match the same approved revision. Once separately enabled, new
 activation and re-enablement require verified tax readiness. Pausing and
 disabling preserve review history and keep existing fulfillment controls.
+
+The restricted worker submits an exact cohort, previous digest, matching
+participant observations and per-mapping evidence together. A concurrent
+mapping edit or missing active result rolls back the transaction. Only the
+worker can submit observations. The database trusts that caller to obtain
+them independently. A NULL digest prevents automated enrollment. Restore
+the commit history with the readbacks and keep publishers fenced until
+the active revisions are compared. A pending or failed synchronization
+requires verification before activating a new mapping.
 
 The Geographic Eligibility section is separate from tax. Until coordinated
 channel and dispatch enforcement is reviewed and enabled, the mapping page

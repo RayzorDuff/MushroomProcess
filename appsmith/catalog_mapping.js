@@ -203,11 +203,13 @@ export default {
     const findings = { readback_required: 'Awaiting ERP and Woo readback', erp_identity_mismatch: 'Verify the ERP channel link',
       erp_review_required: 'ERP tax review required', woo_identity_mismatch: 'Verify the Woo product link',
       woo_tax_status_review: 'Woo tax status needs synchronization', policy_pending: 'Awaiting matching active policy',
+      synchronizing: 'Synchronizing', sync_failed: 'Synchronization failed · contact the commerce administrator',
+      business_review: 'Business policy review required',
       synchronization_unavailable: 'Tax readback temporarily unavailable' };
     const summary = state.commercial_class
       ? `${classes[state.commercial_class] || state.commercial_class} · Colorado GIS ${state.gis_classification} · effective ${state.effective_from}`
       : 'No verified classification';
-    return `Tax · ${summary} · Woo ${state.woo_tax_status || 'unverified'} · ${findings[state.issue] || 'Ready'}`;
+    return `Tax · ${summary} · Woo ${state.woo_tax_status || 'unverified'} · ${state.issue ? (findings[state.issue] || 'Verification required') : (state.review_id ? 'Ready' : 'Verification required')}`;
   },
   geoStatusText() {
     const mapping = this.selectedMapping();
