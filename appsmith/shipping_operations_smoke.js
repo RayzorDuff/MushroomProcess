@@ -10,11 +10,19 @@ const app = require('./MushroomProcess.json');
 
 async function main() {
   const shipping = load('shipping_ops.js');
+  global.ShippingOps = shipping;
+  let poll;
+  global.setInterval = (callback, delay, id) => {
+    assert.equal(delay, 4000);
+    assert.equal(id, 'shipping-carrier-progress');
+    poll = callback;
+  };
+  global.clearInterval = () => { poll = undefined; };
   const box = {id: 'box-a', reference: 'Box A', external_order_id: '680', method: 'shipping',
     provider: 'woocommerce', postage: 'none', preparation: 'draft', version: 1,
     units: [{product_code: 'PROD-680', item_name: 'Synthetic item'}]};
   const secondBox = {...box, id: 'box-b', reference: 'Box B', units: []};
-  const units = ['one', 'two', 'three'].map((reference, i) => ({reference, product_code: 'PROD-' + i, line_id: '1'}));
+  const units = ['one', 'two', 'three'].map((reference, i) => ({reference, product_code: 'PROD-' + i, line_id: '1', size: ['1 oz', '5 g', null][i]}));
   const response = {boxes: [box, secondBox], assignments: units, carrier_enabled: false, carrier_readiness: {}};
   global.appsmith = {URL: {pathname: '/shipment-preparation'}, store: {shipping_context: {
     site_key: 'synthetic', order_id: '680', method: 'shipping',
@@ -31,13 +39,13 @@ async function main() {
   const address = {First: 'firstName', Last: 'lastName', Street: 'streetAddress', Apt: 'secondaryAddress',
     City: 'city', State: 'state', Zip: 'ZIPCode'};
   for (const label of [...Object.keys(fields), ...Object.keys(address)]) global['inpShip' + label] = {text: ''};
-  global.inpShipDate = {selectedDate: ''};
+  global.inpShipDate = {formattedDate: ''};
   global.selShipService = {selectedOptionValue: 'MANUAL'};
   global.resetWidget = async name => {
     const field = name.slice('inpShip'.length);
     if (fields[field]) global[name].text = shipping.savedField(fields[field]);
     if (address[field]) global[name].text = shipping.savedAddress()[address[field]];
-    if (name === 'inpShipDate') inpShipDate.selectedDate = shipping.savedField('mailing_date');
+    if (name === 'inpShipDate') inpShipDate.formattedDate = shipping.savedField('mailing_date');
     if (name === 'selShipService') selShipService.selectedOptionValue = shipping.savedField('service');
     if (name === 'chkShipApproval') chkShipApproval.isChecked = false;
     if (name === 'tblShippingBoxes') tblShippingBoxes.selectedRow = shipping.box();
@@ -68,9 +76,16 @@ async function main() {
   assert.equal(calls.length, 0);
 
   // Simulate selection from different table pages. The widget's visible rows do not feed the packet.
-  await shipping.selectUnits('toggle', units[0].reference);
+  const prep = app.pageList.find(page => page.publishedPage.name === 'Shipment Preparation');
+  const unitTable = prep.publishedPage.layouts[0].dsl.children.find(widget => widget.widgetName === 'tblShippingUnits');
+  const evaluate = binding => Function('return (' + binding.slice(2, -2) + ')')();
+  tblShippingUnits.processedTableData = evaluate(unitTable.tableData);
+  assert.deepEqual(evaluate(unitTable.primaryColumns.size.computedValue), ['1 oz', '5 g', 'Unavailable']);
+  assert.deepEqual(evaluate(unitTable.primaryColumns.selection.buttonLabel), ['Select unit', 'Select unit', 'Select unit']);
+  await evaluate(unitTable.primaryColumns.selection.onClick);
   tblShippingUnits.triggeredRow = units[2];
-  await shipping.selectUnits('toggle', tblShippingUnits.triggeredRow.reference);
+  await evaluate(unitTable.primaryColumns.selection.onClick);
+  assert.deepEqual(evaluate(unitTable.primaryColumns.selection.buttonLabel), ['Deselect unit', 'Select unit', 'Deselect unit']);
   assert.deepEqual(shipping.selectedUnits(), ['one', 'three']);
   await shipping.selectUnits('all');
   assert.match(shipping.unitSelectionSummary(), /3 selected/);
@@ -100,7 +115,7 @@ async function main() {
       secondaryAddress: '', city: 'Example', state: 'CO', ZIPCode: '01234-0056'}};
   for (const [label, key] of Object.entries(fields)) global['inpShip' + label].text = details[key];
   for (const [label, key] of Object.entries(address)) global['inpShip' + label].text = details.to_address[key];
-  inpShipDate.selectedDate = details.mailing_date + 'T12:00:00.000Z';
+  inpShipDate.formattedDate = details.mailing_date;
   selShipService.selectedOptionValue = details.service;
   assert.match(shipping.issue('refresh', 'preparation'), /Save or discard/);
   await shipping.selectBox(secondBox, 'preparation');
@@ -112,7 +127,7 @@ async function main() {
   assert.equal(shipping.formDirty(), false);
   await shipping.run('refresh', 'preparation');
   for (const [label, key] of Object.entries(fields)) assert.equal(global['inpShip' + label].text, details[key]);
-  assert.equal(inpShipDate.selectedDate, details.mailing_date);
+  assert.equal(inpShipDate.formattedDate, details.mailing_date);
   assert.equal(inpShipZip.text, details.to_address.ZIPCode);
   assert.equal(selShipService.selectedOptionValue, details.service);
   assert.equal(inpShipNote.text, 'Synthetic reason');
@@ -130,26 +145,56 @@ async function main() {
   box.preparation = 'ready';
   assert.equal(shipping.issue('quote', 'preparation'), '');
   box.quote_requested = true;
-  assert.match(shipping.guidance(), /Quote requested/);
+  assert.match(shipping.guidance(), /Quote queued/);
   box.quote_requested = false;
   box.quote_processing = true;
-  assert.match(shipping.guidance(), /Quote processing/);
-  box.quote_processing = false;
-  box.quote = {id: 'quote', version: box.version, service: box.service, amount: '6.25',
-    expires_at: new Date(Date.now() + 60000).toISOString(), carrier_environment: 'production'};
+  assert.match(shipping.guidance(), /Retrieving quote/);
+  let readCount = 0;
+  const originalRead = qShippingList.run;
+  qShippingList.run = async () => {
+    readCount++;
+    return originalRead();
+  };
+  await shipping.startCarrierRefresh();
+  assert.match(shipping.carrierProgress(), /up to one minute/);
+  await poll();
+  assert.equal(readCount, 1);
+  assert(poll);
+  appsmith.store.shipping_carrier_refresh.deadline = Date.now() - 1;
+  await poll();
+  assert.equal(readCount, 1);
+  assert.equal(poll, undefined);
+  await shipping.startCarrierRefresh();
+  qShippingList.run = async () => {
+    box.quote_processing = false;
+    box.quote = {id: 'quote', version: box.version, service: box.service, amount: '6.25',
+      expires_at: new Date(Date.now() + 60000).toISOString(), carrier_environment: 'production'};
+    return originalRead();
+  };
+  const mutationsBeforePolling = calls.length;
+  await poll();
+  assert.equal(calls.length, mutationsBeforePolling);
+  assert.equal(poll, undefined);
+  qShippingList.run = originalRead;
+  assert.match(shipping.quoteDetails(), /USPS Ground Advantage.*Quoted postage \$6.25.*Expires/);
+  assert.match(shipping.quoteDetails(), /shipping charge minus this box quote: \$1.25/);
   assert.match(shipping.guidance(), /quote ready/);
   assert.match(shipping.issue('approve', 'preparation'), /acknowledge/);
   chkShipApproval.isChecked = true;
+  await shipping.acknowledgeQuote();
   assert.equal(shipping.issue('approve', 'preparation'), '');
+  box.quote.id = 'replacement';
+  assert.match(shipping.issue('approve', 'preparation'), /acknowledge/);
+  await shipping.acknowledgeQuote();
   await shipping.run('approve', 'preparation');
-  assert.equal(calls.at(-1).quote_id, 'quote');
+  assert.equal(calls.at(-1).quote_id, 'replacement');
   inpShipWidth.text = '9';
   assert.match(shipping.guidance(), /Saving clears/);
   await shipping.run('discard', 'preparation');
   assert.equal(inpShipWidth.text, details.width);
 
   Object.assign(box, {carrier_environment: 'production', postage: 'approved'});
-  assert.match(shipping.guidance(), /awaiting purchase/);
+  assert.match(shipping.guidance(), /Purchase queued/);
   box.postage = 'purchasing';
   assert.match(shipping.guidance(), /purchase in progress/);
   box.postage = 'uncertain';
@@ -166,13 +211,16 @@ async function main() {
   assert.match(shipping.pickupIssue(box), /confirm the physical label/);
   box.print_state = 'confirmed';
   assert.equal(shipping.pickupIssue(box), '');
-  global.inpManualPickupDate = {text: '2026-12-14'};
+  global.inpManualPickupDate = {formattedDate: '2026-12-14', selectedDate: '2026-12-13T10:00:00.000Z'};
   global.inpManualPickupConfirmation = {text: 'Synthetic pickup confirmation'};
   assert.equal(shipping.issue('manual_pickup', 'carrier'), '');
   await shipping.run('manual_pickup', 'carrier');
   assert.equal(calls.at(-1).action, 'note');
   assert.equal(calls.at(-1).reason, '2026-12-14 · Synthetic pickup confirmation');
-  inpManualPickupDate.text = '2026-02-30';
+  box.pickup_note = calls.at(-1).reason;
+  assert.equal(shipping.savedPickupDate(), '2026-12-14T00:00:00');
+  assert.equal(shipping.savedPickupConfirmation(), 'Synthetic pickup confirmation');
+  inpManualPickupDate.formattedDate = '2026-02-30';
   assert.match(shipping.issue('manual_pickup', 'carrier'), /date/);
   assert.match(shipping.summary(), /Awaiting ledger acknowledgment/);
   box.costs[0].acknowledged_at = '2026-12-12T00:00:00Z';
@@ -216,12 +264,23 @@ async function main() {
   global.tblShippingAttempts = {selectedRow: attempt};
   global.qShippingAttempts = {data: [{result: {id: box.id, site_key: 'synthetic', attempts: [attempt]}}]};
   global.qShippingManage = {};
-  global.inpPQStatusReason = {text: 'Checked synthetic output'};
+  global.inpShippingReason = {text: 'Checked synthetic output'};
   global.chkShippingInspected = {isChecked: false};
   assert.match(queue.issue('recover'), /Inspect/);
   chkShippingInspected.isChecked = true;
   assert.equal(queue.issue('recover'), '');
   assert.match(queue.issue('reprint'), /Printed or Error/);
+  assert.equal(queue.defaultAttemptIndex(), 0);
+  assert.equal(queue.displayStatus('Printed'), 'Submitted');
+  attempt.status = 'Printed';
+  assert.match(queue.status(), /Submitted to the printer/);
+  assert.equal(queue.issue('confirm'), '');
+  attempt.confirmed = true;
+  assert.match(queue.status(), /Physical output confirmed/);
+  assert.match(queue.issue('confirm'), /Select a submitted attempt/);
+  appsmith.URL.queryParams = {box_id: 'other-box'};
+  assert.deepEqual(queue.attempts(), []);
+  delete appsmith.URL.queryParams;
   assert.equal(queue.labelName('test'), 'Internal test label (no postage)');
   assert.equal(queue.shortPath('/tmp/' + 'synthetic/'.repeat(10) + 'label.pdf').length, 36);
   global.tblPrintQueue = {selectedRows: [{pdf_path: '/tmp/synthetic/label.pdf'}]};

@@ -32,9 +32,15 @@ export default {
     const boxes = new Map((response.boxes || []).map(box => [box.id, box.reference]));
     return (response.assignments || []).map(unit => ({
       ...unit,
+      size: this.unitSize(unit),
       item_name: lines.find(line => String(line.line_id) === String(unit.line_id))?.name || unit.item_name,
       box_reference: unit.box_id ? boxes.get(unit.box_id) || 'Already boxed' : 'Unboxed'
     }));
+  },
+  unitSize(unit) {
+    const size = String(unit.size ?? '').trim();
+    if (!size) return 'Unavailable';
+    return unit.kind === 'lot' && /^\d+(\.\d+)?$/.test(size) ? size + ' lb' : size;
   },
   async selectBox(row, stage) {
     if (appsmith.store.shipping_busy || qShippingList.isLoading || !row?.id ||
@@ -46,17 +52,24 @@ export default {
       return showAlert('Save or discard the package edits before changing boxes.', 'warning');
     }
     await storeValue('shipping_selected_box', {scope: this.scope(), id: row.id}, false);
-    if (stage === 'preparation') await this.resetPackage();
+    if (stage === 'preparation') {
+      await this.resetPackage();
+      await this.startCarrierRefresh();
+    }
+    if (stage === 'carrier') await this.resetPickup();
   },
-  async refresh() {
+  async refresh(quiet = false) {
     try {
       const rows = await qShippingList.run();
       await removeValue('shipping_list_error');
       return rows;
     } catch (error) {
-      const message = 'Could not load packages. Refresh package states to retry. ' + (error?.message || String(error));
+      const detail = error?.message || String(error);
+      const message = /permission denied|authentication failed|not authorized|\b(401|403|42501|28P01)\b/i.test(detail)
+        ? 'Shipping access failed. Ask the Appsmith administrator to verify the shipping datasource login and operator role, then refresh.'
+        : 'Shipping datasource unavailable. Refresh package states. Ask the Appsmith administrator to check the connection if it persists.';
       await storeValue('shipping_list_error', {scope: this.scope(), message}, false);
-      showAlert(message, 'error');
+      if (!quiet) showAlert(message, 'error');
       throw error;
     }
   },
@@ -83,11 +96,69 @@ export default {
   manualPickupIssue(box) {
     const blocker = this.pickupIssue(box);
     if (blocker) return blocker;
-    const date = inpManualPickupDate.text?.trim() || '';
+    const date = inpManualPickupDate.formattedDate || '';
     const parsed = new Date(date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) ||
-        parsed.toISOString().slice(0, 10) !== date) return 'Enter the pickup or drop-off date as YYYY-MM-DD.';
+        parsed.toISOString().slice(0, 10) !== date) {
+      return 'Select a pickup or drop-off date from the calendar.';
+    }
     return inpManualPickupConfirmation.text?.trim() ? '' : 'Enter the pickup confirmation or drop-off details.';
+  },
+  savedPickupDate() {
+    const date = /^(\d{4}-\d{2}-\d{2}) · /.exec(this.box().pickup_note || '')?.[1];
+    return date ? date + 'T00:00:00' : '';
+  },
+  savedPickupConfirmation() {
+    return (this.box().pickup_note || '').replace(/^\d{4}-\d{2}-\d{2} · /, '');
+  },
+  async resetPickup() {
+    await Promise.all(['inpManualPickupDate', 'inpManualPickupConfirmation', 'inpShipNote']
+      .map(name => resetWidget(name, true)));
+  },
+  carrierPending(box) {
+    return !!(box.quote_requested || box.quote_processing ||
+      ['approved', 'purchasing', 'cancel_requested', 'cancelling'].includes(box.postage));
+  },
+  async loadPreparation() {
+    await this.refresh();
+    await this.startCarrierRefresh();
+  },
+  async stopCarrierRefresh() {
+    clearInterval('shipping-carrier-progress');
+    await removeValue('shipping_carrier_refresh');
+  },
+  async startCarrierRefresh() {
+    await this.stopCarrierRefresh();
+    const box = this.box();
+    if (!box.id || !this.carrierPending(box)) return;
+    await storeValue('shipping_carrier_refresh', {
+      scope: this.scope(), id: box.id, deadline: Date.now() + 60000
+    }, false);
+    setInterval(() => ShippingOps.pollCarrier(), 4000, 'shipping-carrier-progress');
+  },
+  async pollCarrier() {
+    const watch = appsmith.store.shipping_carrier_refresh;
+    const box = this.box();
+    if (!watch || watch.scope !== this.scope() || watch.id !== box.id ||
+        !this.carrierPending(box) || Date.now() >= watch.deadline) {
+      await this.stopCarrierRefresh();
+      return;
+    }
+    if (appsmith.store.shipping_busy || qShippingAction.isLoading || qShippingList.isLoading || this.formDirty()) return;
+    try {
+      await this.refresh(true);
+      if (box.quote?.id !== this.box().quote?.id) await resetWidget('chkShipApproval', true);
+      if (!this.carrierPending(this.box())) await this.stopCarrierRefresh();
+    } catch {
+      await this.stopCarrierRefresh();
+    }
+  },
+  carrierProgress() {
+    const watch = appsmith.store.shipping_carrier_refresh, box = this.box();
+    const updating = watch?.id === box.id && watch?.scope === this.scope();
+    return this.guidance() + (!this.carrierPending(box) || appsmith.store.shipping_list_error?.scope === this.scope() ? '' : updating
+      ? '\nRefreshing for up to one minute while the package form is saved.'
+      : '\nUse Refresh carrier status to check again.');
   },
   async resetPackage() {
     await Promise.all(['inpShipPounds', 'inpShipOunces', 'inpShipLength', 'inpShipWidth', 'inpShipHeight',
@@ -123,6 +194,8 @@ export default {
     }
     if (action === 'refresh') return context.site_key ? '' : 'Select an order in Product Fulfillment.';
     if (action === 'facility') return context.site_key ? '' : 'Select a storefront in Product Fulfillment.';
+    const error = appsmith.store.shipping_list_error;
+    if (error?.scope === this.scope()) return error.message;
     if (action === 'create') {
       if (!context.order_id) return 'Select an order in Product Fulfillment.';
       return this.selectionIssue(false);
@@ -152,7 +225,9 @@ export default {
       if (blocker) return blocker;
       if (box.quote_requested || box.quote_processing) return 'A quote is already in progress. Refresh to check its status.';
       if (action === 'quote') return this.currentQuote(box) ? 'Review the current quote.' : '';
-      return this.currentQuote(box) && chkShipApproval.isChecked ? '' : 'Review and acknowledge a current quote.';
+      return this.currentQuote(box) && chkShipApproval.isChecked &&
+        appsmith.store.shipping_reviewed_quote?.id === box.quote.id &&
+        appsmith.store.shipping_reviewed_quote?.box === box.id ? '' : 'Review and acknowledge the current quote.';
     }
     if (action === 'manual') {
       if (!editable || !ready || box.method !== 'shipping') return 'Select a prepared shipping box without postage.';
@@ -229,7 +304,7 @@ export default {
       pounds, ounces, weight_oz: (Number(pounds) * 16 + Number(ounces)).toFixed(2),
       length: String(inpShipLength.text || ''), width: String(inpShipWidth.text || ''),
       height: String(inpShipHeight.text || ''), service: selShipService.selectedOptionValue || 'MANUAL',
-      mailing_date: String(inpShipDate.selectedDate || '').slice(0, 10),
+      mailing_date: inpShipDate.formattedDate || '',
       checkout_service: order.checkout_service ?? this.box().details?.checkout_service ?? '',
       checkout_charge: String(order.shipping_charge ?? this.box().details?.checkout_charge ?? '0.00'),
       address_source: 'operator:' + this.box().external_order_id,
@@ -277,10 +352,13 @@ export default {
       return 'This box is outside the authorized production scope. Ask the shipping administrator to review the box authorization.';
     }
     if (!carrier.worker_heartbeat_at) return 'USPS worker heartbeat is missing. Ask the shipping administrator to check the worker.';
-    if (!this.result(qShippingList.data).carrier_enabled ||
+    if (!Number.isFinite(Date.parse(carrier.worker_heartbeat_at)) ||
         Date.now() - Date.parse(carrier.worker_heartbeat_at) >= 180000) {
       return 'USPS worker heartbeat is stale. Ask the shipping administrator to check the worker, then refresh.';
     }
+    if (!this.result(qShippingList.data).carrier_enabled) return carrier.environment === 'production'
+      ? 'Production carrier authorization has expired or been paused. Ask the shipping administrator to review the scope, then refresh.'
+      : 'USPS is unavailable. Ask the shipping administrator to check worker readiness, then refresh.';
     if (box.preparation !== 'ready') return 'Enter and save the package measurements and mailing address.';
     if (box.service === 'MANUAL') return 'Choose a USPS service and save the package, or record a manual postage purchase.';
     return '';
@@ -292,6 +370,9 @@ export default {
   },
   guidance() {
     const box = this.box();
+    const error = appsmith.store.shipping_list_error;
+    if (error?.scope === this.scope()) return error.message;
+    if (qShippingList.isLoading && !qShippingList.data?.length) return 'Loading packages…';
     if (!box.id) return 'Select a box, or select unboxed units to create one.';
     if (this.formDirty()) return box.quote || box.quote_requested || box.quote_processing
       ? 'Unsaved package changes. Saving clears the existing quote or request. Request a new quote after saving.'
@@ -306,8 +387,8 @@ export default {
     const environment = box.carrier_environment === 'tem' ? 'USPS TEM (test)' :
       box.carrier_environment === 'production' ? 'USPS production' : 'USPS';
     if (box.postage === 'uncertain') return environment + ' purchase outcome is uncertain. Ask the shipping administrator to reconcile the original purchase. Keep the same box and purchase.';
-    if (box.postage === 'approved') return environment + ' postage approved and awaiting purchase. Refresh to check for the saved label.';
-    if (box.postage === 'purchasing') return environment + ' purchase in progress. Refresh for the receipt. If it remains pending after the worker stops, ask the shipping administrator to reconcile the original purchase.';
+    if (box.postage === 'approved') return environment + ' postage approved. Purchase queued.';
+    if (box.postage === 'purchasing') return environment + ' purchase in progress. If it stalls, ask the shipping administrator to reconcile the original purchase.';
     if (box.postage === 'purchased') {
       if (box.last_error) return 'Postage purchased. Review the carrier charge variance before printing.';
       if (!box.carrier_artifact) return 'Postage purchased. Ask the shipping administrator to check the saved label.';
@@ -316,15 +397,18 @@ export default {
       return environment + ' label available. ' + (box.print_pending || box.print_state !== 'unqueued'
         ? 'Open Print Queue to inspect and confirm the output.' : 'Queue the saved carrier label.');
     }
+    if (box.postage === 'cancel_requested') return 'Carrier cancellation queued.';
+    if (box.postage === 'refund_pending') return 'Carrier cancellation submitted. Check the refund before replacing this shipment.';
     if (box.postage === 'manual') return 'Manual postage recorded. Record actual handover in Carrier Pickup.';
     if (box.postage !== 'none') return 'Carrier status: ' + this.words(box.postage) + '. Refresh to check for a carrier update.';
     const blocker = this.carrierIssue(box);
-    if (box.quote_requested) return 'Quote requested. Refresh to check for the amount.' + (blocker ? '\n' + blocker : '');
-    if (box.quote_processing) return 'Quote processing. Refresh to check the result. If the worker was interrupted, saving the package clears the request.' + (blocker ? '\n' + blocker : '');
+    if (box.quote_requested) return 'Quote queued. Waiting for the carrier worker.' + (blocker ? '\n' + blocker : '');
+    if (box.quote_processing) return 'Retrieving quote from USPS. If the worker was interrupted, saving the package clears the request.' + (blocker ? '\n' + blocker : '');
+    if (box.last_error) return 'Quote failed. ' + box.last_error + ' ' + (blocker || 'Check the package and request a new quote.');
     if (blocker) return blocker;
     const mode = this.readiness().environment === 'tem' ? 'USPS TEM (test)' : 'USPS production';
     if (this.currentQuote(box)) return mode + ' quote ready. Review the service and amount, then acknowledge and approve.';
-    return mode + (box.quote ? ' quote expired. Request a fresh quote.' : ' available. Request a quote.');
+    return mode + (box.quote ? ' quote expired or no longer matches this package. Request a fresh quote.' : ' available. Request a quote.');
   },
   words(value) {
     return String(value || '').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
@@ -334,6 +418,28 @@ export default {
       PRIORITY_MAIL_EXPRESS: 'USPS Priority Mail Express', MANUAL: 'Manual carrier'}[service] || service || 'Unavailable';
   },
   money(cents) { return (cents < 0 ? '-$' : '$') + (Math.abs(cents) / 100).toFixed(2); },
+  async acknowledgeQuote() {
+    const box = this.box();
+    if (chkShipApproval.isChecked && this.currentQuote(box)) {
+      await storeValue('shipping_reviewed_quote', {box: box.id, id: box.quote.id}, false);
+    } else {
+      await removeValue('shipping_reviewed_quote');
+    }
+  },
+  quoteDetails() {
+    const box = this.box(), quote = box.quote;
+    if (!this.currentQuote(box)) return '';
+    const charge = box.details?.checkout_charge ?? this.orderData().shipping_charge;
+    const cents = Math.round(Number(quote.amount) * 100);
+    const difference = charge == null || charge === '' ? 'Unavailable'
+      : this.money(Math.round(Number(charge) * 100) - cents);
+    const expires = new Date(quote.expires_at).toLocaleString(undefined, {
+      month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    });
+    return (quote.carrier_environment === 'tem' ? 'USPS TEM (test)' : 'USPS') +
+      ' · ' + this.serviceName(quote.service) + ' · Quoted postage ' + this.money(cents) +
+      ' · Expires ' + expires + '\nOrder shipping charge minus this box quote: ' + difference;
+  },
   postageSummary(box, order) {
     const charge = box.details?.checkout_charge ?? order.shipping_charge;
     const actual = this.boxes().filter(other => other.provider === box.provider &&
@@ -359,9 +465,6 @@ export default {
       ...(box.method === 'shipping' ? [
         'Carrier service: ' + this.serviceName(box.service),
         ...this.postageSummary(box, order),
-        ...(box.quote?.amount ? [(box.quote.carrier_environment === 'tem' ? 'TEM' : 'USPS') +
-          ' quote: $' + box.quote.amount + ' · ' + this.serviceName(box.quote.service) +
-          (this.currentQuote(box) ? '' : ' (no longer current)')] : [])
       ] : []),
       'Contents: ' + (contents.join('; ') || 'No units'),
       ...(box.pickup_note ? ['Pickup / drop-off record: ' + box.pickup_note] : []),
@@ -393,8 +496,9 @@ export default {
       if (action === 'prepare' || action === 'create') await this.resetPackage();
       if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);
       const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);
+      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};
       showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :
-        result.duplicate ? 'Already saved.' : 'Saved. Package status is up to date.', 'success');
+        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');
     } catch (error) {
       showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '
         : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');
@@ -412,6 +516,7 @@ export default {
       throw error;
     } finally {
       await removeValue('shipping_busy');
+      if (stage === 'preparation') await this.startCarrierRefresh();
     }
   },
   async dispatch(action, stage) {
@@ -424,7 +529,6 @@ export default {
     }
     if (action === 'facility') return this.facility();
     if (action === 'queue') {
-      await storeValue('shipping_print_context', {site_key: this.context().site_key, id: this.box().id, box: this.box().reference}, false);
       return this.stage('Print Queue');
     }
     if (action === 'create') return this.create();
@@ -432,7 +536,7 @@ export default {
     if (action === 'prepare') return this.prepare();
     if (action === 'manual') return this.manual();
     if (action === 'manual_pickup') return this.action('note', {reason:
-      inpManualPickupDate.text.trim() + ' · ' + inpManualPickupConfirmation.text.trim()});
+      inpManualPickupDate.formattedDate + ' · ' + inpManualPickupConfirmation.text.trim()});
     if (action === 'approve') return this.approve();
     if (action === 'local_label' || action === 'test_label') {
       return this.action('internal_label', {kind: action === 'local_label' ? 'local_delivery' : 'test'});
@@ -467,7 +571,11 @@ export default {
     return this.action('manual', {carrier: inpManualCarrier.text, service: inpManualService.text,
       tracking: inpManualTracking.text, amount: inpManualAmount.text, purchase_reference: inpManualReceipt.text});
   },
-  async note(action) { return this.action(action, {reason: inpShipNote.text}); },
+  async note(action) {
+    const result = await this.action(action, {reason: inpShipNote.text.trim()});
+    if (result?.ok) await resetWidget('inpShipNote', true);
+    return result;
+  },
   async facility() {
     await storeValue('shipping_context', {...this.context(), order_id: ''}, false);
     return this.refresh();

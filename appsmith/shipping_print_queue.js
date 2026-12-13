@@ -1,24 +1,54 @@
 export default {
-  context() { return appsmith.store.shipping_print_context || {}; },
+  boxId() { return appsmith.URL?.queryParams?.box_id || ''; },
+  context() {
+    const response = this.result(qShippingAttempts.data);
+    return response.id && (!this.boxId() || response.id === this.boxId()) ? response : {};
+  },
+  async openCurrentBox() {
+    if (!this.boxId()) return;
+    await resetWidget('inpShippingReason', true);
+    await showModal('modalShippingAttempts');
+    return this.refresh();
+  },
   result(rows) {
     const result = rows?.[0]?.result;
     return typeof result === 'string' ? JSON.parse(result) : result || {};
   },
   attempts() {
     if (appsmith.store.shipping_print_error) return [];
-    return this.result(qShippingAttempts.data).attempts || [];
+    return this.context().attempts || [];
   },
   status() {
     if (qShippingAttempts.isLoading) return 'Loading shipping attempts…';
     if (appsmith.store.shipping_print_error) return appsmith.store.shipping_print_error;
-    if (!this.context().id) return 'Select one shipping job above or open a box from Shipment Preparation.';
-    const response = this.result(qShippingAttempts.data);
-    if (response.id !== this.context().id) return 'Shipping attempts could not be loaded. Select Refresh attempts to retry.';
-    return this.attempts().length ? 'Select the current Printed attempt and inspect the existing physical output.' :
-      'No shipping attempts are recorded for this box.';
+    if (!this.context().id) return 'No shipping box was loaded. Refresh attempts or reopen the box from Shipment Preparation.';
+    const attempts = this.attempts();
+    if (!attempts.length) return 'No print attempts yet. Open Shipment Preparation to queue the saved label.';
+    const selected = this.selected();
+    if (selected.confirmed) return 'Physical output confirmed.';
+    if (selected.status === 'Printed') return 'Submitted to the printer. Inspect the physical label for this box before confirming output.';
+    if (selected.status === 'Queued') return 'Queued for the shipping printer. Refresh attempts to check submission.';
+    if (selected.status === 'Printing') return 'Claimed by the print daemon. Refresh to check submission or follow recovery for an interrupted attempt.';
+    if (selected.status === 'Error') return 'Print submission failed. Check the error and printer before reprinting the saved label.';
+    return 'Select a print attempt to see its status.';
   },
-  stage(page) {
-    return navigateTo(page, this.context().id ? {box_id: this.context().id} : {}, 'SAME_WINDOW');
+  defaultAttemptIndex() {
+    const attempts = this.attempts();
+    return attempts.findIndex(attempt => attempt.current && (attempt.label === 'carrier' ||
+      !attempts.some(other => other.current && other.label === 'carrier')));
+  },
+  displayStatus(status) {
+    return status === 'Printed' ? 'Submitted' : status;
+  },
+  async stage(page) {
+    const box = this.context(), order = appsmith.store.shipping_context || {};
+    if (!box.id) return;
+    if (!this.boxId()) {
+      await storeValue('shipping_context', {site_key: box.site_key, order_id: ''});
+    } else if (order.site_key !== box.site_key) {
+      return showAlert('Open the order in Product Fulfillment to reload shipment context.', 'warning');
+    }
+    return navigateTo(page, {box_id: box.id}, 'SAME_WINDOW');
   },
   selectedPath() {
     const rows = tblPrintQueue.selectedRows || [];
@@ -47,7 +77,7 @@ export default {
     if (!attempt.current) return 'Select the current attempt for the label.';
     if (action === 'confirm') return attempt.status === 'Printed' && !attempt.confirmed && chkShippingInspected.isChecked
       ? '' : 'Select a submitted attempt and confirm that you inspected the output.';
-    if (!inpPQStatusReason.text?.trim()) return 'Enter a reason in the Print Queue status controls.';
+    if (!inpShippingReason.text?.trim()) return 'Enter a recovery or reprint reason.';
     if (!chkShippingInspected.isChecked) return 'Inspect the physical output and confirm the printer is idle.';
     if (action === 'recover') return attempt.status === 'Printing' ? '' : 'Select an interrupted Printing attempt.';
     return ['Printed', 'Error'].includes(attempt.status) ? '' : 'Select a Printed or Error attempt.';
@@ -55,16 +85,23 @@ export default {
   async open() {
     const issue = this.issue('open');
     if (issue) return showAlert(issue, 'warning');
+    await resetWidget('inpShippingReason', true);
+    await showModal('modalShippingAttempts');
     return this.refresh({queue_id: tblPrintQueue.selectedRows[0].nocopk});
+  },
+  async refreshCurrent() {
+    const current = this.context();
+    return this.refresh(current.id ? {id: current.id, site_key: current.site_key} :
+      this.boxId() ? {} : {queue_id: tblPrintQueue.selectedRows?.[0]?.nocopk});
+
   },
   async refresh(scope) {
     try {
       const rows = await qShippingAttempts.run(scope || {});
       const response = this.result(rows);
-      if (response.id) await storeValue('shipping_print_context', {
-        id: response.id, site_key: response.site_key, box: response.box
-      }, false);
+      if (!response.id) throw new Error('No box was returned.');
       await removeValue('shipping_print_error');
+      await resetWidget('tblShippingAttempts', true);
       await resetWidget('chkShippingInspected', true);
       return response;
     } catch (error) {
@@ -88,7 +125,7 @@ export default {
     try {
       receipt = this.result(await qShippingManage.run({payload: JSON.stringify({
         action: actions[action], site_key: current.site_key, id: current.id, queue_id: attempt.queue_id,
-        reason: inpPQStatusReason.text, operator_confirmed_idle: chkShippingInspected.isChecked
+        reason: inpShippingReason.text, operator_confirmed_idle: chkShippingInspected.isChecked
       })}));
       if (!receipt.ok) throw new Error('No print operation receipt was returned.');
     } catch (error) {
@@ -96,8 +133,9 @@ export default {
       throw error;
     }
     try {
-      await this.refresh();
-      await qPrintQueue.run();
+      await this.refreshCurrent();
+      await resetWidget('inpShippingReason', true);
+      if (!this.boxId()) await qPrintQueue.run();
       showAlert('Print attempt updated.', 'success');
     } catch (error) {
       showAlert('Print attempt updated. Refresh failed: ' + (error?.message || String(error)), 'warning');
