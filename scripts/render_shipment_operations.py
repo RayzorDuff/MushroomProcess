@@ -68,13 +68,14 @@ def bind_column(widget, column, prop, expression):
         paths.append({'key': path})
 
 
-def tables(widget, columns, hidden=()):
+def tables(widget, columns, hidden=(), *, native_columns=False):
     template = next(iter(widget['primaryColumns'].values()))
     native = widget['primaryColumns']
     widget['primaryColumns'] = {}
-    for key in list(widget):
-        if key.startswith('primaryColumns.'):
-            del widget[key]
+    if native_columns:
+        for key in list(widget):
+            if key.startswith('primaryColumns.'):
+                del widget[key]
     bindings = [entry for entry in widget['dynamicBindingPathList']
                 if not entry['key'].startswith('primaryColumns.')]
     for index, (key, label) in enumerate(columns.items()):
@@ -83,10 +84,16 @@ def tables(widget, columns, hidden=()):
                      isVisible=key not in hidden, isCellVisible=key not in hidden, columnType='text')
         if key in DATE_COLUMNS:
             field.update(columnType='date', outputFormat='MMM D, YYYY h:mm A', width=175)
+        if not native_columns:
+            field['computedValue'] = (
+                '{{ typeof currentRow === "undefined" ? "" : (currentRow[' + json.dumps(key) + '] ?? "") }}'
+            )
+            bindings.append({'key': f'primaryColumns.{key}.computedValue'})
         widget['primaryColumns'][key] = field
     widget.update(columnOrder=list(columns), columnWidthMap={}, dynamicBindingPathList=bindings)
-    for key in columns:
-        bind_column(widget, key, 'computedValue', f'currentRow[{json.dumps(key)}] ?? ""')
+    if native_columns:
+        for key in columns:
+            bind_column(widget, key, 'computedValue', f'currentRow[{json.dumps(key)}] ?? ""')
 
 
 def table_rows(widget, expression, columns):
@@ -152,7 +159,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
                box_columns)
     bind(boxes, 'defaultSelectedRowIndex',
          f'ShippingOps.boxes("{stage}").findIndex(box => box.id === ShippingOps.selectedBoxId())')
-    tables(boxes, box_columns, hidden=('id',))
+    tables(boxes, box_columns, hidden=('id',), native_columns=True)
     for key in ('method', 'preparation', 'postage', 'print_state'):
         bind_column(boxes, key, 'computedValue', f'ShippingOps.words(currentRow.{key})')
     boxes.update(primaryColumnId='id', isVisibleDownload=False,
@@ -183,7 +190,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
         bind(hint, 'isVisible', 'ShippingOps.box().method !== "shipping"')
         units = named(children, 'tblShippingUnits')
         unit_columns = {**UNIT_COLUMNS, 'reference': 'Assignment identifier', 'box_id': 'Box identifier'}
-        tables(units, unit_columns, hidden=('reference', 'box_id'))
+        tables(units, unit_columns, hidden=('reference', 'box_id'), native_columns=True)
         table_rows(units, 'ShippingOps.assignments()', unit_columns)
         units.update(multiRowSelection=False, primaryColumnId='reference', isVisibleDownload=False,
                      columnWidthMap={'item_name': 230, 'product_code': 145, 'strain': 170,
@@ -381,7 +388,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
     for name, (field, columns) in detail_tables.items():
         widget = named(children, name)
         bind(widget, 'isVisible', 'chkShipDetails.isChecked')
-        tables(widget, columns)
+        tables(widget, columns, native_columns=True)
         table_rows(widget, f'ShippingOps.box().{field} || []', columns)
         for key in ('action', 'kind'):
             if key in columns:
@@ -427,7 +434,7 @@ def update_pickup(root, service_select):
     boxes = add('table', 'tblPickupBoxes', 20, multiRowSelection=True, defaultSelectedRowIndices=[],
                 defaultSelectedRowIndex=-1, onRowSelected='', isLoading=False, primaryColumnId='id')
     columns = {'reference': 'Box', 'order_number': 'Order', 'service': 'USPS service', 'weight_oz': 'Weight (oz)', 'id': 'Box identifier'}
-    tables(boxes, columns, hidden=('id',))
+    tables(boxes, columns, hidden=('id',), native_columns=True)
     table_rows(boxes, 'CarrierPickup.response().boxes || []', columns)
     bind_column(boxes, 'service', 'computedValue', 'ShippingOps.serviceName(currentRow.service)')
     widgets.append(boxes)
@@ -444,7 +451,7 @@ def update_pickup(root, service_select):
                    onRowSelected='', isLoading=False, primaryColumnId='id')
     columns = {'boxes': 'Boxes', 'requested_date': 'Requested', 'confirmed_date': 'USPS date',
                'confirmation': 'Confirmation', 'status': 'Status', 'operation': 'Operation', 'error': 'Error', 'id': 'Pickup identifier'}
-    tables(requests, columns, hidden=('id',))
+    tables(requests, columns, hidden=('id',), native_columns=True)
     table_rows(requests, 'CarrierPickup.response().requests || []', columns)
     widgets.append(requests)
     row += 15
@@ -471,7 +478,7 @@ def update_pickup(root, service_select):
     row += 7
     audit = add('table', 'tblPickupAudit', 26, multiRowSelection=False, defaultSelectedRowIndex=-1, onRowSelected='')
     columns = {'at': 'When', 'actor': 'Operator or worker', 'action': 'Action', 'detail': 'Evidence'}
-    tables(audit, columns)
+    tables(audit, columns, native_columns=True)
     table_rows(audit, 'CarrierPickup.pickup().audit || []', columns)
     widgets.append(audit)
     children[:] = [w for w in children if w['widgetName'] not in names and
@@ -568,7 +575,7 @@ def update_print_queue(app, root, state, prep_root, modal_template):
     columns = {'box':'Box','label':'Label','status':'Queue status','created_at':'Queued',
                'claimed_by':'Daemon','result':'Submission','confirmed':'Confirmed','error':'Last error',
                'queue_id':'Attempt identifier'}
-    tables(table, columns, hidden=('queue_id',))
+    tables(table, columns, hidden=('queue_id',), native_columns=True)
     table_rows(table, 'ShippingPrintQueue.attempts()', columns)
     bind_column(table, 'label', 'computedValue', 'ShippingPrintQueue.labelName(currentRow.label)')
     bind_column(table, 'status', 'computedValue', 'ShippingPrintQueue.displayStatus(currentRow.status)')
@@ -762,7 +769,7 @@ SELECT CASE WHEN NULLIF(packet->>'id', '') IS NOT NULL
         assigned = named(fulfillment['children'], 'tblWooAssigned')
         columns = {'code':'Product / Lot ID','name':'Product title','strain':'Species / strain','size':'Package size',
                    'delivery_state':'Delivery','assigned_at':'Assigned at'}
-        tables(assigned, columns)
+        tables(assigned, columns, native_columns=True)
         table_rows(assigned, 'WooFulfillment.assigned()', columns)
         queue_layout = pages['Print Queue'][state]['layouts'][0]
         queue_root = queue_layout['dsl']
