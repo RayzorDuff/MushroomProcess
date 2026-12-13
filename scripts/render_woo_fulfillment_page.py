@@ -8,11 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 QUERIES = {
-    "qWooInventorySearch": """SELECT public.mp_commerce_assignment_search(jsonb_build_object(
-    'provider','woocommerce','site_key','danks.store',
-    'external_order_id',{{ String(this.params?.external_order_id ?? '') }}::text,
-    'line_id',{{ String(this.params?.line_id ?? '') }}::text,
-    'query',{{ String(this.params?.query ?? '') }}::text)) AS result;""",
+    "qWooInventorySearch": (ROOT / "appsmith/woo_inventory_search.sql").read_text(),
     "qWooAssign": """SELECT public.mp_commerce_assign_inventory(jsonb_build_object(
     'provider','woocommerce','site_key','danks.store',
     'external_order_id',{{ String(this.params?.external_order_id ?? '') }}::text,

@@ -1,7 +1,12 @@
 export default {
   order() { return appsmith.store.woo_order || {}; },
   line() { return this.lines().find(r => String(r.line_id) === String(appsmith.store.woo_line_id)) || {}; },
-  orders() { return appsmith.store.woo_orders || []; },
+  orders() {
+    return (appsmith.store.woo_orders || []).map(order => {
+      const shipping = order.shipping_address || {};
+      return {...order, recipient_name: [shipping.first_name, shipping.last_name].filter(Boolean).join(' ') || '—'};
+    });
+  },
   admission() {
     const review = appsmith.store.woo_admission;
     return review?.orderId === String(this.order().order_id) ? review : {};
@@ -9,6 +14,7 @@ export default {
   admissionSummary() {
     if (!this.order().order_id) return '';
     const { status, error } = this.admission();
+    if (apiWooAdmission.isLoading) return 'Checking order admission…';
     if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';
     const label = value => String(value || 'pending').replace(/[_:]/g, ' ');
     const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';
@@ -22,9 +28,12 @@ export default {
       const status = await apiWooAdmission.run({orderId});
       if (!status?.admission_stage) throw new Error('Missing admission response');
       if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);
-    } catch {
+    } catch (error) {
       if (String(this.order().order_id) === orderId) {
-        await storeValue('woo_admission', {orderId, error: 'Admission status unavailable. Refresh to try again.'}, false);
+        const accessIssue = /unauthorized|forbidden|\b(401|403)\b/i.test(error?.message || String(error));
+        await storeValue('woo_admission', {orderId, error: accessIssue
+          ? 'Admission access failed. Ask the Appsmith administrator to verify the admission datasource and operator access.'
+          : 'Admission backend unavailable. Refresh admission. Ask the administrator to check the admission datasource if it persists.'}, false);
       }
     }
   },
@@ -67,6 +76,10 @@ export default {
         !this.admission().status.fulfillment_prerequisites_verified) {
       return 'Admission is pending. Review the next step below before assigning products.';
     }
+    if (!this.order().confirmed && this.admission().error) return this.admission().error;
+    if (this.order().review_reasons?.includes('No matching MP intake order')) {
+      return 'Order intake review: No matching MP intake order. Refresh admission to check intake before reviewing mappings.';
+    }
     if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;
     if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';
     if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';
@@ -96,6 +109,7 @@ export default {
     await resetWidget('inpWooScan', true);
     await resetWidget('tblWooLines', true);
     await resetWidget('selWooMethod', true);
+    if (selected?.order_id && !selected.confirmed) await this.refreshAdmission();
   },
   async selectLine(row) {
     if (appsmith.store.woo_busy) return;
@@ -103,6 +117,27 @@ export default {
     await storeValue('woo_line_id', String(row?.line_id || ''));
     await resetWidget('inpWooScan', true);
     return this.search('');
+  },
+  inventoryDiagnostic(detail) {
+    const guidance = {
+      unit_missing: 'No Product or Lot has that exact ID.',
+      reservation_pending: 'Check admission and the remaining reservation for this purchased line.',
+      order_review: 'Review the order status or refund before assigning.',
+      mapping_review: 'Review this listing in Inventory & Commerce Mapping.',
+      shipped: 'This unit was shipped. Choose another eligible unit.',
+      picked: 'This unit is already picked or assigned. Choose another eligible unit.',
+      retired: 'This Lot is retired. Choose another eligible unit.',
+      expired: 'This unit is expired. Choose another eligible unit.',
+      location: 'The storage location is ineligible. Check the Product or Lot record.',
+      item: 'The unit is a different item from the purchased listing.',
+      strain: 'The unit strain differs from the purchased listing.',
+      eligible: 'This unit matches the reserved pool. Refine the search if its result was outside the first page.',
+      pool: 'This unit matches a different inventory pool. Review the purchased listing in Inventory & Commerce Mapping.',
+      ambiguous_pool: 'Multiple inventory specifications claim this unit. Review the mapping before assigning.',
+      size: 'The Lot size differs from the purchased listing.',
+      pool_spec: 'The unit is outside the reserved pool specification. Review package size, recipe, Lot stage and pool configuration.',
+    };
+    return [detail.code, detail.size, detail.weight, detail.location, guidance[detail.reason]].filter(Boolean).join(' · ');
   },
   async search(query) {
     if (!this.canAssign()) { await storeValue('woo_candidates', []); return; }
@@ -116,7 +151,10 @@ export default {
     if (String(this.order().order_id)!==String(orderId) || String(this.line().line_id)!==String(lineId)) return;
     if (response?.ok !== true) throw new Error('Could not search eligible inventory.');
     await storeValue('woo_candidates', response.products || []);
-    if (!response.products?.length) showAlert('No eligible matching inventory for this purchased item.','info');
+    if (response.diagnostic) showAlert(this.inventoryDiagnostic(response.diagnostic), 'info');
+    else if (!response.products?.length) {
+      showAlert('No eligible matches. Search for the exact Product or Lot ID to check why a unit is missing.', 'info');
+    }
     await resetWidget('tblWooCandidates', true);
     if (response.has_more) showAlert('Showing 50 matches. Enter more of the product number or name.','info');
     return response;

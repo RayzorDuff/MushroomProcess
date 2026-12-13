@@ -8,6 +8,7 @@ validate:
 	@python3 -m py_compile scripts/*.py
 	@node scripts/sync_navigation.js --check
 	@python3 scripts/reporting_appsmith_check.py
+	@python3 scripts/check_appsmith_deployment.py
 
 release-check: validate
 	@python3 scripts/prepare_release.py --check
