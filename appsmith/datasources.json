@@ -1,0 +1,73 @@
+{
+  "appsmithVersion": "v2.4.2",
+  "datasources": {
+    "mushroomprocess-cash-n8n": {
+      "plugin": "restapi-plugin",
+      "required": false,
+      "endpoint": "Environment-local n8n cash webhook origin and reviewed prefix",
+      "credential": "n8n cash webhook Header Auth",
+      "services": ["cash workflow", "MushroomProcess cash ledger"],
+      "bindings": "Historical cash overlay apiFulfillmentCashReceived",
+      "verification": "Review workflow identity and authentication. Use an authenticated read-only health route if enabled; never call Cash Received."
+    },
+    "mushroomprocess-n8n": {
+      "plugin": "restapi-plugin",
+      "required": false,
+      "endpoint": "Environment-local n8n origin and reviewed webhook prefix, preserving the production internal-network routing",
+      "credential": "Existing workflow-specific n8n Header Auth",
+      "services": ["legacy MushroomProcess workflow routes"],
+      "bindings": "Legacy fulfillment overlay apiFulfillmentProductSearch, apiFulfillmentAssignProduct and apiFulfillmentDispatch",
+      "verification": "Use an authenticated list/search route only after checking its workflow for read-only behavior."
+    },
+    "mushroomprocess-commerce-n8n": {
+      "plugin": "restapi-plugin",
+      "required": true,
+      "endpoint": "Environment-local n8n private origin plus production webhook prefix for the reviewed Woo workflow",
+      "credential": "Woo fulfillment webhook Header Auth",
+      "services": ["Woo fulfillment n8n workflow", "environment-specific WooCommerce", "MushroomProcess PostgreSQL"],
+      "bindings": "Fulfillment apiWooOrders and apiWooOpenOrder",
+      "probe": "Fulfillment_apiWooOrders",
+      "verification": "Execute the reviewed list route and verify its environment and response. Inspect the n8n graph before sending the POST list request."
+    },
+    "mushroomprocess-commerce-admission": {
+      "plugin": "restapi-plugin",
+      "required": true,
+      "endpoint": "Private origin for the environment-specific RootedOps order operator listener",
+      "credential": "RootedOps COMMERCE_ORDER_OPERATOR_TOKEN via Appsmith Bearer Token authentication",
+      "services": ["RootedOps order operator", "commerce inbox PostgreSQL", "MushroomProcess PostgreSQL"],
+      "bindings": "Fulfillment apiWooAdmission and apiWooAdmissionRetry",
+      "probe": "Fulfillment_apiWooAdmission",
+      "verification": "GET read-only admission for a known order. Verify downstream authorization rejection separately and compare only redacted status and ERP references."
+    },
+    "mushroomprocess-shipping": {
+      "plugin": "postgres-plugin",
+      "required": true,
+      "endpoint": "Environment-local MushroomProcess PostgreSQL host, port and database",
+      "credential": "Restricted MushroomProcess shipping datasource role",
+      "services": ["MushroomProcess PostgreSQL with matching shipping routines"],
+      "bindings": "Fulfillment qFulfillmentStage, shipping and pickup list/actions, Print Queue shipping queries",
+      "probe": "Fulfillment_qFulfillmentStage",
+      "verification": "Verify the connected database and role, then execute the reviewed Fulfillment stage list. Skip carrier and print actions."
+    },
+    "mushroomprocess-catalog": {
+      "plugin": "postgres-plugin",
+      "required": true,
+      "endpoint": "Environment-local MushroomProcess PostgreSQL host, port and database",
+      "credential": "mp_catalog_operator role",
+      "services": ["MushroomProcess PostgreSQL with matching catalog routines"],
+      "bindings": "Inventory - Commerce Mapping qCatalogList, qCatalogDrilldown and qCatalogAction",
+      "probe": "Inventory - Commerce Mapping_qCatalogList",
+      "verification": "Verify the connected database and role, then execute the catalog list action."
+    },
+    "mushroomprocess-postgres": {
+      "plugin": "postgres-plugin",
+      "required": true,
+      "endpoint": "Environment-local MushroomProcess PostgreSQL host, port and database",
+      "credential": "Existing MushroomProcess application database role",
+      "services": ["MushroomProcess PostgreSQL with matching application schema"],
+      "bindings": "Canonical cultivation, inventory, reporting and Fulfillment PostgreSQL actions",
+      "probe": "Lots_qLots",
+      "verification": "Verify the connected database and role, then execute the reviewed Lots list."
+    }
+  }
+}

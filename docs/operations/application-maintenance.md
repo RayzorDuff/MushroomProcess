@@ -16,6 +16,123 @@ make validate
 
 The renderer writes a local artifact; these commands do not import/publish it. Review both page states, actions and private bindings before an authorized update. Changes to navigation use the manifest and existing sync tool; stable page names/slugs remain contracts. Do not regenerate navigation merely to make a documentation diff.
 
+### Provision and bind datasources
+
+The [logical datasource manifest](../../appsmith/datasources.json) declares
+each plugin, endpoint contract, credential reference, service and query probe.
+Maintain one record for each required logical name in each target workspace.
+Use a separate Appsmith instance or workspace and independently fenced
+backends for Test3 and disposable rehearsals. The canonical export carries
+portable placeholder settings. Preserve the installed internal n8n route and
+its configured credentials on the workspace record.
+
+Appsmith CE v2.4.2 resolves JSON datasource definitions in the target workspace.
+A fresh import reuses an exact name with the same plugin. A name collision with
+another plugin can create a suffixed datasource. On an existing-application
+update, a matching Git sync ID can take precedence and rename its datasource
+when the target name is free. Appsmith clears imported datasource configuration
+before updating matched records, so connection and credential storage survive.
+Action references are rewritten to the resolved datasource IDs. Before import,
+compare exact names, plugin package names, installation IDs and Git sync IDs
+against the artifact. Stop on a conflicting Git sync ID, missing ID or duplicate.
+Recheck after every import. These behaviors are documented against the
+[v2.4.2 importer source and regression tests](https://github.com/appsmithorg/appsmith/blob/v2.4.2/app/server/appsmith-server/src/main/java/com/appsmith/server/datasources/importable/DatasourceImportableServiceCEImpl.java).
+
+1. Record the exact Appsmith version and target instance, workspace and
+   application identity. Take private exports of the live and editor versions
+   and record the current public/private setting, roles, page IDs and URLs.
+   Use a complete Appsmith backup when datasource credential recovery is needed.
+2. In Appsmith's Datasources editor, locate each logical name and plugin. Select
+   the existing record by ID. For initial environment provisioning only, create
+   a missing required record under the exact name in the intended workspace.
+   Record its assigned ID. Bind its endpoint and credentials once per
+   environment. Enter PostgreSQL passwords in the PostgreSQL credential form,
+   REST custom webhook credentials using **API key** authentication with the
+   reviewed header name, and admission with **Bearer token** authentication.
+   Preserve working settings. If migrating a legacy plain header, review and
+   verify the replacement on the same record, then remove the plain header.
+   Use Appsmith's protected credential fields and the approved secret source.
+3. Check effective operator access to the app and action execution, with a
+   rejected non-operator control. Before any test probes, enforce egress
+   restrictions from Appsmith and every downstream test backend. Verify the
+   destinations and underlying DNS/network routing against a production deny-set,
+   including ERP, Woo, databases, n8n and admission. Never use production order
+   242 in Test3. Production credentials and ERP document links are inappropriate
+   for synthetic tests. Where the current app or backend has a fixed production
+   hostname, fence it before any view load or test and record the limitation.
+4. Review saved datasource settings via Appsmith and run the manifest's
+   read-only probes from Appsmith through the intended server-side
+   authentication. Check the inner execution flag and expected backend
+   response. A successful health endpoint or outer HTTP 200 alone is
+   insufficient. Review SQL procedures and n8n graphs before execution.
+   Capture a fresh private pre-import observation and run the gate below.
+5. Use **Import** in the existing application's editor. The v2.4.2 mechanism
+   posts multipart `file` to
+   `/api/v1/applications/import/{workspaceId}?applicationId={id}` for a
+   non-Git-connected application. The workspace-level import creates a new
+   application and is only for a disposable first import. Follow the Appsmith
+   Git update path for a Git-connected app after a separately qualified review
+   of environment bindings. Keep the candidate private during staging and
+   treat imports as live changes unless the isolated rehearsal proves their
+   publication behavior for the installed version.
+6. Verify the editor bindings, workspace inventory, application identity,
+   permissions, URLs and existing live page behavior. Re-run read-only probes
+   against the updated editor. Compare all action bindings, then run
+   `pre-publish` with fresh evidence. Publish the exact reviewed application
+   through Appsmith only after the gate passes. Repeat the same read-only
+   checks in View mode and run `post-publish` before recording completion.
+
+### Deployment gate evidence
+
+Use mode-0600 JSON files outside the repository. Keep datasource settings and
+execution results in Appsmith and record only the fields below. The checker
+compares observations against the independently reviewed target profile and
+candidate SHA. It deliberately uses reviewed operator observations for app
+permissions, systemd, egress and query results. Collect them from the running
+target before each phase. Appsmith's Publish button remains subject to Appsmith
+permissions and this deployment procedure.
+
+| File | Fields |
+| --- | --- |
+| Profile | `environment` (`production`, `test3`, or `isolated`), `target` (keys `origin`, `workspaceId`, `applicationId`, `applicationUrls`, `pages` (IDs and URLs), `permissions`, `public: false`, `gitConnected: false`), `datasources` (logical name → `id`, `gitSyncId` (or null), and `endpoint`), `productionHosts` (production host/IP deny-set for non-production) |
+| Observation | `phase` (the gate phase), `environment`, `target` (same shape, collected independently), `version`, `artifactSha256`, `operatorAccessVerified`, `productionEgressBlocked` and `syntheticDataVerified` (non-production), `datasources` (workspace inventory), `bindings` (actual action mappings) |
+| Inventory row | `name`, `id`, `gitSyncId` (or null), `plugin` (package name), `endpoint`, `verifiedServices` (service names checked against the manifest), `probe` (`action`, `success`, `readOnly`, `authenticated`) |
+
+Use URL form for REST endpoints and `host:port/database` for PostgreSQL.
+Include all workspace datasource names to detect suffixed duplicates. Include
+each existing optional record in the profile for identity preservation.
+Canonical action IDs use `PageName_queryName`. Resolve action and page IDs
+against the installed application through editor or server action metadata,
+using the actual datasource ID, not the export's datasource name or embedded
+ID. The checker compares the complete editor action map at `pre-publish` and
+the live map at `post-publish`. You can pass a fresh private Appsmith server
+export of the observed app as `--installed-export` to resolve its logical
+action bindings against the observed workspace inventory. An installed server
+export represents both editor and live definitions. The gate checks for unique
+workspace identities before accepting the map. Use the same profile before
+and after import.
+Before import, the probes may run on the installed app or a disposable probe app
+in the same workspace using the same datasource records.
+
+```bash
+sha256sum appsmith/MushroomProcess.json
+python3 scripts/check_appsmith_deployment.py --phase pre-import \
+  --profile "$target_profile" --observed "$before_import"
+python3 scripts/check_appsmith_deployment.py --phase pre-publish \
+  --profile "$target_profile" --observed "$before_publish"
+python3 scripts/check_appsmith_deployment.py --phase post-publish \
+  --profile "$target_profile" --observed "$after_publish"
+```
+
+On an isolated Appsmith v2.4.2 target, provision the records before the first
+import. Import once as a new disposable application, then import the same
+candidate twice via the existing-application path. Compare workspace datasource
+IDs, endpoints, query bindings, action permissions, URLs and authenticated
+probe results at every step. Compare the published definitions before and
+after each import and verify that publication affects only the intended app.
+Then restore a private prior export to the same app and recheck. A source check
+or a synthetic evidence check alone cannot establish this acceptance.
+
 ## Workflow updates
 
 Import only the necessary `n8n/workflows/` definition over its identified existing workflow, preserving route, credential, schedule and activation identity. Keep new imports inactive pending review. PostgreSQL-backed workflows are current; the Airtable copies are legacy reference. Source activation metadata alone is not permission to run either.
@@ -28,4 +145,4 @@ Commercial inventory/catalog, cash and Clover workflows have separate prerequisi
 
 First verify read-only page loads, role visibility, datasource identity and environment-specific URL guards. Mutation/browser/provider acceptance uses a separately authorized isolated fixture. CI and a successful import are not equivalent to live permission or delivery tests.
 
-On failure stop affected writes, retain both artifacts, inspect uncertain receipts and restore the private prior export through the same identity-preserving mechanism. Restore matching workflow/bindings where necessary; no database reset or stock replay. See [Upgrading](../UPGRADING.md) for migration and rollback boundaries.
+On failure stop affected writes, retain both artifacts, inspect uncertain receipts and restore the private prior export through the same identity-preserving mechanism and deployment gate. Restore the prior endpoint and credentials on the same datasource ID where needed. Preserve reservations, accounting and receipts. For instance recovery, preserve MongoDB records, the Appsmith stacks volume, the exact compatible Appsmith image and the matching encryption password and salt in protected recovery storage. Validate in a disconnected restore with production egress fenced before connecting any backend. Check datasource IDs and credential decryption there, then repeat read-only probes on isolated backend fixtures. Follow the [RootedOps backup and recovery guide](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/backup-and-recovery.md). See [Upgrading](../UPGRADING.md) for migration and rollback boundaries.
