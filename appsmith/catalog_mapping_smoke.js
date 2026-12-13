@@ -94,7 +94,6 @@ const ctx = {
   inpNewUom: { text: 'Nos' },
   inpNewCurrency: { text: 'USD' },
   inpNewPrice: { text: '24.00' },
-  inpNewTaxClass: { text: 'taxable_physical' },
   inpNewWeightOz: { text: '2' },
   selNewProductType: { selectedOptionValue: 'simple' },
   inpCatReason: { text: '' },

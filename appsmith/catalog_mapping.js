@@ -244,8 +244,8 @@ export default {
       return m.display_status === 'active' ? 'Disable the active mapping before editing its identity.' : '';
     }
     if (action === 'request_new_product') {
-      if (!inpNewTitle.text?.trim() || !inpEditSku.text?.trim() || !inpNewPrice.text?.trim() || !inpNewTaxClass.text?.trim()) {
-        return 'Enter public title, SKU, positive price, and explicit tax class.';
+      if (!inpNewTitle.text?.trim() || !inpEditSku.text?.trim() || !inpNewPrice.text?.trim()) {
+        return 'Enter a public title, SKU, and positive price.';
       }
       return '';
     }
@@ -303,7 +303,7 @@ export default {
         category: (inpNewCategory.text || '').trim(),
         price: (inpNewPrice.text || '').trim(),
         currency: (inpNewCurrency.text || 'USD').trim(),
-        tax_class: (inpNewTaxClass.text || '').trim(),
+        tax_class: 'pending_erp_review',
         weight_oz: Number(inpNewWeightOz.text || 0) || null,
         product_type: selNewProductType.selectedOptionValue || 'simple',
         parent_woo_id: (inpEditWooProductId.text || '').trim() || null

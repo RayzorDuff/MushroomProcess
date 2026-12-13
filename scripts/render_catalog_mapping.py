@@ -432,12 +432,11 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         row += 7
 
         inp_price = mk('input', 'inpNewPrice', row, 6, 0, 14, label='Reviewed Price', labelText='Reviewed Price', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        inp_tax = mk('input', 'inpNewTaxClass', row, 6, 14, 30, label='Tax Classification', labelText='Tax Classification', defaultText='', onTextChanged='', onSubmit='')
-        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 30, 44, label='Weight (oz)', labelText='Weight (oz)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        sel_ptype = mk('select', 'selNewProductType', row, 6, 44, 64, label='Woo Product Type', labelText='Woo Product Type',
+        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 14, 36, label='Weight (oz)', labelText='Weight (oz)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
+        sel_ptype = mk('select', 'selNewProductType', row, 6, 36, 64, label='Woo Product Type', labelText='Woo Product Type',
                        defaultOptionValue='simple', onOptionChange='',
                        sourceData=json.dumps([{'label': 'Simple product', 'value': 'simple'}, {'label': 'Variation', 'value': 'variation'}]))
-        widgets.extend([inp_price, inp_tax, inp_wt, sel_ptype])
+        widgets.extend([inp_price, inp_wt, sel_ptype])
         row += 7
 
         txt_prev = mk('text', 'txtCatalogPreview', row, 5, 0, 64)
