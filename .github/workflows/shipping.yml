@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           for f in schema/pgsql/0*.sql; do
             case "$f" in
-              *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql|*078_shipping_carrier_scope.sql|*080_catalog_tax_readiness.sql|*081_catalog_tax_commit.sql|*082_catalog_activation_upsert.sql) continue ;;
+              *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql|*078_shipping_carrier_scope.sql|*080_catalog_tax_readiness.sql|*081_catalog_tax_commit.sql|*082_catalog_activation_upsert.sql|*083_catalog_tax_revocation.sql) continue ;;
             esac
             psql -X -v ON_ERROR_STOP=1 -f "$f"
           done
@@ -126,6 +126,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/080_catalog_tax_readiness.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/081_catalog_tax_commit.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/082_catalog_activation_upsert.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/083_catalog_tax_revocation.sql
           psql -X -v ON_ERROR_STOP=1 -v verify_confirmation_retry=1 -f schema/pgsql/tests/072_usps_carrier_provenance.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/066_shipping_verify_roles.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_provision.sql

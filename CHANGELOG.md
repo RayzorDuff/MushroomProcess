@@ -4,6 +4,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Support durable catalog tax readiness revocation (`083_catalog_tax_revocation.sql`) on failed participant observation or interrupted rollout while preserving immutable commit history and strict role isolation.
 - Commit catalog tax readiness atomically across an enrolled channel and display synchronization failures in Mapping.
 - Show ERP commercial tax review and storefront readiness in Inventory & Commerce Mapping, with opt-in activation fencing.
 - Gate Appsmith publication on persistent datasource bindings and require confirmation for admission retry.
