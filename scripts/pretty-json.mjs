@@ -88,7 +88,7 @@ function sortKeysDeep(value) {
 const sections = new Map([
   ["actionList", "id"],
   ["actionCollectionList", "id"],
-  ["pageList", "id"],
+  ["pageList", row => row?.unpublishedPage?.name || row?.publishedPage?.name || row?.id],
   ["datasourceList", "name"],
 ]);
 const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -98,7 +98,7 @@ function indexRecords(rows, key) {
   if (!Array.isArray(rows)) return null;
   const map = new Map();
   for (const row of rows) {
-    const id = row?.[key];
+    const id = typeof key === "function" ? key(row) : row?.[key];
     if (typeof id !== "string" || !id || map.has(id)) return null;
     map.set(id, row);
   }
@@ -214,7 +214,7 @@ function main() {
     toWrite = align(obj, baseline, [], warnings);
     for (const warning of warnings) console.log(warning);
     const counts = differences(baseline, toWrite);
-    console.log("Structural difference groups:", counts.size);
+    console.log(`Structural difference groups: ${counts.size}`);
     for (const [key, count] of [...counts].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]))) {
       console.log(count + " " + key);
     }
