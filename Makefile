@@ -6,6 +6,7 @@ version:
 validate:
 	@python3 -m json.tool appsmith/MushroomProcess.json >/dev/null
 	@python3 -m py_compile scripts/*.py
+	@node --test scripts/tests/pretty-json.test.mjs
 	@node scripts/sync_navigation.js --check
 	@python3 scripts/reporting_appsmith_check.py
 	@python3 scripts/check_appsmith_deployment.py
