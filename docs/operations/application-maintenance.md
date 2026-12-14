@@ -16,6 +16,33 @@ make validate
 
 The renderer writes a local artifact; these commands do not import/publish it. Review both page states, actions and private bindings before an authorized update. Changes to navigation use the manifest and existing sync tool; stable page names/slugs remain contracts. Do not regenerate navigation merely to make a documentation diff.
 
+### Normalize an exported application for review
+
+The generic formatter preserves input key order by default. For an Appsmith
+round trip, align the export against the reviewed canonical artifact instead:
+
+```bash
+umask 077
+node scripts/pretty-json.mjs --in "$PRIVATE_EXPORT" \
+  --baseline appsmith/MushroomProcess.json --out "$PRIVATE_CANDIDATE"
+git diff --no-index --stat appsmith/MushroomProcess.json "$PRIVATE_CANDIDATE"
+node --test scripts/tests/pretty-json.test.mjs
+```
+
+Keep both private files outside Git. Baseline mode aligns top-level record sets
+by unique existing identities (action and collection ID; logical page name
+with ID fallback; datasource name), and aligns object property order to the baseline. Missing or duplicate
+identities retain the source array order with a warning. Nested array order,
+all new or changed values, additions and deletions remain intact. The report
+aggregates schema paths without printing values or record identities. This is
+a comparison artifact, not an import or publication authorization. Do not
+silently discard generated metadata until its behavior is verified against
+actual exports. Review differences locally, including embedded action
+datasource definitions; preserve portable datasource placeholders and never
+commit raw private exports. Re-run deterministic renderers and validation
+before publishing substantive changes. If only export metadata changed, retain
+the canonical artifact and record acceptance separately.
+
 ### Provision and bind datasources
 
 The [logical datasource manifest](../../appsmith/datasources.json) declares
