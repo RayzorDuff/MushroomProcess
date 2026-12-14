@@ -21878,9 +21878,9 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
+          " String(this.params?.query ?? '') ",
           " String(this.params?.external_order_id ?? '') ",
-          " String(this.params?.line_id ?? '') ",
-          " String(this.params?.query ?? '') "
+          " String(this.params?.line_id ?? '') "
         ],
         "messages": [],
         "name": "qWooInventorySearch",
@@ -21925,9 +21925,9 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
+          " String(this.params?.query ?? '') ",
           " String(this.params?.external_order_id ?? '') ",
-          " String(this.params?.line_id ?? '') ",
-          " String(this.params?.query ?? '') "
+          " String(this.params?.line_id ?? '') "
         ],
         "messages": [],
         "name": "qWooInventorySearch",
@@ -34549,8 +34549,8 @@
         "jsonPathKeys": [
           " PrintQueuePage.sql.bool(!String(inpPQSearch.text || \"\").trim()) ",
           " PrintQueuePage.sql.str(selPQTarget.selectedOptionValue || \"ALL\") ",
-          " PrintQueuePage.sql.bool(String(selPQSourceKind.selectedOptionValue || \"ALL\") === \"ALL\") ",
           " PrintQueuePage.sql.str(selPQSourceKind.selectedOptionValue || \"ALL\") ",
+          " PrintQueuePage.sql.bool(String(selPQSourceKind.selectedOptionValue || \"ALL\") === \"ALL\") ",
           " PrintQueuePage.sql.str(dpPQCreatedFrom.selectedDate || \"\") ",
           " PrintQueuePage.sql.str(selPQLabelType.selectedOptionValue || \"ALL\") ",
           " PrintQueuePage.sql.bool(!dpPQCreatedFrom.selectedDate) ",
@@ -34609,8 +34609,8 @@
         "jsonPathKeys": [
           " PrintQueuePage.sql.bool(!String(inpPQSearch.text || \"\").trim()) ",
           " PrintQueuePage.sql.str(selPQTarget.selectedOptionValue || \"ALL\") ",
-          " PrintQueuePage.sql.bool(String(selPQSourceKind.selectedOptionValue || \"ALL\") === \"ALL\") ",
           " PrintQueuePage.sql.str(selPQSourceKind.selectedOptionValue || \"ALL\") ",
+          " PrintQueuePage.sql.bool(String(selPQSourceKind.selectedOptionValue || \"ALL\") === \"ALL\") ",
           " PrintQueuePage.sql.str(dpPQCreatedFrom.selectedDate || \"\") ",
           " PrintQueuePage.sql.str(selPQLabelType.selectedOptionValue || \"ALL\") ",
           " PrintQueuePage.sql.bool(!dpPQCreatedFrom.selectedDate) ",
@@ -44743,7 +44743,8 @@
               "name": "action"
             },
             {
-              "name": "extra"
+              "name": "extra",
+              "value": "{{{}}}"
             }
           ],
           "paginationType": "NONE",
@@ -44772,6 +44773,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
+          "{}",
           "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }"
         ],
         "messages": [],
@@ -44821,8 +44823,8 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }",
-          "async function (action, extra = {}) {\n  const context = ShippingOps.context(), box = ShippingOps.box();\n  if (action === 'quote') await resetWidget('chkShipApproval', true);\n  const result = ShippingOps.result(await qShippingAction.run({\n    payload: JSON.stringify({\n      provider: 'woocommerce',\n      site_key: context.site_key || '',\n      external_order_id: context.order_id || '',\n      id: box.id,\n      action,\n      ...extra\n    })\n  }));\n  if (!result.ok) throw new Error('Operation did not return a durable receipt. Refresh before retrying.');\n  await ShippingOps.refresh();\n  showAlert('Saved. Review the package state below.', 'success');\n  return result;\n}"
+          "{}",
+          "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }"
         ],
         "messages": [],
         "name": "action",
@@ -45609,7 +45611,7 @@
         "name": "qShippingList",
         "pageId": "Shipment Preparation",
         "policyMap": {},
-        "runBehaviour": "MANUAL",
+        "runBehaviour": "AUTOMATIC",
         "userPermissions": [],
         "userSetOnLoad": false
       },
@@ -45655,7 +45657,7 @@
         "name": "qShippingList",
         "pageId": "Shipment Preparation",
         "policyMap": {},
-        "runBehaviour": "MANUAL",
+        "runBehaviour": "AUTOMATIC",
         "userPermissions": [],
         "userSetOnLoad": false
       }
@@ -46502,7 +46504,8 @@
               "name": "action"
             },
             {
-              "name": "extra"
+              "name": "extra",
+              "value": "{{{}}}"
             }
           ],
           "paginationType": "NONE",
@@ -46531,6 +46534,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
+          "{}",
           "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }"
         ],
         "messages": [],
@@ -46580,8 +46584,8 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }",
-          "async function (action, extra = {}) {\n  const context = ShippingOps.context(), box = ShippingOps.box();\n  if (action === 'quote') await resetWidget('chkShipApproval', true);\n  const result = ShippingOps.result(await qShippingAction.run({\n    payload: JSON.stringify({\n      provider: 'woocommerce',\n      site_key: context.site_key || '',\n      external_order_id: context.order_id || '',\n      id: box.id,\n      action,\n      ...extra\n    })\n  }));\n  if (!result.ok) throw new Error('Operation did not return a durable receipt. Refresh before retrying.');\n  await ShippingOps.refresh();\n  showAlert('Saved. Review the package state below.', 'success');\n  return result;\n}"
+          "{}",
+          "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }"
         ],
         "messages": [],
         "name": "action",
@@ -48261,7 +48265,8 @@
               "name": "action"
             },
             {
-              "name": "extra"
+              "name": "extra",
+              "value": "{{{}}}"
             }
           ],
           "paginationType": "NONE",
@@ -48290,6 +48295,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
+          "{}",
           "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }"
         ],
         "messages": [],
@@ -48339,8 +48345,8 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }",
-          "async function (action, extra = {}) {\n  const context = ShippingOps.context(), box = ShippingOps.box();\n  if (action === 'quote') await resetWidget('chkShipApproval', true);\n  const result = ShippingOps.result(await qShippingAction.run({\n    payload: JSON.stringify({\n      provider: 'woocommerce',\n      site_key: context.site_key || '',\n      external_order_id: context.order_id || '',\n      id: box.id,\n      action,\n      ...extra\n    })\n  }));\n  if (!result.ok) throw new Error('Operation did not return a durable receipt. Refresh before retrying.');\n  await ShippingOps.refresh();\n  showAlert('Saved. Review the package state below.', 'success');\n  return result;\n}"
+          "{}",
+          "async function (action, extra = {}) {\n    if (qShippingAction.isLoading || qShippingList.isLoading) return;\n    const context = this.context(), box = this.box();\n    let result;\n    try {\n      result = this.result(await qShippingAction.run({payload: JSON.stringify({\n        provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',\n        id: box.id, action, ...extra\n      })}));\n      if (!result.ok) throw new Error('The database returned no save receipt.');\n    } catch (error) {\n      showAlert(error?.message || String(error), 'error');\n      throw error;\n    }\n    try {\n      if (action === 'create' && result.id) {\n        await storeValue('shipping_selected_box', {scope: this.scope(), id: result.id}, false);\n      }\n      if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');\n      await this.refresh();\n      if (action === 'prepare' || action === 'create') await this.resetPackage();\n      if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);\n      const clearsQuote = ['prepare', 'reopen'].includes(action) && (box.quote || box.quote_requested || box.quote_processing);\n      const queued = {quote: 'Quote queued.', approve: 'Postage approved. Purchase queued.', cancel: 'Cancellation queued.'};\n      showAlert(clearsQuote ? 'Saved. The previous quote was cleared. Request a new quote when ready.' :\n        result.duplicate ? 'Already saved.' : queued[action] || 'Saved. Package status is up to date.', 'success');\n    } catch (error) {\n      showAlert((action === 'prepare' ? 'Package saved. Use Discard package edits and reload to recover the saved values. '\n        : 'Saved. Refresh failed. ') + (error?.message || String(error)), 'warning');\n    }\n    return result;\n  }"
         ],
         "messages": [],
         "name": "action",
@@ -52404,14 +52410,14 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          " JSON.stringify(this.params?.queue_id ? {queue_id: this.params.queue_id} : {id: this.params?.id || appsmith.URL.queryParams?.box_id, site_key: this.params?.site_key || appsmith.store.shipping_context?.site_key || ''}) ",
-          " String(appsmith.user.email || appsmith.user.name || '') "
+          " String(appsmith.user.email || appsmith.user.name || '') ",
+          " JSON.stringify(this.params?.queue_id ? {queue_id: this.params.queue_id} : {id: this.params?.id || appsmith.URL.queryParams?.box_id, site_key: this.params?.site_key || appsmith.store.shipping_context?.site_key || ''}) "
         ],
         "messages": [],
         "name": "qShippingAttempts",
         "pageId": "Print Queue",
         "policyMap": {},
-        "runBehaviour": "MANUAL",
+        "runBehaviour": "AUTOMATIC",
         "userPermissions": [],
         "userSetOnLoad": false
       },
@@ -52449,14 +52455,14 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          " JSON.stringify(this.params?.queue_id ? {queue_id: this.params.queue_id} : {id: this.params?.id || appsmith.URL.queryParams?.box_id, site_key: this.params?.site_key || appsmith.store.shipping_context?.site_key || ''}) ",
-          " String(appsmith.user.email || appsmith.user.name || '') "
+          " String(appsmith.user.email || appsmith.user.name || '') ",
+          " JSON.stringify(this.params?.queue_id ? {queue_id: this.params.queue_id} : {id: this.params?.id || appsmith.URL.queryParams?.box_id, site_key: this.params?.site_key || appsmith.store.shipping_context?.site_key || ''}) "
         ],
         "messages": [],
         "name": "qShippingAttempts",
         "pageId": "Print Queue",
         "policyMap": {},
-        "runBehaviour": "MANUAL",
+        "runBehaviour": "AUTOMATIC",
         "userPermissions": [],
         "userSetOnLoad": false
       }
@@ -53046,7 +53052,7 @@
         "name": "qCarrierPickup",
         "pageId": "Carrier Pickup",
         "policyMap": {},
-        "runBehaviour": "MANUAL",
+        "runBehaviour": "AUTOMATIC",
         "userPermissions": [],
         "userSetOnLoad": false
       },
@@ -53091,7 +53097,7 @@
         "name": "qCarrierPickup",
         "pageId": "Carrier Pickup",
         "policyMap": {},
-        "runBehaviour": "MANUAL",
+        "runBehaviour": "AUTOMATIC",
         "userPermissions": [],
         "userSetOnLoad": false
       }
@@ -58725,7 +58731,7 @@
         "name": "qCatalogDrilldown",
         "pageId": "Inventory - Commerce Mapping",
         "policyMap": {},
-        "runBehaviour": "MANUAL",
+        "runBehaviour": "AUTOMATIC",
         "userPermissions": [],
         "userSetOnLoad": false
       },
@@ -58769,7 +58775,7 @@
         "name": "qCatalogDrilldown",
         "pageId": "Inventory - Commerce Mapping",
         "policyMap": {},
-        "runBehaviour": "MANUAL",
+        "runBehaviour": "AUTOMATIC",
         "userPermissions": [],
         "userSetOnLoad": false
       }
@@ -180514,21 +180520,32 @@
                   "name": "ShippingPrintQueue.openCurrentBox",
                   "collectionId": "Print Queue_ShippingPrintQueue",
                   "pluginType": "JS",
-                  "timeoutInMillisecond": 20000,
+                  "timeoutInMillisecond": 10000,
                   "confirmBeforeExecute": false,
                   "jsonPathKeys": [
                     "async function () {\n    if (!this.boxId()) return;\n    await resetWidget('inpShippingReason', true);\n    await showModal('modalShippingAttempts');\n    return this.refresh();\n  }"
                   ]
+                },
+                {
+                  "id": "Print Queue_qPQLabelTypes",
+                  "name": "qPQLabelTypes",
+                  "confirmBeforeExecute": false,
+                  "pluginType": "DB",
+                  "jsonPathKeys": [],
+                  "timeoutInMillisecond": 10000
                 }
               ],
               [
                 {
                   "confirmBeforeExecute": false,
-                  "id": "Print Queue_qPQLabelTypes",
-                  "jsonPathKeys": [],
-                  "name": "qPQLabelTypes",
+                  "id": "Print Queue_qShippingAttempts",
+                  "jsonPathKeys": [
+                    " String(appsmith.user.email || appsmith.user.name || '') ",
+                    " JSON.stringify(this.params?.queue_id ? {queue_id: this.params.queue_id} : {id: this.params?.id || appsmith.URL.queryParams?.box_id, site_key: this.params?.site_key || appsmith.store.shipping_context?.site_key || ''}) "
+                  ],
+                  "name": "qShippingAttempts",
                   "pluginType": "DB",
-                  "timeoutInMillisecond": 10000
+                  "timeoutInMillisecond": 20000
                 }
               ],
               [
@@ -180538,8 +180555,8 @@
                   "jsonPathKeys": [
                     " PrintQueuePage.sql.bool(!String(inpPQSearch.text || \"\").trim()) ",
                     " PrintQueuePage.sql.str(selPQTarget.selectedOptionValue || \"ALL\") ",
-                    " PrintQueuePage.sql.bool(String(selPQSourceKind.selectedOptionValue || \"ALL\") === \"ALL\") ",
                     " PrintQueuePage.sql.str(selPQSourceKind.selectedOptionValue || \"ALL\") ",
+                    " PrintQueuePage.sql.bool(String(selPQSourceKind.selectedOptionValue || \"ALL\") === \"ALL\") ",
                     " PrintQueuePage.sql.str(dpPQCreatedFrom.selectedDate || \"\") ",
                     " PrintQueuePage.sql.str(selPQLabelType.selectedOptionValue || \"ALL\") ",
                     " PrintQueuePage.sql.bool(!dpPQCreatedFrom.selectedDate) ",
@@ -184647,21 +184664,32 @@
                   "name": "ShippingPrintQueue.openCurrentBox",
                   "collectionId": "Print Queue_ShippingPrintQueue",
                   "pluginType": "JS",
-                  "timeoutInMillisecond": 20000,
+                  "timeoutInMillisecond": 10000,
                   "confirmBeforeExecute": false,
                   "jsonPathKeys": [
                     "async function () {\n    if (!this.boxId()) return;\n    await resetWidget('inpShippingReason', true);\n    await showModal('modalShippingAttempts');\n    return this.refresh();\n  }"
                   ]
+                },
+                {
+                  "id": "Print Queue_qPQLabelTypes",
+                  "name": "qPQLabelTypes",
+                  "confirmBeforeExecute": false,
+                  "pluginType": "DB",
+                  "jsonPathKeys": [],
+                  "timeoutInMillisecond": 10000
                 }
               ],
               [
                 {
                   "confirmBeforeExecute": false,
-                  "id": "Print Queue_qPQLabelTypes",
-                  "jsonPathKeys": [],
-                  "name": "qPQLabelTypes",
+                  "id": "Print Queue_qShippingAttempts",
+                  "jsonPathKeys": [
+                    " String(appsmith.user.email || appsmith.user.name || '') ",
+                    " JSON.stringify(this.params?.queue_id ? {queue_id: this.params.queue_id} : {id: this.params?.id || appsmith.URL.queryParams?.box_id, site_key: this.params?.site_key || appsmith.store.shipping_context?.site_key || ''}) "
+                  ],
+                  "name": "qShippingAttempts",
                   "pluginType": "DB",
-                  "timeoutInMillisecond": 10000
+                  "timeoutInMillisecond": 20000
                 }
               ],
               [
@@ -184671,8 +184699,8 @@
                   "jsonPathKeys": [
                     " PrintQueuePage.sql.bool(!String(inpPQSearch.text || \"\").trim()) ",
                     " PrintQueuePage.sql.str(selPQTarget.selectedOptionValue || \"ALL\") ",
-                    " PrintQueuePage.sql.bool(String(selPQSourceKind.selectedOptionValue || \"ALL\") === \"ALL\") ",
                     " PrintQueuePage.sql.str(selPQSourceKind.selectedOptionValue || \"ALL\") ",
+                    " PrintQueuePage.sql.bool(String(selPQSourceKind.selectedOptionValue || \"ALL\") === \"ALL\") ",
                     " PrintQueuePage.sql.str(dpPQCreatedFrom.selectedDate || \"\") ",
                     " PrintQueuePage.sql.str(selPQLabelType.selectedOptionValue || \"ALL\") ",
                     " PrintQueuePage.sql.bool(!dpPQCreatedFrom.selectedDate) ",
@@ -219133,11 +219161,22 @@
                   "name": "ShippingOps.loadPreparation",
                   "collectionId": "Shipment Preparation_ShippingOps",
                   "pluginType": "JS",
-                  "timeoutInMillisecond": 20000,
+                  "timeoutInMillisecond": 10000,
                   "confirmBeforeExecute": false,
                   "jsonPathKeys": [
                     "async function () {\n    await this.refresh();\n    await this.startCarrierRefresh();\n  }"
                   ]
+                },
+                {
+                  "id": "Shipment Preparation_qShippingList",
+                  "name": "qShippingList",
+                  "confirmBeforeExecute": false,
+                  "pluginType": "DB",
+                  "jsonPathKeys": [
+                    " String(appsmith.store.shipping_context?.site_key || '') ",
+                    " String(appsmith.store.shipping_context?.order_id || '') "
+                  ],
+                  "timeoutInMillisecond": 20000
                 }
               ]
             ],
@@ -224997,11 +225036,22 @@
                   "name": "ShippingOps.loadPreparation",
                   "collectionId": "Shipment Preparation_ShippingOps",
                   "pluginType": "JS",
-                  "timeoutInMillisecond": 20000,
+                  "timeoutInMillisecond": 10000,
                   "confirmBeforeExecute": false,
                   "jsonPathKeys": [
                     "async function () {\n    await this.refresh();\n    await this.startCarrierRefresh();\n  }"
                   ]
+                },
+                {
+                  "id": "Shipment Preparation_qShippingList",
+                  "name": "qShippingList",
+                  "confirmBeforeExecute": false,
+                  "pluginType": "DB",
+                  "jsonPathKeys": [
+                    " String(appsmith.store.shipping_context?.site_key || '') ",
+                    " String(appsmith.store.shipping_context?.order_id || '') "
+                  ],
+                  "timeoutInMillisecond": 20000
                 }
               ]
             ],
@@ -229550,13 +229600,24 @@
               [
                 {
                   "confirmBeforeExecute": false,
+                  "id": "Carrier Pickup_qCarrierPickup",
+                  "jsonPathKeys": [
+                    " this.params.payload ",
+                    " String(appsmith.user.email || appsmith.user.name || '') "
+                  ],
+                  "name": "qCarrierPickup",
+                  "pluginType": "DB",
+                  "timeoutInMillisecond": 20000
+                },
+                {
                   "id": "Carrier Pickup_qShippingList",
+                  "name": "qShippingList",
+                  "confirmBeforeExecute": false,
+                  "pluginType": "DB",
                   "jsonPathKeys": [
                     " String(appsmith.store.shipping_context?.site_key || '') ",
                     " String(appsmith.store.shipping_context?.order_id || '') "
                   ],
-                  "name": "qShippingList",
-                  "pluginType": "DB",
                   "timeoutInMillisecond": 20000
                 }
               ]
@@ -234102,13 +234163,24 @@
               [
                 {
                   "confirmBeforeExecute": false,
+                  "id": "Carrier Pickup_qCarrierPickup",
+                  "jsonPathKeys": [
+                    " this.params.payload ",
+                    " String(appsmith.user.email || appsmith.user.name || '') "
+                  ],
+                  "name": "qCarrierPickup",
+                  "pluginType": "DB",
+                  "timeoutInMillisecond": 20000
+                },
+                {
                   "id": "Carrier Pickup_qShippingList",
+                  "name": "qShippingList",
+                  "confirmBeforeExecute": false,
+                  "pluginType": "DB",
                   "jsonPathKeys": [
                     " String(appsmith.store.shipping_context?.site_key || '') ",
                     " String(appsmith.store.shipping_context?.order_id || '') "
                   ],
-                  "name": "qShippingList",
-                  "pluginType": "DB",
                   "timeoutInMillisecond": 20000
                 }
               ]
@@ -246211,14 +246283,26 @@
             "layoutOnLoadActions": [
               [
                 {
-                  "id": "Inventory - Commerce Mapping_qCatalogList",
-                  "name": "qCatalogList",
+                  "id": "Inventory - Commerce Mapping_qCatalogDrilldown",
+                  "name": "qCatalogDrilldown",
                   "pluginType": "DB",
                   "timeoutInMillisecond": 20000,
                   "confirmBeforeExecute": false,
                   "jsonPathKeys": [
-                    " Boolean(chkIncludeZeroStock.isChecked) "
+                    " this.params.payload "
                   ]
+                }
+              ],
+              [
+                {
+                  "id": "Inventory - Commerce Mapping_qCatalogList",
+                  "name": "qCatalogList",
+                  "confirmBeforeExecute": false,
+                  "pluginType": "DB",
+                  "jsonPathKeys": [
+                    " Boolean(chkIncludeZeroStock.isChecked) "
+                  ],
+                  "timeoutInMillisecond": 20000
                 }
               ]
             ],
@@ -252806,14 +252890,26 @@
             "layoutOnLoadActions": [
               [
                 {
-                  "id": "Inventory - Commerce Mapping_qCatalogList",
-                  "name": "qCatalogList",
+                  "id": "Inventory - Commerce Mapping_qCatalogDrilldown",
+                  "name": "qCatalogDrilldown",
                   "pluginType": "DB",
                   "timeoutInMillisecond": 20000,
                   "confirmBeforeExecute": false,
                   "jsonPathKeys": [
-                    " Boolean(chkIncludeZeroStock.isChecked) "
+                    " this.params.payload "
                   ]
+                }
+              ],
+              [
+                {
+                  "id": "Inventory - Commerce Mapping_qCatalogList",
+                  "name": "qCatalogList",
+                  "confirmBeforeExecute": false,
+                  "pluginType": "DB",
+                  "jsonPathKeys": [
+                    " Boolean(chkIncludeZeroStock.isChecked) "
+                  ],
+                  "timeoutInMillisecond": 20000
                 }
               ]
             ],
