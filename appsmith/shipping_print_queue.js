@@ -1,7 +1,12 @@
 export default {
   boxId() { return appsmith.URL?.queryParams?.box_id || ''; },
+  loading() {
+    return !!appsmith.store.shipping_print_loading || !!appsmith.store.shipping_print_busy;
+  },
   context() {
-    const response = this.result(qShippingAttempts.data);
+    const saved = appsmith.store.shipping_print_snapshot;
+    if (saved?.scope !== this.boxId()) return {};
+    const response = saved.response || {};
     return response.id && (!this.boxId() || response.id === this.boxId()) ? response : {};
   },
   async openCurrentBox() {
@@ -19,7 +24,7 @@ export default {
     return this.context().attempts || [];
   },
   status() {
-    if (qShippingAttempts.isLoading) return 'Loading shipping attempts…';
+    if (appsmith.store.shipping_print_loading) return 'Loading shipping attempts…';
     if (appsmith.store.shipping_print_error) return appsmith.store.shipping_print_error;
     if (!this.context().id) return 'No shipping box was loaded. Refresh attempts or reopen the box from Shipment Preparation.';
     const attempts = this.attempts();
@@ -59,15 +64,18 @@ export default {
     return value.length > 36 ? '…' + value.slice(-35) : value;
   },
   labelName(kind) {
-    return {carrier: 'Saved carrier label', local_delivery: 'Local delivery label (no postage)',
-      test: 'Internal test label (no postage)'}[kind] || kind;
+    return {
+      carrier: 'Saved carrier label',
+      local_delivery: 'Local delivery label (no postage)',
+      test: 'Internal test label (no postage)'
+    }[kind] || kind;
   },
   selected() {
     const id = tblShippingAttempts.selectedRow?.queue_id;
     return this.attempts().find(attempt => attempt.queue_id === id) || {};
   },
   issue(action) {
-    if (qShippingAttempts.isLoading || qShippingManage.isLoading) return 'Wait for the current operation.';
+    if (this.loading()) return 'Wait for the current operation.';
     if (action === 'open') {
       return tblPrintQueue.selectedRows?.length === 1 && tblPrintQueue.selectedRows[0].source_kind === 'shipping'
         ? '' : 'Select one shipping job above.';
@@ -75,8 +83,10 @@ export default {
     const attempt = this.selected();
     if (!attempt.queue_id) return 'Select a shipping attempt.';
     if (!attempt.current) return 'Select the current attempt for the label.';
-    if (action === 'confirm') return attempt.status === 'Printed' && !attempt.confirmed && chkShippingInspected.isChecked
-      ? '' : 'Select a submitted attempt and confirm that you inspected the output.';
+    if (action === 'confirm') {
+      return attempt.status === 'Printed' && !attempt.confirmed && chkShippingInspected.isChecked
+        ? '' : 'Select a submitted attempt and confirm that you inspected the output.';
+    }
     if (!inpShippingReason.text?.trim()) return 'Enter a recovery or reprint reason.';
     if (!chkShippingInspected.isChecked) return 'Inspect the physical output and confirm the printer is idle.';
     if (action === 'recover') return attempt.status === 'Printing' ? '' : 'Select an interrupted Printing attempt.';
@@ -91,46 +101,69 @@ export default {
   },
   async refreshCurrent() {
     const current = this.context();
-    return this.refresh(current.id ? {id: current.id, site_key: current.site_key} :
-      this.boxId() ? {} : {queue_id: tblPrintQueue.selectedRows?.[0]?.nocopk});
-
+    return this.refresh(current.id
+      ? {id: current.id, site_key: current.site_key}
+      : this.boxId() ? {} : {queue_id: tblPrintQueue.selectedRows?.[0]?.nocopk});
   },
   async refresh(scope) {
+    const boxId = this.boxId();
+    const token = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    await storeValue('shipping_print_loading', {scope: boxId, token}, false);
+    await removeValue('shipping_print_snapshot');
     try {
       const rows = await qShippingAttempts.run(scope || {});
+      if (appsmith.store.shipping_print_loading?.token !== token) return {};
       const response = this.result(rows);
       if (!response.id) throw new Error('No box was returned.');
+      if (boxId !== this.boxId()) throw new Error('The selected box changed during refresh.');
+      if (boxId && response.id !== boxId) throw new Error('The returned box does not match the selected box.');
+      if (scope?.id && response.id !== scope.id) throw new Error('The returned box does not match the requested box.');
+      if (scope?.queue_id && !(response.attempts || []).some(a => String(a.queue_id) === String(scope.queue_id))) {
+        throw new Error('The returned box does not match the requested print job.');
+      }
+      await storeValue('shipping_print_snapshot', {scope: boxId, response}, false);
       await removeValue('shipping_print_error');
       await resetWidget('tblShippingAttempts', true);
       await resetWidget('chkShippingInspected', true);
       return response;
     } catch (error) {
-      const message = 'Could not load shipping attempts. Select Refresh attempts or reopen the shipping job. ' +
-        (error?.message || String(error));
-      await storeValue('shipping_print_error', message, false);
-      showAlert(message, 'error');
+      if (appsmith.store.shipping_print_loading?.token === token) {
+        await removeValue('shipping_print_snapshot');
+        const message = 'Could not load shipping attempts. Select Refresh attempts or reopen the shipping job. ' +
+          (error?.message || String(error));
+        await storeValue('shipping_print_error', message, false);
+        showAlert(message, 'error');
+      }
       throw error;
+    } finally {
+      if (appsmith.store.shipping_print_loading?.token === token) {
+        await removeValue('shipping_print_loading');
+      }
     }
   },
   async manage(action) {
     const issue = this.issue(action);
     if (issue) return showAlert(issue, 'warning');
-    const attempt = this.selected();
-    const current = this.result(qShippingAttempts.data);
+    const attempt = this.selected(), current = this.context();
     const carrier = attempt.label === 'carrier';
     const actions = carrier
       ? {confirm: 'confirm_print', recover: 'recover_print', reprint: 'reprint'}
       : {confirm: 'confirm_internal', recover: 'recover_internal', reprint: 'reprint_internal'};
+    await storeValue('shipping_print_busy', true, false);
     let receipt;
     try {
-      receipt = this.result(await qShippingManage.run({payload: JSON.stringify({
-        action: actions[action], site_key: current.site_key, id: current.id, queue_id: attempt.queue_id,
-        reason: inpShippingReason.text, operator_confirmed_idle: chkShippingInspected.isChecked
-      })}));
+      receipt = this.result(await qShippingManage.run({
+        payload: JSON.stringify({
+          action: actions[action], site_key: current.site_key, id: current.id, queue_id: attempt.queue_id,
+          reason: inpShippingReason.text, operator_confirmed_idle: chkShippingInspected.isChecked
+        })
+      }));
       if (!receipt.ok) throw new Error('No print operation receipt was returned.');
     } catch (error) {
       showAlert(error?.message || String(error), 'error');
       throw error;
+    } finally {
+      await removeValue('shipping_print_busy');
     }
     try {
       await this.refreshCurrent();

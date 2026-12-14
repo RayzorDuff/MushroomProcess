@@ -8,7 +8,7 @@ import re
 import subprocess
 
 from render_shipping_appsmith import ROOT, configure_query, git_sync_id
-from render_shipment_operations import bind, clone, named, place, tables, update_collection
+from render_shipment_operations import bind, clone, configure_page_load, named, place, tables, update_collection
 
 PAGE_NAME = 'Inventory - Commerce Mapping'
 PAGE_SLUG = 'inventory-commerce-mapping'
@@ -114,9 +114,12 @@ def ensure_queries(app):
     specs = [
         ('qCatalogList',
          "SELECT public.mp_catalog_operator(jsonb_build_object('action','list','include_zero_stock',{{ Boolean(chkIncludeZeroStock.isChecked) }}::boolean)) AS result;",
-         True),
+         False),
         ('qCatalogDrilldown',
          "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb) AS result;",
+         False),
+        ('qCatalogTaxStatus',
+         "SELECT public.mp_catalog_tax_status({{ this.params.ecommerce_id }}::bigint) AS result;",
          False),
         ('qCatalogAction',
          "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb || jsonb_build_object('operator', {{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;",
@@ -154,7 +157,7 @@ def ensure_page_shell(app):
     return page
 
 
-def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
+def build_widgets(app, page_obj, prep_root, nav_widget):
     prep_children = prep_root['children']
     templates = {
         'title': named(prep_children, 'txtShippingTitle'),
@@ -227,7 +230,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             bind_js(btn, 'onClick', f'CatalogMapping.switchView("{vname}")', 'dynamicTriggerPathList')
             widgets.append(btn)
         btn_refresh = mk('button', 'btnCatalogRefresh', row, 5, 48, 64, text='Refresh')
-        bind_js(btn_refresh, 'onClick', 'qCatalogList.run()', 'dynamicTriggerPathList')
+        bind_js(btn_refresh, 'onClick', 'CatalogMapping.refresh()', 'dynamicTriggerPathList')
         widgets.append(btn_refresh)
         row += 6
 
@@ -277,7 +280,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         chk_zero = mk('checkbox', 'chkIncludeZeroStock', row, 4, 0, 32,
                       label='Include zero-stock inventory specifications in Unmapped view',
                       defaultCheckedState=False)
-        bind_js(chk_zero, 'onCheckChange', 'qCatalogList.run()', 'dynamicTriggerPathList')
+        bind_js(chk_zero, 'onCheckChange', 'CatalogMapping.refresh()', 'dynamicTriggerPathList')
         widgets.append(chk_zero)
         row += 5
 
@@ -401,6 +404,23 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         widgets.extend([sel_prov, inp_site, inp_sku, inp_woo_p, inp_woo_v, inp_erp])
         row += 7
 
+        tax_title = mk('text', 'txtCatalogComplianceTitle', row, 4, 0, 64, text='Commercial Compliance')
+        widgets.append(tax_title)
+        row += 5
+        tax_info = mk('text', 'txtCatalogTaxStatus', row, 7, 0, 42)
+        bind_js(tax_info, 'text', 'CatalogMapping.taxStatusText()')
+        review_tax = mk('button', 'btnCatalogReviewTax', row, 5, 42, 56, text='Review in ERPNext')
+        bind_js(review_tax, 'onClick', 'CatalogMapping.openLink("erp_item_url")', 'dynamicTriggerPathList')
+        bind_js(review_tax, 'isDisabled', '!CatalogMapping.selectedMapping()?.links?.erp_item_url')
+        refresh_tax = mk('button', 'btnCatalogRefreshTax', row, 5, 56, 64, text='Refresh')
+        bind_js(refresh_tax, 'onClick', 'CatalogMapping.loadTaxStatus()', 'dynamicTriggerPathList')
+        widgets.extend([tax_info, review_tax, refresh_tax])
+        row += 8
+        eligibility = mk('text', 'txtCatalogGeoEligibility', row, 4, 0, 64)
+        bind_js(eligibility, 'text', 'CatalogMapping.geoStatusText()')
+        widgets.append(eligibility)
+        row += 5
+
         # New product draft review fields + source key
         inp_skey = mk('input', 'inpEditSourceKey', row, 6, 0, 16, label='Canonical Source Key', labelText='Canonical Source Key', onTextChanged='', onSubmit='')
         bind_js(inp_skey, 'defaultText', 'CatalogMapping.selectedMapping()?.source_key || ""')
@@ -412,12 +432,11 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         row += 7
 
         inp_price = mk('input', 'inpNewPrice', row, 6, 0, 14, label='Reviewed Price', labelText='Reviewed Price', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        inp_tax = mk('input', 'inpNewTaxClass', row, 6, 14, 30, label='Tax Classification', labelText='Tax Classification', defaultText='', onTextChanged='', onSubmit='')
-        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 30, 44, label='Weight (oz)', labelText='Weight (oz)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        sel_ptype = mk('select', 'selNewProductType', row, 6, 44, 64, label='Woo Product Type', labelText='Woo Product Type',
+        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 14, 36, label='Weight (oz)', labelText='Weight (oz)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
+        sel_ptype = mk('select', 'selNewProductType', row, 6, 36, 64, label='Woo Product Type', labelText='Woo Product Type',
                        defaultOptionValue='simple', onOptionChange='',
                        sourceData=json.dumps([{'label': 'Simple product', 'value': 'simple'}, {'label': 'Variation', 'value': 'variation'}]))
-        widgets.extend([inp_price, inp_tax, inp_wt, sel_ptype])
+        widgets.extend([inp_price, inp_wt, sel_ptype])
         row += 7
 
         txt_prev = mk('text', 'txtCatalogPreview', row, 5, 0, 64)
@@ -465,15 +484,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
 
         root['children'] = widgets
         root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)
-        q_state = q_list_action[state.replace('Page', 'Action')]
-        layout['layoutOnLoadActions'] = [[{
-            'id': f'{PAGE_NAME}_qCatalogList',
-            'name': 'qCatalogList',
-            'pluginType': 'DB',
-            'timeoutInMillisecond': 20000,
-            'confirmBeforeExecute': False,
-            'jsonPathKeys': q_state['jsonPathKeys'],
-        }]]
+        configure_page_load(app, layout, state, PAGE_NAME, 'CatalogMapping.loadCatalog', 'qCatalogList')
 
 
 def render_catalog_mapping(original):
@@ -485,8 +496,7 @@ def render_catalog_mapping(original):
     pages = {p['unpublishedPage']['name']: p for p in app['pageList']}
     prep_root = pages['Shipment Preparation']['unpublishedPage']['layouts'][0]['dsl']
     nav_widget = named(pages['Fulfillment']['unpublishedPage']['layouts'][0]['dsl']['children'], 'navMainNavigation')
-    q_list = next(a for a in app['actionList'] if a['id'] == f'{PAGE_NAME}_qCatalogList')
-    build_widgets(page_obj, prep_root, nav_widget, q_list)
+    build_widgets(app, page_obj, prep_root, nav_widget)
     return app
 
 

@@ -43,17 +43,28 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file', type=Path, default=Path.home()/'RootedOps/.env')
     parser.add_argument('--environment', required=True, choices=('tem','production'))
-    parser.add_argument('--pickup', action='store_true', help='Process only isolated TEM pickup jobs')
+    parser.add_argument('--pickup', action='store_true', help='Process carrier pickup jobs for the selected environment')
+    parser.add_argument('--check-pickup-eligibility', action='store_true',
+                        help='Read-only probe of USPS Carrier Pickup v3 address eligibility without DB writes')
     parser.add_argument('--reconcile-id',help='Retrieve an uncertain original purchase; never repurchase')
     args = parser.parse_args()
-    if args.pickup and (args.reconcile_id or args.environment != "tem"):
-        parser.error("Pickup mode requires TEM and cannot be combined with label recovery")
+    if (args.pickup or args.check_pickup_eligibility) and args.reconcile_id:
+        parser.error("Pickup mode cannot be combined with label recovery")
+    config = config_from_file(args.env_file, worker=not args.check_pickup_eligibility,
+                              environment=args.environment, pickup=args.pickup or args.check_pickup_eligibility)
+    pickup_settings = config.pop('pickup', None)
+    if args.check_pickup_eligibility:
+        import json
+        with RuntimeState(config) as state:
+            carrier = USPS(config, state=state)
+            pickup_client = Pickup(carrier, pickup_settings)
+            eligible = pickup_client.eligible_address()
+            print(json.dumps({'ok': True, 'environment': args.environment, 'eligible': bool(eligible)}))
+        raise SystemExit(0)
     import psycopg
     from psycopg.types.json import Jsonb
-    config = config_from_file(args.env_file, worker=True, environment=args.environment, pickup=args.pickup)
     if not config['database_url']:
         parser.error('Private MP_SHIPPING_DATABASE_URL required')
-    pickup_settings = config.pop('pickup', None)
     with RuntimeState(config) as state, psycopg.connect(config['database_url'], autocommit=True) as db:
         def call(packet):
             return db.execute('SELECT public.mp_shipping_worker(%s)', (Jsonb(packet | {'environment': args.environment}),)).fetchone()[0]

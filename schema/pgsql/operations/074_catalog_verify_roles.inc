@@ -3,6 +3,7 @@ DECLARE
   catalog_role pg_roles%ROWTYPE;
   expected record;
   fn_oid regprocedure;
+  tax_fn regprocedure;
 BEGIN
   FOR expected IN SELECT * FROM (VALUES
     ('mp_catalog_operator', 'public.mp_catalog_operator(jsonb)'),
@@ -20,12 +21,20 @@ BEGIN
       RAISE EXCEPTION 'Missing expected EXECUTE privilege for % on %', expected.name, expected.fn_sig;
     END IF;
 
+    tax_fn := CASE WHEN expected.name = 'mp_catalog_operator'
+      THEN to_regprocedure('public.mp_catalog_tax_status(bigint)')
+      ELSE to_regprocedure('public.mp_catalog_tax_worker(jsonb)') END;
+    IF tax_fn IS NOT NULL AND NOT has_function_privilege(catalog_role.oid, tax_fn, 'EXECUTE') THEN
+      RAISE EXCEPTION 'Missing tax readback capability for %', expected.name;
+    END IF;
+
     IF has_schema_privilege(catalog_role.oid, 'public', 'CREATE') OR EXISTS (
       SELECT FROM pg_proc p
       WHERE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
         AND has_schema_privilege(catalog_role.oid, p.pronamespace, 'USAGE')
         AND has_function_privilege(catalog_role.oid, p.oid, 'EXECUTE')
         AND p.oid IS DISTINCT FROM fn_oid
+        AND p.oid IS DISTINCT FROM tax_fn
     ) THEN
       RAISE EXCEPTION 'Unexpected schema creation or privileged routine access for %', expected.name;
     END IF;

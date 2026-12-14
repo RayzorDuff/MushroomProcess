@@ -103,3 +103,16 @@ class PickupTests(unittest.TestCase):
         self.body['carrierPickupRequest']['pickupAddress']['address'] = ADDRESS | {'ZIPCode': '80001'}
         with self.assertRaises(ValueError):
             self.pickup.execute(self.job)
+
+    def test_production_pickup_requires_explicit_authorization(self):
+        prod_cfg = dict(self.config, environment='production', production_authorized=True)
+        prod_carrier = USPS(prod_cfg, send=self.send)
+        with self.assertRaises(ValueError):
+            Pickup(prod_carrier, {'site_key': 'danks.store', 'contact': [{'phone': '3035550100'}],
+                                  'location': {'packageLocation': 'OFFICE'}})
+        prod_pickup = Pickup(prod_carrier, {'site_key': 'danks.store', 'production_authorized': True,
+                                            'contact': [{'phone': '3035550100'}],
+                                            'location': {'packageLocation': 'OFFICE'}})
+        self.assertEqual(prod_pickup.environment, 'production')
+        self.assertEqual(prod_pickup.eligible_address(), ADDRESS)
+        self.assertTrue(self.requests[-1][1].startswith('https://apis.usps.com' + PATH + '/eligibility?'))

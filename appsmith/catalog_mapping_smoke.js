@@ -14,13 +14,12 @@ const actionCalls = [];
 const ctx = {
   appsmith: { store, user: { email: 'op@example.test' } },
   storeValue: async (k, v) => { store[k] = v; },
+  removeValue: async (k) => { delete store[k]; },
   showAlert: (msg, level) => { alerts.push({ msg, level }); },
   navigateTo: (url, params, target) => { navigated.push({ url, target }); },
   resetWidget: async () => {},
   qCatalogList: {
-    isLoading: false,
-    run: async () => {},
-    data: [{
+    run: async () => [{
       result: {
         summary: { total_mappings: 2, active_mappings: 1, paused_mappings: 0, disabled_mappings: 1, draft_or_incomplete: 0, unmapped_specs: 1, editorial_drift_count: 1 },
         mappings: [
@@ -66,9 +65,9 @@ const ctx = {
       },
     }],
   },
-  qCatalogDrilldown: { data: [{ result: { units: [{ kind: 'lot', code: 'LOT-1', eligible: true, exclusion_reason: 'eligible', location: 'Cooler' }] } }], run: async () => {} },
+  qCatalogDrilldown: { run: async () => [{ result: { units: [{ kind: 'lot', code: 'LOT-1', eligible: true, exclusion_reason: 'eligible', location: 'Cooler' }] } }] },
+  qCatalogTaxStatus: { run: async () => [{ result: {} }] },
   qCatalogAction: {
-    isLoading: false,
     run: async (params) => { actionCalls.push(JSON.parse(params.payload)); return [{ result: { ok: true, revision: 4 } }]; },
   },
   inpCatSearch: { text: '' },
@@ -94,7 +93,6 @@ const ctx = {
   inpNewUom: { text: 'Nos' },
   inpNewCurrency: { text: 'USD' },
   inpNewPrice: { text: '24.00' },
-  inpNewTaxClass: { text: 'taxable_physical' },
   inpNewWeightOz: { text: '2' },
   selNewProductType: { selectedOptionValue: 'simple' },
   inpCatReason: { text: '' },
@@ -104,6 +102,7 @@ const ctx = {
 const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(...Object.values(ctx));
 
 (async () => {
+  await CatalogMapping.loadCatalog();
   // 1. Summary & ownership messaging
   assert(CatalogMapping.summaryBanner().includes('ERPNext owns canonical title/descriptions/SEO'));
   assert(CatalogMapping.summaryBanner().includes('1 active'));

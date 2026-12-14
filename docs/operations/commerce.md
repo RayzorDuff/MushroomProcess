@@ -728,3 +728,35 @@ carrier reconciliation before any new scope when the drain reports an unresolved
 carrier effect. Review the restored carrier configuration and keep the timer
 disabled on restore targets. Migration 078 preserves any pre-existing legacy
 scope so its owner can drain it explicitly.
+
+#### Commercial Compliance
+
+The mapping editor shows the last verified ERP Item tax review and Woo tax
+status. **Review in ERPNext** opens the linked Item in the operator's own
+ERPNext session. In the Item's **Commerce** menu, select **Tax Classification**.
+Only ERP accounting reviewers can record an effective-dated review. Item
+classification is shared between channels and is not a stock setting.
+Refresh to view a new readback after the catalog synchronization runs.
+
+Apply `080_catalog_tax_readiness.sql` after 079, then `081_catalog_tax_commit.sql` and `082_catalog_activation_upsert.sql`.
+Reapply `074_catalog_provision.sql` and verify
+`074_catalog_verify_roles.sql` before importing the canonical application.
+This migration adds derived readiness to the existing roles and does not
+change the sellability of existing mappings. Leave the site's
+`tax_policy_digest` empty until checkout, Woo, admission and ERP policy
+readbacks match the same approved revision. Once separately enabled, new
+activation and re-enablement require verified tax readiness. Pausing and
+disabling preserve review history and keep existing fulfillment controls.
+
+The restricted worker submits an exact cohort, previous digest, matching
+participant observations and per-mapping evidence together. A concurrent
+mapping edit or missing active result rolls back the transaction. Only the
+worker can submit observations. The database trusts that caller to obtain
+them independently. A NULL digest prevents automated enrollment. Restore
+the commit history with the readbacks and keep publishers fenced until
+the active revisions are compared. A pending or failed synchronization
+requires verification before activating a new mapping.
+
+The Geographic Eligibility section is separate from tax. Until coordinated
+channel and dispatch enforcement is reviewed and enabled, the mapping page
+does not infer that a destination is eligible.

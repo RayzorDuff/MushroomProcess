@@ -53,9 +53,9 @@ async function main() {
   const alerts = [];
   const calls = [];
   global.showAlert = (...args) => alerts.push(args);
-  global.qShippingList = {data: [{result: response}], run: async () => {
+  global.qShippingList = {run: async () => {
     tblShippingBoxes.selectedRow = {};
-    return qShippingList.data;
+    return [{result: response}];
   }};
   global.qShippingAction = {run: async ({payload}) => {
     const packet = JSON.parse(payload);
@@ -68,6 +68,7 @@ async function main() {
     return [{result: {ok: true, id: packet.id}}];
   }};
 
+  await shipping.loadPreparation();
   await shipping.selectBox(box, 'preparation');
   assert.equal(shipping.assignments()[0].item_name, 'Synthetic item');
   assert.match(shipping.summary(), /Standard[\s\S]*7.50/);
@@ -105,9 +106,9 @@ async function main() {
   await shipping.run('change_method', 'preparation');
   assert.equal(calls[2].method, 'pickup');
   assert.equal(calls[2].reason, 'Synthetic reason');
-  qShippingList.isLoading = true;
+  appsmith.store.shipping_preparation_loading = {scope: shipping.scope(), token: 'busy'};
   assert.match(shipping.issue('create', 'preparation'), /Wait/);
-  qShippingList.isLoading = false;
+  delete appsmith.store.shipping_preparation_loading;
 
   const details = {pounds: '1', ounces: '0.25', weight_oz: '16.25', length: '8', width: '6.25', height: '4',
     service: 'USPS_GROUND_ADVANTAGE', mailing_date: '2026-12-10',
@@ -134,6 +135,13 @@ async function main() {
 
   response.carrier_readiness = {configured: true, environment: 'production'};
   assert.match(shipping.guidance(), /authorized production scope/);
+  response.carrier_readiness.policy_mode = 'ordinary_production';
+  assert.match(shipping.guidance(), /production shipping policy/);
+  response.carrier_readiness.paused = true;
+  response.carrier_readiness.pause_reason = 'Maintenance window';
+  assert.match(shipping.guidance(), /Maintenance window/);
+  response.carrier_readiness.paused = false;
+  delete response.carrier_readiness.pause_reason;
   box.carrier_scope_allowed = true;
   assert.match(shipping.guidance(), /heartbeat is missing/);
   response.carrier_readiness.worker_heartbeat_at = new Date(Date.now() - 181000).toISOString();
@@ -207,26 +215,31 @@ async function main() {
   assert.equal(shipping.issue('print', 'preparation'), '');
   assert.match(shipping.summary(), /Customer charge minus actual postage: \$1\.25/);
   box.print_state = 'submitted';
-  assert.equal(shipping.boxes('carrier').length, 2);
-  assert.match(shipping.pickupIssue(box), /confirm the physical label/);
+  const carrierOps = load('shipping_carrier_ops.js');
+  global.ShippingOps = carrierOps;
+  global.CarrierPickup = {refresh: async () => ({})};
+  await carrierOps.loadCarrier();
+  assert.equal(carrierOps.boxes('carrier').length, 2);
+  assert.match(carrierOps.pickupIssue(box), /confirm the physical label/);
   box.print_state = 'confirmed';
-  assert.equal(shipping.pickupIssue(box), '');
+  assert.equal(carrierOps.pickupIssue(box), '');
   global.inpManualPickupDate = {formattedDate: '2026-12-14', selectedDate: '2026-12-13T10:00:00.000Z'};
   global.inpManualPickupConfirmation = {text: 'Synthetic pickup confirmation'};
-  assert.equal(shipping.issue('manual_pickup', 'carrier'), '');
-  await shipping.run('manual_pickup', 'carrier');
+  assert.equal(carrierOps.issue('manual_pickup', 'carrier'), '');
+  await carrierOps.run('manual_pickup', 'carrier');
   assert.equal(calls.at(-1).action, 'note');
   assert.equal(calls.at(-1).reason, '2026-12-14 · Synthetic pickup confirmation');
   box.pickup_note = calls.at(-1).reason;
-  assert.equal(shipping.savedPickupDate(), '2026-12-14T00:00:00');
-  assert.equal(shipping.savedPickupConfirmation(), 'Synthetic pickup confirmation');
+  assert.equal(carrierOps.savedPickupDate(), '2026-12-14T00:00:00');
+  assert.equal(carrierOps.savedPickupConfirmation(), 'Synthetic pickup confirmation');
   inpManualPickupDate.formattedDate = '2026-02-30';
-  assert.match(shipping.issue('manual_pickup', 'carrier'), /date/);
-  assert.match(shipping.summary(), /Awaiting ledger acknowledgment/);
+  assert.match(carrierOps.issue('manual_pickup', 'carrier'), /date/);
+  assert.match(carrierOps.summary(), /Awaiting ledger acknowledgment/);
   box.costs[0].acknowledged_at = '2026-12-12T00:00:00Z';
-  assert.match(shipping.summary(), /Postage accounting: Acknowledged/);
+  assert.match(carrierOps.summary(), /Postage accounting: Acknowledged/);
   box.carrier_environment = 'tem';
-  assert.match(shipping.pickupIssue(box), /production carrier label/);
+  assert.match(carrierOps.pickupIssue(box), /production carrier label/);
+  global.ShippingOps = shipping;
   assert.match(shipping.guidance(), /USPS TEM \(test\)/);
   box.carrier_environment = 'production';
   box.print_state = 'unqueued';
@@ -262,10 +275,11 @@ async function main() {
   const queue = load('shipping_print_queue.js');
   const attempt = {queue_id: 1, status: 'Printing', label: 'test', current: true};
   global.tblShippingAttempts = {selectedRow: attempt};
-  global.qShippingAttempts = {data: [{result: {id: box.id, site_key: 'synthetic', attempts: [attempt]}}]};
-  global.qShippingManage = {};
+  global.qShippingAttempts = {run: async () => [{result: {id: box.id, site_key: 'synthetic', attempts: [attempt]}}]};
+  global.qShippingManage = {run: async () => [{result: {ok: true}}]};
   global.inpShippingReason = {text: 'Checked synthetic output'};
   global.chkShippingInspected = {isChecked: false};
+  await queue.refresh();
   assert.match(queue.issue('recover'), /Inspect/);
   chkShippingInspected.isChecked = true;
   assert.equal(queue.issue('recover'), '');

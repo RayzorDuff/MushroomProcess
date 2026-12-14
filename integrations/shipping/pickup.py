@@ -1,4 +1,4 @@
-"""USPS Carrier Pickup 3.1.10 over the existing TEM OAuth transport."""
+"""USPS Carrier Pickup 3.1.10 over the existing TEM or explicitly authorized production OAuth transport."""
 from datetime import date, datetime, timedelta
 import hashlib
 import json
@@ -20,13 +20,23 @@ def candidate_dates(now):
 
 class Pickup:
     def __init__(self, carrier, settings):
-        if carrier.base != 'https://apis-tem.usps.com' or carrier.config.get('environment') != 'tem':
-            raise ValueError('Pickup requires USPS TEM')
+        env = carrier.config.get('environment')
+        if env == 'tem':
+            if carrier.base != 'https://apis-tem.usps.com':
+                raise ValueError('TEM pickup requires USPS TEM endpoint')
+        elif env == 'production':
+            if (carrier.base != 'https://apis.usps.com'
+                    or carrier.config.get('production_authorized') is not True
+                    or settings.get('production_authorized') is not True):
+                raise ValueError('Production pickup requires explicit USPS production pickup authorization')
+        else:
+            raise ValueError('Pickup requires USPS TEM or explicitly authorized production')
+        self.environment = env
         self.carrier = carrier
         self.settings = settings
         self.origin = carrier.config['from_address']
         self.identity = hashlib.sha256(json.dumps(
-            [carrier.config['client_id'], self.origin, settings], sort_keys=True).encode()).hexdigest()
+            [env, carrier.config['client_id'], self.origin, settings], sort_keys=True).encode()).hexdigest()
 
     def eligible_address(self):
         query = urlencode({key: self.origin[key] for key in ADDRESS_KEYS if self.origin.get(key)})
@@ -94,7 +104,7 @@ class Pickup:
 
 def run_pickup(call, pickup, now=None):
     now = now or datetime.now(ZoneInfo('America/Chicago'))
-    scope = {'site_key': pickup.settings['site_key'], 'origin': pickup.identity}
+    scope = {'site_key': pickup.settings['site_key'], 'origin': pickup.identity, 'environment': pickup.environment}
     facility = call(scope | {'action': 'heartbeat'})
     if facility['refresh']:
         try:
@@ -111,5 +121,5 @@ def run_pickup(call, pickup, now=None):
     except Exception as error:
         # A mutation may have reached USPS. Only an explicit inquiry can follow.
         result = {'status': 'uncertain', 'error': type(error).__name__}
-    call({'action': 'finish', 'id': job['id'], 'claim': job['claim']} | result)
+    call({'action': 'finish', 'environment': pickup.environment, 'id': job['id'], 'claim': job['claim']} | result)
     return True

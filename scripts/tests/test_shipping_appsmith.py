@@ -188,7 +188,7 @@ class NativeShippingExport(unittest.TestCase):
             self.assertEqual(widgets['inpManualPickupDate']['type'], 'DATE_PICKER_WIDGET2')
             self.assertEqual(widgets['inpManualPickupDate']['dateFormat'], 'YYYY-MM-DD')
             self.assertIn('Actual carrier handover evidence (text)', widgets['inpShipNote']['label'])
-            self.assertIn('environment === "tem"', widgets['btnPickupSchedule']['isVisible'])
+            self.assertIn('["tem", "production"].includes(ShippingOps.readiness().environment)', widgets['btnPickupSchedule']['isVisible'])
             self.assertIn('CarrierPickup.run("schedule")', widgets['btnPickupSchedule']['onClick'])
             self.assertIn('ShippingOps.run("handover"', widgets['btnShipHandover']['onClick'])
             self.assertIn('ShippingOps.run("manual_pickup"', widgets['btnShipNote']['onClick'])
@@ -238,18 +238,77 @@ class NativeShippingExport(unittest.TestCase):
                 self.assertIn(f'public.mp_shipping_{fn}(',d['actionConfiguration']['body'])
                 if fn=='action' or query=='qFulfillmentStage':
                     self.assertEqual(d['runBehaviour'],'MANUAL')
+        stage_sources = {
+            'Shipment Preparation': 'shipping_ops.js',
+            'Carrier Pickup': 'shipping_carrier_ops.js',
+            'Delivery and Completion': 'shipping_delivery_ops.js',
+        }
         for page in PAGES:
             c=collections[page+'_ShippingOps']
             for side in ('publishedCollection','unpublishedCollection'):
-                self.assertEqual(c[side]['body'],(ROOT/'appsmith/shipping_ops.js').read_text())
+                self.assertEqual(c[side]['body'],(ROOT/'appsmith'/stage_sources[page]).read_text())
                 self.assertEqual(c[side]['pageId'],page)
         for side in ('publishedCollection','unpublishedCollection'):
             self.assertEqual(collections['Fulfillment_WooFulfillment'][side]['body'],
                              (ROOT/'appsmith/woo_fulfillment_ui.js').read_text())
+            self.assertEqual(collections['Print Queue_ShippingPrintQueue'][side]['body'],
+                             (ROOT/'appsmith/shipping_print_queue.js').read_text())
         for side in ('publishedAction','unpublishedAction'):
             body=actions['Fulfillment_WooFulfillment.openOrder'][side]['actionConfiguration']['body']
             self.assertNotIn('apiWooOpenOrder',body)
             for page in PAGES: self.assertIn(page,body)
+
+    def test_no_reactive_dependency_misuse_and_ui_layout_alignment(self):
+        import re
+        checked_collections = {
+            ('Shipment Preparation', 'ShippingOps'),
+            ('Carrier Pickup', 'ShippingOps'),
+            ('Carrier Pickup', 'CarrierPickup'),
+            ('Delivery and Completion', 'ShippingOps'),
+            ('Print Queue', 'ShippingPrintQueue'),
+            ('Fulfillment', 'WooFulfillment'),
+        }
+        queries_by_page = {}
+        for action in self.app['actionList']:
+            pa = action['publishedAction']
+            if not pa.get('collectionId'):
+                queries_by_page.setdefault(pa.get('pageId'), {})[pa.get('name')] = pa.get('runBehaviour')
+        for page in PAGES:
+            self.assertEqual(queries_by_page[page]['qShippingList'], 'MANUAL')
+        self.assertEqual(queries_by_page['Print Queue']['qShippingAttempts'], 'MANUAL')
+        for collection in self.app['actionCollectionList']:
+            pc = collection['publishedCollection']
+            key = (pc.get('pageId'), pc.get('name'))
+            if key not in checked_collections:
+                continue
+            body = pc.get('body', '')
+            for qname in queries_by_page.get(key[0], {}):
+                has_run = bool(re.search(rf'\b{re.escape(qname)}\.run\b', body))
+                has_data = bool(re.search(rf'\b{re.escape(qname)}\.data\b', body))
+                has_loading = bool(re.search(rf'\b{re.escape(qname)}\.isLoading\b', body))
+                self.assertFalse(has_run and (has_data or has_loading),
+                                 f'Reactive dependency misuse on {key} for {qname}')
+        # Verify Print Queue modal alignment & compact column widths
+        pq = next(p for p in self.app['pageList'] if p['publishedPage']['name'] == 'Print Queue')['publishedPage']
+        pq_widgets = {w['widgetName']: w for w in walk(pq['layouts'][0]['dsl'])}
+        self.assertEqual(pq_widgets['chkShippingInspected']['dynamicHeight'], 'FIXED')
+        self.assertEqual(pq_widgets['inpShippingReason']['dynamicHeight'], 'FIXED')
+        self.assertEqual(pq_widgets['txtShippingAttemptsStatus']['dynamicHeight'], 'FIXED')
+        action_rows = {(pq_widgets[n]['topRow'], pq_widgets[n]['bottomRow'])
+                       for n in ('btnShippingReload', 'btnShippingReprint', 'btnShippingRecover', 'btnShippingConfirm')}
+        self.assertEqual(len(action_rows), 1)
+        nav_rows = {(pq_widgets[n]['topRow'], pq_widgets[n]['bottomRow'])
+                    for n in ('btnShippingPreparation', 'btnShippingCarrierPickup')}
+        self.assertEqual(len(nav_rows), 1)
+        self.assertTrue(pq_widgets['tblShippingAttempts']['columnWidthMap'])
+        self.assertLess(pq_widgets['tblShippingAttempts']['columnOrder'].index('confirmed'),
+                        pq_widgets['tblShippingAttempts']['columnOrder'].index('claimed_by'))
+        # Verify Fulfillment local time and distinct billing/recipient labels
+        ful = next(p for p in self.app['pageList'] if p['publishedPage']['name'] == 'Fulfillment')['publishedPage']
+        orders_tbl = next(w for w in walk(ful['layouts'][0]['dsl']) if w['widgetName'] == 'tblWooOrders')
+        self.assertEqual(orders_tbl['primaryColumns']['customer_name']['label'], 'Billing customer')
+        self.assertEqual(orders_tbl['primaryColumns']['recipient_name']['label'], 'Shipping recipient')
+        self.assertIn('order_date_display', orders_tbl['primaryColumns']['order_date']['computedValue'])
 
     def test_shipping_workflow_is_inactive_and_private(self):
         workflow=json.loads((ROOT/'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json').read_text())

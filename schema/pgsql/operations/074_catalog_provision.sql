@@ -20,5 +20,14 @@ GRANT USAGE ON SCHEMA public TO mp_catalog_operator, mp_catalog_worker;
 GRANT EXECUTE ON FUNCTION public.mp_catalog_operator(jsonb) TO mp_catalog_operator;
 GRANT EXECUTE ON FUNCTION public.mp_catalog_worker(jsonb) TO mp_catalog_worker;
 
+DO $$
+BEGIN
+  IF to_regprocedure('public.mp_catalog_tax_status(bigint)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION public.mp_catalog_tax_status(bigint) TO mp_catalog_operator;
+    GRANT EXECUTE ON FUNCTION public.mp_catalog_tax_worker(jsonb) TO mp_catalog_worker;
+  END IF;
+END;
+$$;
+
 \ir 074_catalog_verify_roles.inc
 COMMIT;
