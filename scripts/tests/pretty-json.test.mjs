@@ -68,3 +68,20 @@ test("retains generic formatter behavior",t=>{
   assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(c,"utf8")),fixture());
 });
+
+test("page records without top-level IDs align by unique logical page name",t=>{
+  const original=fixture();
+  original.pageList=[{unpublishedPage:{name:"First"}},{unpublishedPage:{name:"Second"}}];
+  const exported=structuredClone(original);
+  exported.pageList.reverse();
+  const {bytes,result}=run(t,original,exported);
+  assert.equal(bytes,JSON.stringify(original,null,2)+"\n");
+  assert.match(result.stdout,/Structural difference groups: 0/);
+});
+test("creation metadata remains visible rather than silently discarded",t=>{
+  const original=fixture(), exported=structuredClone(original);
+  exported.actionList[0].unpublishedAction.createdAt="2026-12-13T00:00:00Z";
+  const {result,candidate}=run(t,original,exported);
+  assert.deepEqual(candidate,exported);
+  assert.match(result.stdout,/createdAt \[added\]/);
+});
