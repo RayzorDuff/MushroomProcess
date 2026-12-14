@@ -30,8 +30,8 @@ node --test scripts/tests/pretty-json.test.mjs
 ```
 
 Keep both private files outside Git. Baseline mode aligns top-level record sets
-by unique existing identities (action, collection and page ID; datasource
-name), and aligns object property order to the baseline. Missing or duplicate
+by unique existing identities (action and collection ID; logical page name
+with ID fallback; datasource name), and aligns object property order to the baseline. Missing or duplicate
 identities retain the source array order with a warning. Nested array order,
 all new or changed values, additions and deletions remain intact. The report
 aggregates schema paths without printing values or record identities. This is
