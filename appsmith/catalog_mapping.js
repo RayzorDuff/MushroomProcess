@@ -4,10 +4,45 @@ export default {
     if (!raw) return {};
     return typeof raw === 'string' ? JSON.parse(raw) : raw;
   },
-  data() { return this.parse(qCatalogList.data); },
+  loading() {
+    return !!appsmith.store.catalog_list_loading || !!appsmith.store.catalog_busy;
+  },
+  data() {
+    return appsmith.store.catalog_list_snapshot || {};
+  },
+  drilldownData() {
+    return appsmith.store.catalog_drilldown_snapshot || {};
+  },
   view() { return appsmith.store.catalog_view || 'mappings'; },
   async switchView(name) {
     await storeValue('catalog_view', name);
+  },
+  async loadCatalog() {
+    return this.refresh(true);
+  },
+  async refresh(quiet = false) {
+    if (appsmith.store.catalog_list_loading) return this.data();
+    const token = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    await storeValue('catalog_list_loading', {token}, false);
+    try {
+      const rows = await qCatalogList.run();
+      if (appsmith.store.catalog_list_loading?.token !== token) return this.data();
+      const parsed = this.parse(rows);
+      await storeValue('catalog_list_snapshot', parsed, false);
+      await removeValue('catalog_list_error');
+      return parsed;
+    } catch (error) {
+      if (appsmith.store.catalog_list_loading?.token === token) {
+        const message = 'Could not load catalog mappings: ' + (error?.message || String(error));
+        await storeValue('catalog_list_error', message, false);
+        if (!quiet) showAlert(message, 'error');
+      }
+      throw error;
+    } finally {
+      if (appsmith.store.catalog_list_loading?.token === token) {
+        await removeValue('catalog_list_loading');
+      }
+    }
   },
   formatTime(value) {
     if (!value) return '—';
@@ -16,6 +51,8 @@ export default {
     return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
   },
   summaryBanner() {
+    if (appsmith.store.catalog_list_loading) return 'Loading catalog mappings…';
+    if (appsmith.store.catalog_list_error) return appsmith.store.catalog_list_error;
     const s = this.data().summary || {};
     return [
       `Mappings: ${s.total_mappings || 0} total`,
@@ -137,7 +174,7 @@ export default {
     return parts.join('\n');
   },
   drilldownUnits() {
-    const d = this.parse(qCatalogDrilldown.data);
+    const d = this.drilldownData();
     return (d.units || []).map(u => ({
       kind: u.kind,
       code: u.code,
@@ -198,14 +235,23 @@ export default {
     if (!mapping) return 'Select a mapping to review tax readiness.';
     const state = appsmith.store.catalog_tax_readback;
     if (state?.ecommerce_id !== mapping.ecommerce_id) return 'Refresh to view the last verified tax readback.';
-    const classes = { grocery_food: 'Culinary food', cultivation_supply: 'Cultivation supplies',
-      other_reviewed: 'Other reviewed merchandise' };
-    const findings = { readback_required: 'Awaiting ERP and Woo readback', erp_identity_mismatch: 'Verify the ERP channel link',
-      erp_review_required: 'ERP tax review required', woo_identity_mismatch: 'Verify the Woo product link',
-      woo_tax_status_review: 'Woo tax status needs synchronization', policy_pending: 'Awaiting matching active policy',
-      synchronizing: 'Synchronizing', sync_failed: 'Synchronization failed · contact the commerce administrator',
+    const classes = {
+      grocery_food: 'Culinary food',
+      cultivation_supply: 'Cultivation supplies',
+      other_reviewed: 'Other reviewed merchandise'
+    };
+    const findings = {
+      readback_required: 'Awaiting ERP and Woo readback',
+      erp_identity_mismatch: 'Verify the ERP channel link',
+      erp_review_required: 'ERP tax review required',
+      woo_identity_mismatch: 'Verify the Woo product link',
+      woo_tax_status_review: 'Woo tax status needs synchronization',
+      policy_pending: 'Awaiting matching active policy',
+      synchronizing: 'Synchronizing',
+      sync_failed: 'Synchronization failed · contact the commerce administrator',
       business_review: 'Business policy review required',
-      synchronization_unavailable: 'Tax readback temporarily unavailable' };
+      synchronization_unavailable: 'Tax readback temporarily unavailable'
+    };
     const summary = state.commercial_class
       ? `${classes[state.commercial_class] || state.commercial_class} · Colorado GIS ${state.gis_classification} · effective ${state.effective_from}`
       : 'No verified classification';
@@ -214,8 +260,12 @@ export default {
   geoStatusText() {
     const mapping = this.selectedMapping();
     const state = appsmith.store.catalog_tax_readback;
-    const findings = { reviewed: 'ERP review on file', review_required: 'ERP review required',
-      pending: 'Compliance review pending', review_expired: 'ERP review expired' };
+    const findings = {
+      reviewed: 'ERP review on file',
+      review_required: 'ERP review required',
+      pending: 'Compliance review pending',
+      review_expired: 'ERP review expired'
+    };
     const reason = mapping && mapping.ecommerce_id === state?.ecommerce_id
       ? findings[state?.geo_status] : null;
     return `Geographic eligibility · ${reason || 'No verified readback'} · Enforcement inactive`;
@@ -231,11 +281,12 @@ export default {
       if (!m) return showAlert('Select a mapping row first.', 'warning');
       payload = {action: 'drilldown', ecommerce_id: m.ecommerce_id};
     }
-    await qCatalogDrilldown.run({payload: JSON.stringify(payload)});
+    const rows = await qCatalogDrilldown.run({payload: JSON.stringify(payload)});
+    await storeValue('catalog_drilldown_snapshot', this.parse(rows), false);
     if (!fromUnmapped) await this.loadTaxStatus();
   },
   issue(action) {
-    if (qCatalogAction.isLoading || qCatalogList.isLoading) return 'Wait for the active catalog request to complete.';
+    if (this.loading()) return 'Wait for the active catalog request to complete.';
     const m = this.selectedMapping();
     const reason = (inpCatReason.text || '').trim();
     if (action === 'preview' || action === 'create_draft') {
@@ -311,6 +362,7 @@ export default {
         parent_woo_id: (inpEditWooProductId.text || '').trim() || null
       };
     }
+    await storeValue('catalog_busy', true, false);
     try {
       const result = this.parse(await qCatalogAction.run({payload: JSON.stringify(packet)}));
       if (action === 'preview') {
@@ -318,13 +370,18 @@ export default {
         return result;
       }
       showAlert(`Saved ${action} successfully.`, 'success');
-      await qCatalogList.run();
-      if (m) await qCatalogDrilldown.run({payload: JSON.stringify({action: 'drilldown', ecommerce_id: m.ecommerce_id})});
+      await this.refresh(true);
+      if (m) {
+        const drillRows = await qCatalogDrilldown.run({payload: JSON.stringify({action: 'drilldown', ecommerce_id: m.ecommerce_id})});
+        await storeValue('catalog_drilldown_snapshot', this.parse(drillRows), false);
+      }
       await resetWidget('chkConfirmLiveImpact', true);
       await resetWidget('inpCatReason', true);
       return result;
     } catch (error) {
-      showAlert(error.message || String(error), 'error');
+      showAlert(error?.message || String(error), 'error');
+    } finally {
+      await removeValue('catalog_busy');
     }
   }
 };

@@ -8,7 +8,7 @@ import re
 import subprocess
 
 from render_shipping_appsmith import ROOT, configure_query, git_sync_id
-from render_shipment_operations import bind, clone, named, place, tables, update_collection
+from render_shipment_operations import bind, clone, configure_page_load, named, place, tables, update_collection
 
 PAGE_NAME = 'Inventory - Commerce Mapping'
 PAGE_SLUG = 'inventory-commerce-mapping'
@@ -114,7 +114,7 @@ def ensure_queries(app):
     specs = [
         ('qCatalogList',
          "SELECT public.mp_catalog_operator(jsonb_build_object('action','list','include_zero_stock',{{ Boolean(chkIncludeZeroStock.isChecked) }}::boolean)) AS result;",
-         True),
+         False),
         ('qCatalogDrilldown',
          "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb) AS result;",
          False),
@@ -157,7 +157,7 @@ def ensure_page_shell(app):
     return page
 
 
-def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
+def build_widgets(app, page_obj, prep_root, nav_widget):
     prep_children = prep_root['children']
     templates = {
         'title': named(prep_children, 'txtShippingTitle'),
@@ -230,7 +230,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
             bind_js(btn, 'onClick', f'CatalogMapping.switchView("{vname}")', 'dynamicTriggerPathList')
             widgets.append(btn)
         btn_refresh = mk('button', 'btnCatalogRefresh', row, 5, 48, 64, text='Refresh')
-        bind_js(btn_refresh, 'onClick', 'qCatalogList.run()', 'dynamicTriggerPathList')
+        bind_js(btn_refresh, 'onClick', 'CatalogMapping.refresh()', 'dynamicTriggerPathList')
         widgets.append(btn_refresh)
         row += 6
 
@@ -280,7 +280,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
         chk_zero = mk('checkbox', 'chkIncludeZeroStock', row, 4, 0, 32,
                       label='Include zero-stock inventory specifications in Unmapped view',
                       defaultCheckedState=False)
-        bind_js(chk_zero, 'onCheckChange', 'qCatalogList.run()', 'dynamicTriggerPathList')
+        bind_js(chk_zero, 'onCheckChange', 'CatalogMapping.refresh()', 'dynamicTriggerPathList')
         widgets.append(chk_zero)
         row += 5
 
@@ -484,15 +484,7 @@ def build_widgets(page_obj, prep_root, nav_widget, q_list_action):
 
         root['children'] = widgets
         root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)
-        q_state = q_list_action[state.replace('Page', 'Action')]
-        layout['layoutOnLoadActions'] = [[{
-            'id': f'{PAGE_NAME}_qCatalogList',
-            'name': 'qCatalogList',
-            'pluginType': 'DB',
-            'timeoutInMillisecond': 20000,
-            'confirmBeforeExecute': False,
-            'jsonPathKeys': q_state['jsonPathKeys'],
-        }]]
+        configure_page_load(app, layout, state, PAGE_NAME, 'CatalogMapping.loadCatalog', 'qCatalogList')
 
 
 def render_catalog_mapping(original):
@@ -504,8 +496,7 @@ def render_catalog_mapping(original):
     pages = {p['unpublishedPage']['name']: p for p in app['pageList']}
     prep_root = pages['Shipment Preparation']['unpublishedPage']['layouts'][0]['dsl']
     nav_widget = named(pages['Fulfillment']['unpublishedPage']['layouts'][0]['dsl']['children'], 'navMainNavigation')
-    q_list = next(a for a in app['actionList'] if a['id'] == f'{PAGE_NAME}_qCatalogList')
-    build_widgets(page_obj, prep_root, nav_widget, q_list)
+    build_widgets(app, page_obj, prep_root, nav_widget)
     return app
 
 

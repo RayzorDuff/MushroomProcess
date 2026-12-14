@@ -100,8 +100,13 @@ def config_from_file(path, worker=False, environment="tem", pickup=False):
                           {'roleName':'PAYER','CRID':crid,'accountType':typ,'accountNumber':account}]})
 
     if pickup:
-        if environment != 'tem' or u('PICKUP_ENABLED', 'false') != 'true':
-            raise ValueError('USPS TEM pickup worker disabled')
+        pickup_prod_auth = u('PICKUP_PRODUCTION_AUTHORIZED', 'false')
+        if pickup_prod_auth not in ('true', 'false'):
+            raise ValueError('Invalid USPS pickup production authorization flag')
+        if u('PICKUP_ENABLED', 'false') != 'true':
+            raise ValueError('USPS pickup worker disabled')
+        if environment == 'production' and pickup_prod_auth != 'true':
+            raise ValueError('USPS production pickup requires MP_SHIPPING_USPS_PICKUP_PRODUCTION_AUTHORIZED=true')
         site, phone, location = [u('PICKUP_' + key) for key in ('SITE_KEY', 'PHONE', 'LOCATION')]
         if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', site) or not re.fullmatch(r'[0-9]{10}', phone):
             raise ValueError('Valid isolated site key and ten-digit pickup phone required')
@@ -111,9 +116,13 @@ def config_from_file(path, worker=False, environment="tem", pickup=False):
                              'MAIL_ROOM', 'OFFICE', 'PORCH', 'RECEPTION', 'MAILBOX', 'OTHER')
                 or dog not in ('true', 'false') or (location == 'OTHER' and not instructions)):
             raise ValueError('Invalid USPS pickup location details')
-        config['pickup'] = {'site_key': site, 'contact': [{'phone': phone}],
-                            'location': {'packageLocation': location, 'dogPresent': dog == 'true',
-                                         'specialInstructions': instructions}}
+        config['pickup'] = {
+            'site_key': site,
+            'production_authorized': environment == 'production' and pickup_prod_auth == 'true',
+            'contact': [{'phone': phone}],
+            'location': {'packageLocation': location, 'dogPresent': dog == 'true',
+                         'specialInstructions': instructions},
+        }
     return config
 
 

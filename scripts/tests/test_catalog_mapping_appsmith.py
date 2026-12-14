@@ -76,6 +76,24 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             if w['type'] == 'TEXT_WIDGET':
                 self.assertEqual(w.get('dynamicHeight'), 'FIXED', w['widgetName'])
 
+    def test_no_reactive_dependency_misuse_and_manual_queries(self):
+        import re
+        for name in ('qCatalogList', 'qCatalogDrilldown', 'qCatalogTaxStatus', 'qCatalogAction'):
+            action = next(a for a in self.app['actionList'] if a['id'] == f'Inventory - Commerce Mapping_{name}')
+            for state in ('unpublishedAction', 'publishedAction'):
+                self.assertEqual(action[state]['runBehaviour'], 'MANUAL', name)
+        collection = next(c for c in self.app['actionCollectionList']
+                          if c['id'] == 'Inventory - Commerce Mapping_CatalogMapping')
+        body = collection['publishedCollection']['body']
+        for name in ('qCatalogList', 'qCatalogDrilldown', 'qCatalogTaxStatus', 'qCatalogAction'):
+            has_run = bool(re.search(rf'\b{name}\.run\b', body))
+            has_data = bool(re.search(rf'\b{name}\.data\b', body))
+            has_loading = bool(re.search(rf'\b{name}\.isLoading\b', body))
+            self.assertFalse(has_run and (has_data or has_loading), f'Reactive misuse for {name}')
+        page = next(p for p in self.app['pageList'] if p['publishedPage']['name'] == 'Inventory - Commerce Mapping')
+        load_names = [a['name'] for grp in page['publishedPage']['layouts'][0]['layoutOnLoadActions'] for a in grp]
+        self.assertEqual(load_names, ['CatalogMapping.loadCatalog'])
+
 
 if __name__ == '__main__':
     unittest.main()
