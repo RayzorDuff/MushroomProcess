@@ -217,9 +217,9 @@ BEGIN
     END IF;
 
     -- 6. Verify tracking worker never selects local_delivery or pickup boxes
-    v_res := public.mp_shipping_tracking_worker(jsonb_build_object('action','list_due','environment','production','site_key','danks.store'));
+    v_res := public.mp_shipping_tracking_worker(jsonb_build_object('action','candidates','environment','production','site_key','danks.store'));
     IF EXISTS (
-        SELECT 1 FROM jsonb_array_elements(v_res->'boxes') bx
+        SELECT 1 FROM jsonb_array_elements(v_res->'candidates') bx
         WHERE bx->>'reference' IN ('MFM-LOCAL-1', 'MFM-PICKUP-1')
     ) THEN
         RAISE EXCEPTION 'Non-carrier boxes must never enter USPS tracking queue';
