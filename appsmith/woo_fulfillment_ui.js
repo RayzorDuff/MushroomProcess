@@ -31,17 +31,167 @@ export default {
     const review = appsmith.store.woo_admission;
     return review?.orderId === String(this.order().order_id) ? review : {};
   },
+  operationalState() {
+    const status = this.admission().status;
+    if (!status) return this.order().confirmed ? 'ready_for_fulfillment' : '';
+    if (status.operational_state) return status.operational_state;
+    if (status.fulfillment_prerequisites_verified) return 'ready_for_fulfillment';
+    if (status.delivery === 'leased' || status.next_step === 'await_completed_checkout') return 'processing';
+    if (status.safe_retry_event_id) return 'automatic_retry_pending';
+    return 'administrator_review_required';
+  },
+  operationalLabel() {
+    const status = this.admission().status;
+    if (status?.operational_label) return status.operational_label;
+    const labels = {
+      processing: 'Processing',
+      decision_required: 'Decision required',
+      ready_for_fulfillment: 'Ready for fulfillment',
+      automatic_retry_pending: 'Automatic retry pending',
+      administrator_review_required: 'Administrator review required'
+    };
+    return labels[this.operationalState()] || 'Checking status';
+  },
   admissionSummary() {
     if (!this.order().order_id) return '';
     const { status, error } = this.admission();
     if (appsmith.store.woo_admission_loading?.orderId === String(this.order().order_id)) {
       return 'Checking order admission…';
     }
-    if (!status) return error || 'Refresh admission to see the earliest blocked prerequisite.';
-    const label = value => String(value || 'pending').replace(/[_:]/g, ' ');
+    if (!status) return error || 'Refresh admission to inspect order readiness and any required business decision.';
+    const stateLabel = this.operationalLabel();
+    const headline = status.summary || `Next step: ${String(status.next_step || 'pending').replace(/[_:]/g, ' ')}`;
+    const amt = status.amounts;
+    const moneyLine = amt
+      ? `Amounts (${amt.currency || 'USD'}): Subtotal $${amt.subtotal} · Discount -$${amt.discount_total}${amt.coupon_codes?.length ? ` (${amt.coupon_codes.join(', ')})` : ''} · Shipping $${amt.shipping_total} · Tax $${amt.tax_total} · Total $${amt.total}`
+      : '';
     const reservation = status.inventory?.reservation_confirmed ? 'confirmed' : 'pending';
-    const eligibility = status.fulfillment_prerequisites_verified ? 'prerequisites verified' : 'held for review';
-    return `Next step: ${label(status.next_step)} · Stage: ${label(status.admission_stage)}\nTax: ${label(status.tax_evidence)} · Payment: ${label(status.payment_evidence)} · Reservation: ${reservation} · Fulfillment: ${eligibility}`;
+    const so = status.erp_links?.sales_order ? 'linked' : 'pending';
+    const si = status.erp_links?.sales_invoice ? 'linked' : 'pending';
+    const pe = status.erp_links?.payment_entry
+      ? 'linked'
+      : (amt && Number(amt.total) === 0 ? 'none (zero balance)' : 'pending');
+    const detailLine = `Reservation: ${reservation} · Sales Order: ${so} · Sales Invoice: ${si} · Payment Entry: ${pe}`;
+    return [`Status: ${stateLabel} — ${headline}`, moneyLine, detailLine].filter(Boolean).join('\n');
+  },
+  showDecisionPanel() {
+    if (!this.order().order_id) return false;
+    const status = this.admission().status;
+    if (!status) return false;
+    return (
+      status.operational_state === 'decision_required' ||
+      !!status.active_decision ||
+      status.blocker?.category === 'administrator_review' ||
+      status.blocker?.category === 'automatic_retry'
+    );
+  },
+  hasActionableDecision() {
+    const status = this.admission().status;
+    return status?.operational_state === 'decision_required' &&
+      Array.isArray(status?.blocker?.allowed_decisions) &&
+      status.blocker.allowed_decisions.length > 0;
+  },
+  decisionOptions() {
+    if (!this.hasActionableDecision()) return [];
+    return (this.admission().status?.blocker?.allowed_decisions || []).map(opt => ({
+      label: opt.actor_authorized ? opt.label : `${opt.label} (authority required)`,
+      value: opt.decision
+    }));
+  },
+  defaultDecisionValue() {
+    if (!this.hasActionableDecision()) return '';
+    const allowed = this.admission().status?.blocker?.allowed_decisions || [];
+    const preferred = allowed.find(opt => opt.actor_authorized) || allowed[0];
+    return preferred?.decision || '';
+  },
+  selectedDecisionOption() {
+    if (!this.hasActionableDecision()) return null;
+    const allowed = this.admission().status?.blocker?.allowed_decisions || [];
+    const chosen = typeof selWooDecision !== 'undefined' ? selWooDecision?.selectedOptionValue : '';
+    return allowed.find(opt => opt.decision === chosen) || allowed.find(opt => opt.actor_authorized) || allowed[0] || null;
+  },
+  selectedDecisionTooltip() {
+    const opt = this.selectedDecisionOption();
+    if (opt?.tooltip) return opt.tooltip;
+    const blocker = this.admission().status?.blocker;
+    if (blocker?.next_action) return blocker.next_action;
+    return 'Select an eligible operational decision to review its accounting consequences.';
+  },
+  decisionSubmitLabel() {
+    if (appsmith.store.woo_decision_busy) return 'Submitting decision…';
+    return this.selectedDecisionOption()?.label || 'Submit operational decision';
+  },
+  canSubmitDecision() {
+    if (!this.hasActionableDecision() || appsmith.store.woo_decision_busy || appsmith.store.woo_busy) return false;
+    const opt = this.selectedDecisionOption();
+    if (!opt || opt.actor_authorized !== true) return false;
+    const reason = typeof inpWooDecisionReason !== 'undefined' ? String(inpWooDecisionReason?.text || '').trim() : '';
+    return reason.length >= 3;
+  },
+  decisionActionHint() {
+    const status = this.admission().status;
+    if (!status) return '';
+    if (status.active_decision && !this.hasActionableDecision()) {
+      const d = status.active_decision;
+      return `Recorded decision: ${d.decision.replace(/_/g, ' ')} by ${d.actor} (${d.outcome}).`;
+    }
+    if (!this.hasActionableDecision()) {
+      return status.blocker?.authorization?.denial_reason || status.blocker?.next_action || '';
+    }
+    const opt = this.selectedDecisionOption();
+    if (!opt?.actor_authorized) {
+      return status.blocker?.authorization?.denial_reason ||
+        `Requires ${(opt?.required_roles || []).join(' or ')} delegated authority. Fulfillment staff can assign inventory once approved.`;
+    }
+    const reason = typeof inpWooDecisionReason !== 'undefined' ? String(inpWooDecisionReason?.text || '').trim() : '';
+    if (reason.length < 3) {
+      return 'Enter a brief reason (at least 3 characters) to record with this decision.';
+    }
+    return opt.confirm_text || 'Submitting records your decision and resumes automatic admission.';
+  },
+  decisionDetails() {
+    const status = this.admission().status;
+    if (!status) return '';
+    const lines = [];
+    const blocker = status.blocker;
+    const active = status.active_decision;
+    if (status.operational_state === 'decision_required' && blocker) {
+      lines.push(`Question: ${blocker.question || blocker.title}`);
+      if (blocker.explanation) lines.push(blocker.explanation);
+      if (blocker.policy) {
+        const p = blocker.policy;
+        const limit = p.max_discount ? ` · Max discount $${p.max_discount}` : (p.max_shipping_variance ? ` · Max variance $${p.max_shipping_variance}` : '');
+        lines.push(`Policy: ${p.policy_id} (v${p.version}) · Ref ${p.review_reference}${limit}`);
+      }
+      if (blocker.proposed_accounting_consequences?.length) {
+        lines.push('Accounting effect: ' + blocker.proposed_accounting_consequences.join('; '));
+      }
+      if (blocker.required_evidence?.length) {
+        lines.push('Required evidence: ' + blocker.required_evidence.join('; '));
+      }
+      if (blocker.authorization) {
+        const auth = blocker.authorization;
+        const rolesText = (auth.required_roles || []).join(', ') || 'delegated approver';
+        lines.push(
+          auth.actor_authorized
+            ? `Authorization: Signed in as ${auth.actor} (${(auth.actor_roles || []).join(', ')}) — authorized.`
+            : `Authorization required: ${rolesText}. ${auth.denial_reason || ''}`.trim()
+        );
+      }
+    } else if (active) {
+      lines.push(`Recorded decision: ${active.decision.replace(/_/g, ' ')} (${active.status} / ${active.outcome})`);
+      lines.push(`Policy: ${active.policy_id} (v${active.policy_version}) · Ref ${active.policy_reference}`);
+      lines.push(`Actor: ${active.actor} · Decided: ${this.formatLocalTime(active.decided_at)}`);
+      if (active.reason) lines.push(`Reason: ${active.reason}${active.supporting_reference ? ` · Ref: ${active.supporting_reference}` : ''}`);
+    } else if (blocker) {
+      lines.push(`${blocker.title || this.operationalLabel()}`);
+      if (blocker.explanation) lines.push(blocker.explanation);
+      if (blocker.next_action) lines.push(`Next action: ${blocker.next_action}`);
+      if (blocker.category === 'administrator_review') {
+        lines.push('Guided approval is disabled for this exception to protect tax, payment, and inventory integrity.');
+      }
+    }
+    return lines.join('\n');
   },
   async refreshAdmission() {
     const orderId = String(this.order().order_id || '');
@@ -53,6 +203,7 @@ export default {
       if (appsmith.store.woo_admission_loading?.token !== token) return;
       if (!status?.admission_stage) throw new Error('Missing admission response');
       if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);
+      return status;
     } catch (error) {
       if (appsmith.store.woo_admission_loading?.token === token && String(this.order().order_id) === orderId) {
         const accessIssue = /unauthorized|forbidden|\b(401|403)\b/i.test(error?.message || String(error));
@@ -67,6 +218,68 @@ export default {
       if (appsmith.store.woo_admission_loading?.token === token) {
         await removeValue('woo_admission_loading');
       }
+    }
+  },
+  async submitDecision() {
+    if (!this.canSubmitDecision()) {
+      showAlert(this.decisionActionHint() || 'Select an authorized decision and enter a brief reason first.', 'warning');
+      return;
+    }
+    const { orderId, status } = this.admission();
+    const opt = this.selectedDecisionOption();
+    const identity = status?.order_identity || {};
+    const eventId = identity.event_id || status?.event_id || '';
+    const revision = Number(identity.revision ?? status?.revision ?? 0);
+    const actor = String(appsmith.user?.email || '').trim().toLowerCase();
+    const reason = typeof inpWooDecisionReason !== 'undefined' ? String(inpWooDecisionReason?.text || '').trim() : '';
+    const supportingReference = typeof inpWooDecisionRef !== 'undefined' ? String(inpWooDecisionRef?.text || '').trim() : '';
+    if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId) || !revision || !opt) return;
+    if (!actor) {
+      showAlert('A signed-in operator email is required to record an admission decision.', 'error');
+      return;
+    }
+    const payload = {
+      event_id: eventId,
+      revision,
+      commercial_sha256: identity.commercial_sha256 ?? null,
+      decision: opt.decision,
+      policy_id: opt.policy_id,
+      policy_version: opt.policy_version,
+      actor,
+      reason,
+      supporting_reference: supportingReference
+    };
+    await storeValue('woo_decision_busy', true, false);
+    try {
+      const result = await apiWooAdmissionDecision.run({orderId, payload});
+      if (result?.idempotent) {
+        showAlert('This decision was already recorded for the current order revision.', 'info');
+      } else if (opt.decision === 'escalate_administrator') {
+        showAlert('Order flagged for administrator review.', 'info');
+      } else {
+        showAlert('Decision recorded. Automatic admission is resuming in the background.', 'success');
+      }
+      if (typeof resetWidget === 'function') {
+        try { await resetWidget('inpWooDecisionReason', true); } catch {}
+        try { await resetWidget('inpWooDecisionRef', true); } catch {}
+      }
+      const refreshed = await this.refreshAdmission();
+      if (refreshed?.fulfillment_prerequisites_verified && String(this.order().order_id) === orderId) {
+        await this.loadOrders();
+      }
+      return result;
+    } catch (error) {
+      const msg = String(error?.message || error || '');
+      if (/\b403\b|unauthorized_actor|forbidden/i.test(msg)) {
+        showAlert('Approval denied: your account does not have delegated authority for this decision.', 'error');
+      } else if (/\b409\b|stale_order_revision|stale_commercial_digest|conflict|already_admitted/i.test(msg)) {
+        showAlert('This order changed or was already decided. Refreshing admission status.', 'warning');
+      } else {
+        showAlert('Could not record the admission decision. Refresh status before retrying.', 'error');
+      }
+      if (String(this.order().order_id) === orderId) await this.refreshAdmission();
+    } finally {
+      await storeValue('woo_decision_busy', false, false);
     }
   },
   async retryAdmission() {
@@ -110,13 +323,26 @@ export default {
   progress() {
     if (!this.order().order_id) return 'Choose a Woo order above.';
     const remaining = this.lines().reduce((n, l) => n + l.remaining, 0);
-    if (!this.order().confirmed && this.admission().status?.next_step &&
-        !this.admission().status.fulfillment_prerequisites_verified) {
-      return 'Admission is pending. Review the next step below before assigning products.';
+    const status = this.admission().status;
+    if (!this.order().confirmed && status && !status.fulfillment_prerequisites_verified) {
+      const op = this.operationalState();
+      if (op === 'decision_required') {
+        return `Decision required: ${status.blocker?.question || 'Review the business decision below before assigning products.'}`;
+      }
+      if (op === 'processing') {
+        return 'Processing: automatic admission is running. Refresh in a moment if assignment is not yet unlocked.';
+      }
+      if (op === 'automatic_retry_pending') {
+        return 'Automatic retry pending: a temporary error occurred. Existing holds and ERP documents are preserved.';
+      }
+      if (op === 'administrator_review_required') {
+        return `Administrator review required: ${status.blocker?.explanation || status.summary || 'Review details below.'}`;
+      }
+      return 'Admission is pending. Review the status below before assigning products.';
     }
     if (!this.order().confirmed && this.admission().error) return this.admission().error;
     if (this.order().review_reasons?.includes('No matching MP intake order')) {
-      return 'Order intake review: No matching MP intake order. Refresh admission to check intake before reviewing mappings.';
+      return 'Order intake review: No matching MP intake order. Refresh admission below to inspect status or any required decision.';
     }
     if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;
     if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';
@@ -147,6 +373,9 @@ export default {
     await resetWidget('inpWooScan', true);
     await resetWidget('tblWooLines', true);
     await resetWidget('selWooMethod', true);
+    try { await resetWidget('inpWooDecisionReason', true); } catch {}
+    try { await resetWidget('inpWooDecisionRef', true); } catch {}
+    try { await resetWidget('selWooDecision', true); } catch {}
     if (selected?.order_id && !selected.confirmed) await this.refreshAdmission();
   },
   async selectLine(row) {

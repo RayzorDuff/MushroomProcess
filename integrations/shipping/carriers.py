@@ -228,8 +228,31 @@ class USPS:
     def cancel(self, purchase_id):
         return self.json('DELETE', '/labels/v3/label', payment=True, purchase_id=purchase_id)
 
-    def tracking(self, tracking_number):
-        return self.json('GET', '/tracking/v3/tracking/' + quote(tracking_number, safe=''))
+    def tracking(self, tracking_number, *, mailing_date=None, destination_zip=None, version=None):
+        api_version = version or self.config.get('tracking_api_version', 'v3')
+        if api_version == 'v3r2':
+            item = {'trackingNumber': tracking_number}
+            if mailing_date:
+                item['mailingDate'] = mailing_date
+            if destination_zip:
+                item['destinationZIPCode'] = destination_zip
+            result = self.tracking_batch([item], version='v3r2')
+            if isinstance(result, list):
+                for entry in result:
+                    if isinstance(entry, dict) and entry.get('trackingNumber') == tracking_number:
+                        return entry
+                return result[0] if result else {}
+            return result
+        if api_version == 'v3':
+            return self.json('GET', '/tracking/v3/tracking/' + quote(tracking_number, safe='') + '?expand=DETAIL')
+        raise ValueError('Unsupported USPS tracking API version: ' + str(api_version))
+
+    def tracking_batch(self, items, *, version='v3r2'):
+        if version != 'v3r2':
+            raise ValueError('Batch tracking requires USPS tracking v3r2')
+        if not items or len(items) > 35:
+            raise ValueError('USPS tracking v3r2 accepts 1 to 35 tracking items per batch')
+        return self.json('POST', '/tracking/v3r2/tracking', list(items))
 
     def pickup(self, *args):
         raise NotImplementedError('Carrier pickup scheduling follows USPS access/eligibility acceptance; use manual pickup notes/drop-off')

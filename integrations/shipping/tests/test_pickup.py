@@ -116,3 +116,12 @@ class PickupTests(unittest.TestCase):
         self.assertEqual(prod_pickup.environment, 'production')
         self.assertEqual(prod_pickup.eligible_address(), ADDRESS)
         self.assertTrue(self.requests[-1][1].startswith('https://apis.usps.com' + PATH + '/eligibility?'))
+
+    def test_readonly_pickup_eligibility_probe_decoupled_from_scheduling_authorization(self):
+        prod_cfg = dict(self.config, environment='production', production_authorized=True)
+        prod_carrier = USPS(prod_cfg, send=self.send)
+        probe = Pickup(prod_carrier, read_only=True)
+        self.assertEqual(probe.eligible_address(), ADDRESS)
+        self.assertTrue(self.requests[-1][1].startswith('https://apis.usps.com' + PATH + '/eligibility?'))
+        with self.assertRaisesRegex(ValueError, 'Read-only pickup client'):
+            probe.execute(self.job)

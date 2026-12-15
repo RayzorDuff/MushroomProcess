@@ -19,19 +19,21 @@ def candidate_dates(now):
 
 
 class Pickup:
-    def __init__(self, carrier, settings):
+    def __init__(self, carrier, settings=None, *, read_only=False):
         env = carrier.config.get('environment')
+        settings = settings or {}
         if env == 'tem':
             if carrier.base != 'https://apis-tem.usps.com':
                 raise ValueError('TEM pickup requires USPS TEM endpoint')
         elif env == 'production':
-            if (carrier.base != 'https://apis.usps.com'
-                    or carrier.config.get('production_authorized') is not True
-                    or settings.get('production_authorized') is not True):
+            if carrier.base != 'https://apis.usps.com' or carrier.config.get('production_authorized') is not True:
+                raise ValueError('Production pickup requires explicit USPS production authorization')
+            if not read_only and settings.get('production_authorized') is not True:
                 raise ValueError('Production pickup requires explicit USPS production pickup authorization')
         else:
             raise ValueError('Pickup requires USPS TEM or explicitly authorized production')
         self.environment = env
+        self.read_only = read_only
         self.carrier = carrier
         self.settings = settings
         self.origin = carrier.config['from_address']
@@ -47,6 +49,10 @@ class Pickup:
         return {key: address[key] for key in ADDRESS_KEYS if address.get(key)}
 
     def execute(self, job):
+        if self.read_only:
+            raise ValueError('Read-only pickup client cannot schedule, update or cancel pickups')
+        if self.environment == 'production' and self.settings.get('production_authorized') is not True:
+            raise ValueError('Production pickup requires explicit USPS production pickup authorization')
         operation = job['operation']
         confirmation = job.get('confirmation')
         if operation != 'schedule':

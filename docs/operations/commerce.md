@@ -21,6 +21,18 @@ Assignment revalidates the order, line, pool/specification and current unit avai
 
 Cash receipt, Clover matching and detailed legacy shipment forms are absent from the current canonical Fulfillment page. Cash orders need their independently reviewed receipt/accounting flow before inventory assignment becomes eligible. Unlike-product substitutions, destructive unassignment and automatic returns are not supported by this interface.
 
+### Guided admission status and operational decisions
+
+When an order is selected on **Product Fulfillment**, MushroomProcess queries the restricted RootedOps operator admission API (`mushroomprocess-commerce-admission`) and displays one of five clear operational states instead of generic technical errors:
+
+- **Processing**: Automatic admission is actively running or queued in the background.
+- **Decision required**: The order matches a recognized business exception with an active reviewed policy (such as a personal gift from the owner, an approved promotional distribution, or a discretionary shipping policy exception). Product Fulfillment displays the exact business question, redacted order amounts and coupons, applicable policy identity and version, required evidence, and proposed accounting consequences.
+- **Ready for fulfillment**: ERPNext documents and MushroomProcess inventory reservations are confirmed; fulfillment staff can immediately assign physical products.
+- **Automatic retry pending**: A temporary infrastructure or verification error occurred; existing holds and ERP documents are preserved and retried automatically or via **Retry admission**.
+- **Administrator review required**: Unsupported tax treatment, contradictory payment evidence, refunds, invalid catalog mappings, or insufficient inventory require administrator resolution. Guided approval buttons are never displayed for these cases.
+
+Authorized operators (enforced server-side by RootedOps delegated roles) select the operational decision, enter a brief supporting reason (and optional reference), and confirm submission. MushroomProcess persists no secrets in browser code and requires explicit confirmation before posting the decision. After acceptance, the existing RootedOps background admission cycle automatically completes ERPNext invoicing (without fabricating a Payment Entry for `$0.00` orders) and confirms the MushroomProcess inventory reservation so any cultivator can proceed with physical assignment without server access.
+
 ### Verified zero-balance Woo checkouts
 
 A zero-balance order can enter Product Fulfillment after the RootedOps worker

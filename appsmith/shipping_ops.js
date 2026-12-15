@@ -178,6 +178,35 @@ export default {
     return this.selectedUnits().length + ' selected · ' + this.unboxedUnits().length +
       ' unboxed. Select all includes every page of this order.';
   },
+  facilityTooltip(stage) {
+    const blocker = this.issue('facility', stage);
+    if (blocker) return blocker;
+    return this.context().order_id
+      ? 'Show all packages awaiting this fulfillment stage, regardless of which order you were previously working on.'
+      : 'Currently showing the facility queue for all orders. Click to refresh.';
+  },
+  scopeSummary() {
+    const context = this.context();
+    if (!context.site_key) {
+      return 'Scope: No storefront selected · Open an order in Product Fulfillment, then use "Show facility queue for all orders" to work across all orders.';
+    }
+    if (context.order_id) {
+      return 'Scope: Order #' + context.order_id +
+        ' only · Use "Show facility queue for all orders" to see all packages awaiting this stage across every order.';
+    }
+    return 'Scope: Facility queue (all orders on ' + context.site_key +
+      ') · Showing all packages awaiting this stage regardless of prior order selection.';
+  },
+  trackingUrl(box = this.box()) {
+    if (box?.tracking_url) return box.tracking_url;
+    const tracking = String(box?.tracking || '').trim();
+    if (!tracking) return '';
+    const carrier = String(box?.carrier || 'USPS').trim().toUpperCase();
+    if (carrier === 'USPS') return 'https://tools.usps.com/go/TrackConfirmAction?tLabels=' + encodeURIComponent(tracking);
+    if (carrier === 'UPS') return 'https://www.ups.com/track?tracknum=' + encodeURIComponent(tracking);
+    if (carrier === 'FEDEX') return 'https://www.fedex.com/fedextrack/?trknbr=' + encodeURIComponent(tracking);
+    return '';
+  },
   issue(action, stage) {
     const box = this.box(), context = this.context();
     if (this.busy()) return 'Wait for the current operation.';
@@ -187,6 +216,7 @@ export default {
     }
     if (action === 'refresh') return context.site_key ? '' : 'Select an order in Product Fulfillment.';
     if (action === 'facility') return context.site_key ? '' : 'Select a storefront in Product Fulfillment.';
+    if (action === 'open_tracking') return this.trackingUrl(box) ? '' : 'Available once a carrier tracking number is recorded.';
     const error = appsmith.store.shipping_list_error;
     if (error?.scope === this.scope()) return error.message;
     if (!this.listRows()?.length) return 'Refresh package states before continuing.';
@@ -547,7 +577,11 @@ export default {
       'Box: ' + (box.reference || 'Select a box') + (box.method ? ' · ' + this.words(box.method) : ''),
       'Woo checkout: ' + (box.details?.checkout_service || order.checkout_service || 'Unavailable'),
       ...(box.method === 'shipping'
-        ? ['Carrier service: ' + this.serviceName(box.service), ...this.postageSummary(box, order)] : []),
+        ? ['Carrier service: ' + this.serviceName(box.service) + (box.tracking ? ' · Tracking ' + box.tracking : ''),
+           ...(box.tracking_status && box.tracking_status !== 'none'
+             ? ['Carrier tracking status: ' + this.words(box.tracking_status) +
+                (box.tracking_status_detail ? ' · ' + box.tracking_status_detail : '')] : []),
+           ...this.postageSummary(box, order)] : []),
       'Contents: ' + (contents.join('; ') || 'No units'),
       ...(pickupText ? [pickupText] : []),
       ...(box.costs?.length ? ['Postage accounting: ' + (box.costs.every(event => event.acknowledged_at)
@@ -622,6 +656,11 @@ export default {
       return rows;
     }
     if (action === 'facility') return this.facility();
+    if (action === 'open_tracking') {
+      const url = this.trackingUrl();
+      if (url) return navigateTo(url, {}, 'NEW_WINDOW');
+      return;
+    }
     if (action === 'queue') return this.stage('Print Queue');
     if (action === 'create') return this.create();
     if (action === 'add_units') return this.units();
@@ -676,7 +715,8 @@ export default {
   },
   async facility() {
     await this.stopCarrierRefresh();
-    await storeValue('shipping_context', {...this.context(), order_id: ''}, false);
+    const ctx = this.context();
+    await storeValue('shipping_context', {...ctx, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
     return this.refresh();
   },
   async stage(page) {
