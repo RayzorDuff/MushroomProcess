@@ -174,7 +174,7 @@ export default {
         const rolesText = (auth.required_roles || []).join(', ') || 'delegated approver';
         lines.push(
           auth.actor_authorized
-            ? `Authorization: Signed in as ${auth.actor} (${(auth.actor_roles || []).join(', ')}) — authorized.`
+            ? `Authorization: Authorized principal ${auth.actor} (${(auth.actor_roles || []).join(', ')}) — authorized.`
             : `Authorization required: ${rolesText}. ${auth.denial_reason || ''}`.trim()
         );
       }
@@ -230,14 +230,11 @@ export default {
     const identity = status?.order_identity || {};
     const eventId = identity.event_id || status?.event_id || '';
     const revision = Number(identity.revision ?? status?.revision ?? 0);
-    const actor = String(appsmith.user?.email || '').trim().toLowerCase();
     const reason = typeof inpWooDecisionReason !== 'undefined' ? String(inpWooDecisionReason?.text || '').trim() : '';
     const supportingReference = typeof inpWooDecisionRef !== 'undefined' ? String(inpWooDecisionRef?.text || '').trim() : '';
     if (!/^[1-9][0-9]{0,18}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(eventId) || !revision || !opt) return;
-    if (!actor) {
-      showAlert('A signed-in operator email is required to record an admission decision.', 'error');
-      return;
-    }
+    // Do not send browser-claimed actor or role identity; the operator API derives
+    // the authorized principal strictly from its server-side datasource credential.
     const payload = {
       event_id: eventId,
       revision,
@@ -245,7 +242,6 @@ export default {
       decision: opt.decision,
       policy_id: opt.policy_id,
       policy_version: opt.policy_version,
-      actor,
       reason,
       supporting_reference: supportingReference
     };

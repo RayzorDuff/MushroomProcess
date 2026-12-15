@@ -214,8 +214,8 @@ export default {
     if (stage === 'preparation' && action !== 'prepare' && this.formDirty()) {
       return 'Save or discard the package edits first.';
     }
-    if (action === 'refresh') return context.site_key ? '' : 'Select an order in Product Fulfillment.';
-    if (action === 'facility') return context.site_key ? '' : 'Select a storefront in Product Fulfillment.';
+    if (action === 'refresh') return context.site_key ? '' : 'Select an order in Product Fulfillment or click Show facility queue for all orders.';
+    if (action === 'facility') return '';
     if (action === 'open_tracking') return this.trackingUrl(box) ? '' : 'Available once a carrier tracking number is recorded.';
     const error = appsmith.store.shipping_list_error;
     if (error?.scope === this.scope()) return error.message;
@@ -311,7 +311,9 @@ export default {
   },
   savedField(field) {
     const box = this.box(), details = box.details || {};
-    if (field === 'service') return details.service || box.service || 'MANUAL';
+    if (field === 'service') {
+      return details.service || box.service || (box.method === 'shipping' ? 'USPS_GROUND_ADVANTAGE' : 'MANUAL');
+    }
     if (field === 'pounds') return String(details.pounds ?? Math.floor(Number(details.weight_oz || 0) / 16));
     if (field === 'ounces') return String(details.ounces ?? (Number(details.weight_oz || 0) % 16));
     return String(details[field] ?? '');
@@ -720,7 +722,8 @@ export default {
   async facility() {
     await this.stopCarrierRefresh();
     const ctx = this.context();
-    await storeValue('shipping_context', {...ctx, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
+    const siteKey = ctx.site_key || this.readiness().allowed_site_key || 'danks.store';
+    await storeValue('shipping_context', {...ctx, site_key: siteKey, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
     return this.refresh();
   },
   async stage(page) {
