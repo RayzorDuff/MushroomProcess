@@ -43,6 +43,35 @@ export default {
   readiness() {
     return this.result(this.listRows()).carrier_readiness || {};
   },
+  trackingUrl(box = this.box()) {
+    if (box?.tracking_url) return box.tracking_url;
+    const tracking = String(box?.tracking || '').trim();
+    if (!tracking) return '';
+    const carrier = String(box?.carrier || 'USPS').trim().toUpperCase();
+    if (carrier === 'USPS') return 'https://tools.usps.com/go/TrackConfirmAction?tLabels=' + encodeURIComponent(tracking);
+    if (carrier === 'UPS') return 'https://www.ups.com/track?tracknum=' + encodeURIComponent(tracking);
+    if (carrier === 'FEDEX') return 'https://www.fedex.com/fedextrack/?trknbr=' + encodeURIComponent(tracking);
+    return '';
+  },
+  facilityTooltip(stage) {
+    const blocker = this.issue('facility', stage);
+    if (blocker) return blocker;
+    return this.context().order_id
+      ? 'Show all packages awaiting this fulfillment stage, regardless of which order you were previously working on.'
+      : 'Currently showing the facility queue for all orders. Click to refresh.';
+  },
+  scopeSummary() {
+    const context = this.context();
+    if (!context.site_key) {
+      return 'Scope: No storefront selected · Open an order in Product Fulfillment, then use "Show facility queue for all orders" to view all packages.';
+    }
+    if (context.order_id) {
+      return 'Scope: Order #' + context.order_id +
+        ' only · Use "Show facility queue for all orders" to view all handed-over and delivery-stage packages across every order.';
+    }
+    return 'Scope: Facility queue (all orders on ' + context.site_key +
+      ') · Showing all packages in Delivery and Completion regardless of prior order selection.';
+  },
   async selectBox(row, stage) {
     if (this.busy() || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
     if (row.id === this.selectedBoxId()) return;
@@ -88,6 +117,7 @@ export default {
     if (this.busy()) return 'Wait for the current operation.';
     if (action === 'refresh') return context.site_key ? '' : 'Select an order in Product Fulfillment.';
     if (action === 'facility') return context.site_key ? '' : 'Select a storefront in Product Fulfillment.';
+    if (action === 'open_tracking') return this.trackingUrl(box) ? '' : 'Available once a carrier tracking number is recorded.';
     const error = appsmith.store.shipping_list_error;
     if (error?.scope === this.scope()) return error.message;
     if (!this.listRows()?.length) return 'Refresh package states before continuing.';
@@ -121,19 +151,33 @@ export default {
   summary() {
     const box = this.box(), order = this.orderData();
     const addr = box.details?.to_address || {};
-    const recipient = [addr.firstName, addr.lastName].filter(Boolean).join(' ');
+    const recipient = box.recipient_name || [addr.firstName, addr.lastName].filter(Boolean).join(' ');
     const billing = order.customer_name || '';
     const contents = (box.units || []).map(unit =>
       [unit.item_name, unit.product_code, unit.strain, unit.size].filter(Boolean).join(' · '));
+    const actualCustody = box.handover_time_precision === 'exact' && box.handover_occurred_at
+      ? new Date(box.handover_occurred_at).toLocaleString() + (box.handover_timezone ? ' (' + box.handover_timezone + ')' : '')
+      : box.handover_time_precision === 'date_only' && box.handover_occurred_date
+        ? box.handover_occurred_date + ' (date only)'
+        : box.handover_at ? new Date(box.handover_at).toLocaleString() : '';
+    const recordedCustody = box.handover_recorded_at
+      ? new Date(box.handover_recorded_at).toLocaleString()
+      : '';
     return [
       'Order: ' + (box.external_order_id || this.context().order_id || 'Select an order') +
         (billing ? ' · Billing customer: ' + billing : '') +
         (recipient ? ' · Shipping recipient: ' + recipient : ''),
       'Box: ' + (box.reference || 'Select a box') + (box.method ? ' · ' + this.words(box.method) : ''),
       ...(box.tracking ? ['Carrier: ' + (box.carrier || 'USPS') + ' · Tracking ' + box.tracking] : []),
+      ...(box.tracking_status && box.tracking_status !== 'none'
+        ? ['Carrier tracking status: ' + this.words(box.tracking_status) +
+           (box.tracking_status_detail ? ' · ' + box.tracking_status_detail : '')] : []),
       'Contents: ' + (contents.join('; ') || 'No units'),
-      ...(box.handover_at ? ['Handed over: ' + new Date(box.handover_at).toLocaleString()] : []),
-      ...(box.delivered_at ? ['Delivered: ' + new Date(box.delivered_at).toLocaleString()] : []),
+      ...(actualCustody ? ['Handed over (carrier event): ' + actualCustody +
+        (box.handover_source ? ' · Source: ' + this.words(box.handover_source) : '')] : []),
+      ...(recordedCustody ? ['Custody recorded in MushroomProcess: ' + recordedCustody] : []),
+      ...(box.delivered_at ? ['Delivered: ' + new Date(box.delivered_at).toLocaleString() +
+        (box.delivered_source ? ' · Source: ' + this.words(box.delivered_source) : '')] : []),
       ...(box.delivery_note ? ['Delivery / handover note: ' + box.delivery_note] : []),
       ...(box.last_error ? [box.last_error] : [])
     ].join('\n');
@@ -169,6 +213,11 @@ export default {
     try {
       if (action === 'refresh') return await this.refresh();
       if (action === 'facility') return await this.facility();
+      if (action === 'open_tracking') {
+        const url = this.trackingUrl();
+        if (url) return navigateTo(url, {}, 'NEW_WINDOW');
+        return;
+      }
       if (action === 'queue') return await this.stage('Print Queue');
       if (['handover', 'delivered', 'note'].includes(action)) {
         const result = await this.action(action, {reason: inpShipNote.text.trim()});
@@ -181,7 +230,8 @@ export default {
     }
   },
   async facility() {
-    await storeValue('shipping_context', {...this.context(), order_id: ''}, false);
+    const ctx = this.context();
+    await storeValue('shipping_context', {...ctx, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
     return this.refresh();
   },
   async stage(page) {

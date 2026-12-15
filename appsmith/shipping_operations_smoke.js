@@ -237,6 +237,97 @@ async function main() {
   assert.match(carrierOps.summary(), /Awaiting ledger acknowledgment/);
   box.costs[0].acknowledged_at = '2026-12-12T00:00:00Z';
   assert.match(carrierOps.summary(), /Postage accounting: Acknowledged/);
+
+  // C4/C1: Facility tooltips, accessible scope indicator, tracking URLs, and bulk manual custody across orders
+  assert.match(carrierOps.facilityTooltip('carrier'), /Show all packages awaiting this fulfillment stage/);
+  assert.match(carrierOps.scopeSummary(), /Order #680 only/);
+  box.tracking = '9400SYNTHETIC169';
+  box.tracking_status = 'pickup_scheduled';
+  assert.equal(carrierOps.trackingUrl(box), 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400SYNTHETIC169');
+  assert.equal(carrierOps.issue('open_tracking', 'carrier'), '');
+  const boxOrder2 = {
+    ...box, id: 'box-order-2', reference: 'Box-242', external_order_id: '242',
+    tracking: '9400SYNTHETIC242', handover_at: null,
+  };
+  response.boxes.push(boxOrder2);
+  await carrierOps.run('facility', 'carrier');
+  assert.equal(appsmith.store.shipping_context.order_id, '');
+  assert.equal(appsmith.store.shipping_context.last_order_id, '680');
+  assert.match(carrierOps.scopeSummary(), /Facility queue \(all orders/);
+  assert.match(carrierOps.facilityTooltip('carrier'), /Currently showing the facility queue/);
+
+  // Select eligible boxes across orders (secondBox has no postage -> excluded from eligible bulk selection)
+  assert.deepEqual(carrierOps.eligibleBulkBoxes().map(b => b.id), ['box-a', 'box-order-2']);
+  await carrierOps.selectBulk('all');
+  assert.deepEqual(carrierOps.bulkSelectedIds(), ['box-a', 'box-order-2']);
+  assert.match(carrierOps.bulkSummary(), /2 of 2 eligible box\(es\) selected.*2 order\(s\)/);
+
+  // Verify MST timezone conversion (no invented midnight; exact offset -07:00 in December)
+  assert.equal(carrierOps.localDateTimeToIso('2026-12-14', '15:13', 'America/Denver'), '2026-12-14T15:13:00-07:00');
+  global.selBulkPrecision = {selectedOptionValue: 'exact'};
+  global.inpBulkDate = {formattedDate: '2026-12-14'};
+  global.inpBulkTime = {text: '15:13'};
+  global.selBulkTimezone = {selectedOptionValue: 'America/Denver'};
+  global.selBulkSource = {selectedOptionValue: 'carrier_tracking'};
+  global.inpBulkRef = {text: ''}; // Optional reference NOT required for carrier_tracking!
+  assert.equal(carrierOps.issue('bulk_handover', 'carrier'), '');
+  const origActionRun = qShippingAction.run;
+  qShippingAction.run = async ({payload}) => {
+    const packet = JSON.parse(payload);
+    calls.push(packet);
+    if (packet.action === 'bulk_handover') {
+      return [{result: {
+        ok: true, confirmed_count: 2, duplicate_count: 0, rejected_count: 0,
+        results: packet.box_ids.map(id => ({id, status: 'confirmed'})),
+      }}];
+    }
+    return origActionRun({payload});
+  };
+  await carrierOps.run('bulk_handover', 'carrier');
+  const bulkCall = calls.at(-1);
+  assert.equal(bulkCall.action, 'bulk_handover');
+  assert.deepEqual(bulkCall.box_ids, ['box-a', 'box-order-2']);
+  assert.equal(bulkCall.time_precision, 'exact');
+  assert.equal(bulkCall.occurred_at, '2026-12-14T15:13:00-07:00');
+  assert.equal(bulkCall.evidence_source, 'carrier_tracking');
+  assert.equal(bulkCall.evidence_ref, undefined);
+  // Date-only precision omits occurred_at cleanly
+  await carrierOps.selectBulk('toggle', 'box-order-2');
+  selBulkPrecision.selectedOptionValue = 'date_only';
+  inpBulkTime.text = '';
+  assert.equal(carrierOps.issue('bulk_handover', 'carrier'), '');
+  await carrierOps.run('bulk_handover', 'carrier');
+  assert.equal(calls.at(-1).time_precision, 'date_only');
+  assert.equal(calls.at(-1).occurred_date, '2026-12-14');
+  assert.equal(calls.at(-1).occurred_at, undefined);
+  // Stale selection pruned when a box becomes handed over on refresh
+  await carrierOps.selectBulk('all');
+  boxOrder2.handover_at = '2026-12-14T15:13:00-07:00';
+  boxOrder2.handover_occurred_at = '2026-12-14T15:13:00-07:00';
+  boxOrder2.handover_recorded_at = '2026-12-15T01:00:00Z';
+  boxOrder2.handover_time_precision = 'exact';
+  boxOrder2.handover_timezone = 'America/Denver';
+  boxOrder2.handover_source = 'manual_operator';
+  await carrierOps.refresh();
+  assert.deepEqual(carrierOps.bulkSelectedIds(), ['box-a']);
+  qShippingAction.run = origActionRun;
+
+  // Delivery & Completion retains facility scope and distinguishes carrier event time vs recorded-at time
+  const deliveryOps = load('shipping_delivery_ops.js');
+  global.ShippingOps = deliveryOps;
+  await deliveryOps.loadDelivery();
+  assert.match(deliveryOps.scopeSummary(), /Facility queue \(all orders/);
+  assert.equal(deliveryOps.boxes('delivery').some(b => b.id === 'box-order-2'), true);
+  await deliveryOps.selectBox(boxOrder2, 'delivery');
+  assert.match(deliveryOps.summary(), /Handed over \(carrier event\):.*America\/Denver/);
+  assert.match(deliveryOps.summary(), /Custody recorded in MushroomProcess:/);
+  assert.equal(deliveryOps.trackingUrl(boxOrder2), 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400SYNTHETIC242');
+  // Restore state for subsequent existing assertions
+  response.boxes.pop();
+  appsmith.store.shipping_context.order_id = '680';
+  appsmith.store.shipping_selected_box = {scope: shipping.scope(), id: box.id};
+  global.ShippingOps = carrierOps;
+
   box.carrier_environment = 'tem';
   assert.match(carrierOps.pickupIssue(box), /production carrier label/);
   global.ShippingOps = shipping;
@@ -308,8 +399,20 @@ async function main() {
       assert.equal(table.primaryColumns.id.isVisible, false);
       assert.equal(table.primaryColumns.reference.label, 'Box');
       assert.equal(table.primaryColumns.internal_print_status.label, 'Internal label');
+      assert.equal(table.primaryColumns.tracking_status.label, 'Carrier tracking');
+      assert(widgets.some(widget => widget.widgetName === 'txtShipScope'));
+      assert(widgets.some(widget => widget.widgetName === 'btnOpenTracking'));
+      assert.match(widgets.find(widget => widget.widgetName === 'btnShipFacility').tooltip, /facilityTooltip/);
       assert(widgets.some(widget => widget.widgetName === 'navMainNavigation'));
       assert(!widgets.some(widget => ['btnShipRecover', 'btnShipReprint'].includes(widget.widgetName)));
+      if (page === 'Carrier Pickup') {
+        assert.equal(table.primaryColumns.bulk_select.columnType, 'button');
+        assert.match(table.primaryColumns.bulk_select.onClick, /selectBulk\("toggle"/);
+        for (const wName of ['txtBulkSummary', 'btnBulkSelectAll', 'btnBulkClear', 'selBulkPrecision',
+          'inpBulkDate', 'inpBulkTime', 'selBulkTimezone', 'selBulkSource', 'inpBulkRef', 'btnBulkHandover']) {
+          assert(widgets.some(widget => widget.widgetName === wName), 'Missing Carrier Pickup widget ' + wName);
+        }
+      }
       if (page === 'Shipment Preparation') {
         const unitsTable = widgets.find(widget => widget.widgetName === 'tblShippingUnits');
         assert(unitsTable.bottomRow - unitsTable.topRow >= 36);
