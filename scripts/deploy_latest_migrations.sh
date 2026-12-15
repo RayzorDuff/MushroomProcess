@@ -136,8 +136,33 @@ elif (( SKIP_VERIFY )); then
   echo "==> [4/4] Role verification skipped (--skip-verify)"
 else
   echo "==> [4/4] Running restricted shipping and catalog role verification"
-  psql_file "$SCHEMA_DIR/tests/066_shipping_verify_roles.sql" -v "reviewed_direct_login=$REVIEWED_DIRECT_LOGIN"
-  psql_file "$SCHEMA_DIR/tests/074_catalog_verify_roles.sql"
+  # Verification SQL lives in operations and uses relative psql includes.
+  # Expand the reviewed include on the host: stdin is sent to container psql,
+  # whose filesystem does not contain the checkout.
+  verify_dir="$(mktemp -d)"
+  trap 'rm -rf -- "$verify_dir"' EXIT
+  for stem in 066_shipping_verify_roles 074_catalog_verify_roles; do
+    wrapper="$SCHEMA_DIR/operations/$stem.sql"
+    include="$SCHEMA_DIR/operations/$stem.inc"
+    [[ -s "$wrapper" && -s "$include" ]] || { echo "Missing role verifier: $stem" >&2; exit 1; }
+    awk -v inc="$include" -v name="$stem.inc" '
+      $0 == "\\ir " name {
+        while ((getline line < inc) > 0) print line
+        close(inc)
+        count++
+        next
+      }
+      {print}
+      END {if (count != 1) exit 1}
+    ' "$wrapper" > "$verify_dir/$stem.sql"
+  done
+  case "$REVIEWED_DIRECT_LOGIN" in
+    on|reviewed_direct_login) profile=reviewed_direct_login ;;
+    off|nologin) profile=nologin ;;
+    *) echo "Invalid worker login profile" >&2; exit 2 ;;
+  esac
+  psql_file "$verify_dir/066_shipping_verify_roles.sql" -v "worker_login_profile=$profile"
+  psql_file "$verify_dir/074_catalog_verify_roles.sql"
   echo "  ROLE_VERIFICATION_OK"
 fi
 
