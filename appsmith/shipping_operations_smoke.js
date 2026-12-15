@@ -322,8 +322,71 @@ async function main() {
   assert.match(deliveryOps.summary(), /Handed over \(carrier event\):.*America\/Denver/);
   assert.match(deliveryOps.summary(), /Custody recorded in MushroomProcess:/);
   assert.equal(deliveryOps.trackingUrl(boxOrder2), 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400SYNTHETIC242');
+
+  // MP #175: Method-specific milestones for local_delivery and customer pickup in mixed-method queue
+  const boxLocal = {
+    id: 'box-local-1', reference: 'LOC-BOX-1', external_order_id: '701', method: 'local_delivery',
+    preparation: 'ready', postage: 'none', carrier_environment: 'unknown', print_state: 'unqueued',
+    handover_at: null, delivered_at: null, units: [{item_name: 'Oyster', product_code: 'P-LOC-1'}],
+    details: {to_address: {firstName: 'Local', lastName: 'Buyer'}}
+  };
+  const boxPickup = {
+    id: 'box-pickup-1', reference: 'PKP-BOX-1', external_order_id: '702', method: 'pickup',
+    preparation: 'ready', postage: 'none', carrier_environment: 'unknown', print_state: 'unqueued',
+    handover_at: null, delivered_at: null, units: [{item_name: 'Lions Mane', product_code: 'P-PKP-1'}],
+    details: {}
+  };
+  response.boxes.push(boxLocal, boxPickup);
+  await deliveryOps.refresh();
+  // Carrier Pickup queue must exclude local_delivery and pickup
+  assert.equal(deliveryOps.boxes('carrier').some(b => b.id === 'box-local-1' || b.id === 'box-pickup-1'), false);
+  // Delivery & Completion includes ready local_delivery, ready pickup, and handed-over carrier shipment
+  assert.equal(deliveryOps.boxes('delivery').some(b => b.id === 'box-local-1'), true);
+  assert.equal(deliveryOps.boxes('delivery').some(b => b.id === 'box-pickup-1'), true);
+
+  // Local delivery: facility departure -> delivery completion (zero carrier wording)
+  await deliveryOps.selectBox(boxLocal, 'delivery');
+  assert.equal(deliveryOps.primaryActionLabel(), 'Start local delivery (departed facility)');
+  assert.equal(deliveryOps.deliveryActionLabel(), 'Confirm local delivery completed');
+  assert.match(deliveryOps.deliveryGuidance(), /Start local delivery/);
+  assert.match(deliveryOps.issue('open_tracking'), /commercial shipping/);
+  assert.match(deliveryOps.issue('delivered'), /Start local delivery before confirming/);
+  global.inpShipNote = {text: 'Departed Johnstown facility'};
+  const methodCalls = [];
+  qShippingAction.run = async ({payload}) => { methodCalls.push(JSON.parse(payload)); return [{result: {ok: true}}]; };
+  await deliveryOps.run('handover', 'delivery');
+  assert.equal(methodCalls.at(-1).action, 'start_local_delivery');
+  boxLocal.handover_at = '2026-12-14T10:15:00-07:00';
+  boxLocal.handover_recorded_at = '2026-12-14T10:16:00-07:00';
+  assert.match(deliveryOps.summary(), /Local delivery started \(departed facility\):/);
+  assert.doesNotMatch(deliveryOps.summary(), /Handed over \(carrier event\)/);
+  assert.doesNotMatch(deliveryOps.summary(), /Carrier:/);
+  global.inpShipNote = {text: 'Handed to recipient at porch'};
+  await deliveryOps.run('delivered', 'delivery');
+  assert.equal(methodCalls.at(-1).action, 'delivered');
+  boxLocal.delivered_at = '2026-12-14T11:05:00-07:00';
+  assert.match(deliveryOps.summary(), /Local delivery completed:/);
+
+  // Customer pickup: single atomic collection action completes fulfillment without second delivery step
+  await deliveryOps.selectBox(boxPickup, 'delivery');
+  assert.equal(deliveryOps.primaryActionLabel(), 'Confirm customer collection');
+  assert.match(deliveryOps.deliveryGuidance(), /Confirm customer collection.*one step/);
+  assert.match(deliveryOps.issue('delivered'), /one step via Confirm customer collection/);
+  assert.match(deliveryOps.issue('open_tracking'), /commercial shipping/);
+  global.inpShipNote = {text: 'Customer collected at pickup counter'};
+  await deliveryOps.run('handover', 'delivery');
+  assert.equal(methodCalls.at(-1).action, 'confirm_customer_collection');
+  boxPickup.handover_at = '2026-12-14T13:30:00-07:00';
+  boxPickup.delivered_at = '2026-12-14T13:30:00-07:00';
+  assert.match(deliveryOps.summary(), /Customer collected:/);
+  assert.doesNotMatch(deliveryOps.summary(), /Handed over \(carrier event\)/);
+  assert.doesNotMatch(deliveryOps.summary(), /Carrier:/);
+  assert.match(deliveryOps.issue('handover'), /already recorded/);
+  assert.match(deliveryOps.issue('delivered'), /already completed/);
+
   // Restore state for subsequent existing assertions
-  response.boxes.pop();
+  qShippingAction.run = origActionRun;
+  response.boxes.splice(response.boxes.length - 3, 3);
   appsmith.store.shipping_context.order_id = '680';
   appsmith.store.shipping_selected_box = {scope: shipping.scope(), id: box.id};
   global.ShippingOps = carrierOps;
@@ -412,6 +475,13 @@ async function main() {
           'inpBulkDate', 'inpBulkTime', 'selBulkTimezone', 'selBulkSource', 'inpBulkRef', 'btnBulkHandover']) {
           assert(widgets.some(widget => widget.widgetName === wName), 'Missing Carrier Pickup widget ' + wName);
         }
+      }
+      if (page === 'Delivery and Completion') {
+        assert.match(widgets.find(widget => widget.widgetName === 'btnShipLocal').text, /primaryActionLabel/);
+        assert.match(widgets.find(widget => widget.widgetName === 'btnShipLocal').isVisible, /method !== "shipping"/);
+        assert.match(widgets.find(widget => widget.widgetName === 'btnShipDelivered').text, /deliveryActionLabel/);
+        assert.match(widgets.find(widget => widget.widgetName === 'btnShipDelivered').isVisible, /method !== "pickup"/);
+        assert.match(widgets.find(widget => widget.widgetName === 'txtActionEligibility').text, /deliveryGuidance/);
       }
       if (page === 'Shipment Preparation') {
         const unitsTable = widgets.find(widget => widget.widgetName === 'tblShippingUnits');

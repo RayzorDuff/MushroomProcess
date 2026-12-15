@@ -457,11 +457,15 @@ export default {
         : 'Unsaved package changes. Save the package or discard edits to refresh.';
     }
     if (box.method !== 'shipping') {
-      if (box.preparation !== 'ready') return 'Save the package before recording handover.';
+      if (box.preparation !== 'ready') {
+        return box.method === 'local_delivery'
+          ? 'Save the package before starting local delivery.'
+          : 'Save the package to mark it ready for customer pickup.';
+      }
       if (box.print_pending) return 'An internal label is pending. Check Print Queue.';
       return box.method === 'local_delivery'
-        ? 'Ready for local delivery. Queue a local delivery label if needed, then record handover in Delivery and Completion.'
-        : 'Ready for customer pickup. Record actual handover in Delivery and Completion.';
+        ? 'Ready for local delivery. Queue a local delivery label if needed, then start local delivery in Delivery and Completion.'
+        : 'Ready for customer pickup. Confirm customer collection in Delivery and Completion when the customer picks up the order.';
     }
     const environment = box.carrier_environment === 'tem' ? 'USPS TEM (test)'
       : box.carrier_environment === 'production' ? 'USPS production' : 'USPS';

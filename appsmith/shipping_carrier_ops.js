@@ -244,7 +244,9 @@ export default {
     if (error?.scope === this.scope()) return error.message;
     if (!this.context().site_key) return 'Open an order in Product Fulfillment.';
     if (!this.listRows()?.length) return 'Package states could not be loaded. Refresh package states to retry.';
-    if (!this.boxes('carrier').length) return 'No shipping boxes awaiting handover in this order or facility queue.';
+    if (!this.boxes('carrier').length) {
+      return 'No commercial carrier shipping boxes awaiting handover in this order or facility queue. Local delivery and customer pickup are managed in Delivery and Completion.';
+    }
     if (!this.box().id) return 'Select a shipping box to check pickup eligibility, or select eligible boxes for bulk manual custody confirmation.';
     return this.pickupIssue(this.box()) ||
       'Ready for USPS pickup scheduling or drop-off. Record actual carrier handover only after the carrier takes custody.';
