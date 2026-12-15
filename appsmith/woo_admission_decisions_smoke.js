@@ -34,19 +34,33 @@ for (const side of ['publishedPage', 'unpublishedPage']) {
   assert(widgets.btnWooDecisionSubmit.onClick.includes('WooFulfillment.submitDecision()'));
   assert(widgets.btnWooDecisionSubmit.isDisabled.includes('!WooFulfillment.canSubmitDecision()'));
   assert(widgets.btnWooAdmissionRefresh.tooltip, 'Admission buttons should include accessible tooltips');
+  // Prevent cyclic evaluator dependency: selWooDecision MUST NOT bind to selectedDecisionTooltip/selectedDecisionOption
+  assert(!String(widgets.selWooDecision.tooltip || '').includes('{{'), `${side} selWooDecision.tooltip must be static (no cycle)`);
+  assert(!String(widgets.selWooDecision.tooltip || '').includes('selectedDecision'), `${side} selWooDecision.tooltip must not depend on selectedDecisionOption`);
+  assert(!(widgets.selWooDecision.dynamicBindingPathList || []).some(b => b.key === 'tooltip'), `${side} selWooDecision tooltip must not be dynamic`);
+  // Separate widgets preserve selection-specific explanations without feeding back into selWooDecision
+  assert(widgets.btnWooDecisionSubmit.tooltip.includes('WooFulfillment.selectedDecisionTooltip()'));
+  assert(widgets.txtWooDecisionHint.text.includes('WooFulfillment.decisionActionHint()'));
 }
 
-// Verify zero credentials/secrets in browser JS or Fulfillment actions
+// Verify zero credentials/secrets or untrusted browser actor headers in Fulfillment actions
 assert(!/Bearer\s+[A-Za-z0-9_-]{20,}/.test(jsSource), 'No bearer tokens in browser JS');
 assert(!/COMMERCE_ORDER_OPERATOR_TOKEN|COMMERCE_ORDER_DECISION_TOKEN/.test(jsSource), 'No secret env names in browser JS');
+for (const aid of ['Fulfillment_apiWooAdmission', 'Fulfillment_apiWooAdmissionDecision']) {
+  const act = appJson.actionList.find(a => a.id === aid);
+  assert(act, `${aid} action must exist`);
+  for (const side of ['publishedAction', 'unpublishedAction']) {
+    const headers = act[side].actionConfiguration.headers || [];
+    assert(!JSON.stringify(headers).toLowerCase().includes('authorization'), `No Authorization header in ${aid}`);
+    assert(!JSON.stringify(headers).toLowerCase().includes('x-operator-actor'), `No untrusted browser X-Operator-Actor header in ${aid}`);
+  }
+}
 const decisionAction = appJson.actionList.find(a => a.id === 'Fulfillment_apiWooAdmissionDecision');
-assert(decisionAction, 'Fulfillment_apiWooAdmissionDecision action must exist');
 for (const side of ['publishedAction', 'unpublishedAction']) {
   const cfg = decisionAction[side].actionConfiguration;
   assert.strictEqual(cfg.httpMethod, 'POST');
   assert.strictEqual(decisionAction[side].confirmBeforeExecute, true);
   assert.strictEqual(decisionAction[side].datasource.name, 'mushroomprocess-commerce-admission');
-  assert(!JSON.stringify(cfg.headers).toLowerCase().includes('authorization'), 'No Authorization header in action JSON');
 }
 
 // 2. Interactive WooFulfillment JS behavior tests
@@ -216,9 +230,11 @@ const GIFT_STATUS = (authorized, actor) => ({
   assert.strictEqual(owner.ui.decisionSubmitLabel(), 'Confirm personal gift from owner');
 
   // After decision POST, server returns ready_for_fulfillment on refresh
+  let sentBody = null;
   owner.context.apiWooAdmissionDecision.run = async params => {
+    sentBody = params.payload;
     owner.setStatus({
-      ...GIFT_STATUS(true, 'owner@danks.store'),
+      ...GIFT_STATUS(true, 'appsmith-operator@danks.store'),
       delivery: 'done',
       admission_stage: 'fulfillment',
       operational_state: 'ready_for_fulfillment',
@@ -235,7 +251,7 @@ const GIFT_STATUS = (authorized, actor) => ({
         policy_id: 'owner-gift-2026',
         policy_version: 1,
         policy_reference: 'REV-OWNER-GIFT-2026',
-        actor: 'owner@danks.store',
+        actor: 'appsmith-operator@danks.store',
         reason: 'Personal holiday gift',
         decided_at: '2026-12-14T15:05:00Z',
       },
@@ -243,6 +259,7 @@ const GIFT_STATUS = (authorized, actor) => ({
     return { status: 'accepted', idempotent: false, payload: params };
   };
   await owner.ui.submitDecision();
+  assert.strictEqual('actor' in sentBody, false, 'Browser must not submit untrusted actor claim');
   assert.strictEqual(owner.ui.operationalState(), 'ready_for_fulfillment');
   assert.strictEqual(owner.getOrdersLoaded(), 1, 'Reloads order list once ready for fulfillment');
   assert.strictEqual(owner.store.woo_order.confirmed, true, 'Order now unlocked for cultivator assignment');

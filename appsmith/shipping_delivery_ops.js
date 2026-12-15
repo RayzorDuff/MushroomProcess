@@ -177,8 +177,8 @@ export default {
   issue(action) {
     const box = this.box(), context = this.context();
     if (this.busy()) return 'Wait for the current operation.';
-    if (action === 'refresh') return context.site_key ? '' : 'Select an order in Product Fulfillment.';
-    if (action === 'facility') return context.site_key ? '' : 'Select a storefront in Product Fulfillment.';
+    if (action === 'refresh') return context.site_key ? '' : 'Select an order in Product Fulfillment or click Show facility queue for all orders.';
+    if (action === 'facility') return '';
     if (action === 'open_tracking') {
       if (box.method && box.method !== 'shipping') return 'Carrier tracking only applies to commercial shipping packages.';
       return this.trackingUrl(box) ? '' : 'Available once a carrier tracking number is recorded.';
@@ -383,7 +383,8 @@ export default {
   },
   async facility() {
     const ctx = this.context();
-    await storeValue('shipping_context', {...ctx, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
+    const siteKey = ctx.site_key || this.readiness().allowed_site_key || 'danks.store';
+    await storeValue('shipping_context', {...ctx, site_key: siteKey, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
     return this.refresh();
   },
   async stage(page) {
