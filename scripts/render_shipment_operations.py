@@ -359,8 +359,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
              'dynamicTriggerPathList')
         children.append(link)
         named(children, 'btnShipNote')['text'] = 'Save pickup / drop-off record'
-        named(children, 'inpShipNote').update(label='Actual carrier handover evidence (single box or optional bulk note)',
-                                             labelText='Actual carrier handover evidence (single box or optional bulk note)',
+        named(children, 'inpShipNote').update(label='Actual carrier handover evidence (text)',
+                                             labelText='Actual carrier handover evidence (text)',
                                              placeholderText='Actual date and time, carrier or location, receipt or scan reference')
         named(children, 'btnShipHandover')['text'] = 'Record actual carrier handover (selected row)'
 
