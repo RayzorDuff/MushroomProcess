@@ -35,7 +35,7 @@
       "endpoint": "Private origin for the environment-specific RootedOps order operator listener",
       "credential": "RootedOps COMMERCE_ORDER_OPERATOR_TOKEN via Appsmith Bearer Token authentication",
       "services": ["RootedOps order operator", "commerce inbox PostgreSQL", "MushroomProcess PostgreSQL"],
-      "bindings": "Fulfillment apiWooAdmission and apiWooAdmissionRetry",
+      "bindings": "Fulfillment apiWooAdmission, apiWooAdmissionRetry and apiWooAdmissionDecision",
       "probe": "Fulfillment_apiWooAdmission",
       "verification": "GET read-only admission for a known order. Verify downstream authorization rejection separately and compare only redacted status and ERP references."
     },

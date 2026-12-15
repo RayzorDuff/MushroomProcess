@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Update ONLY the Product Fulfillment admission decision UI and actions in MushroomProcess.json.
+
+Preserves every other page (including shipping, print queue, pickup, delivery, and catalog mapping),
+all datasource definitions, and all unrelated actions/collections byte-for-byte.
+"""
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+DECISION_WIDGET_NAMES = (
+    "txtWooDecisionDetail",
+    "selWooDecision",
+    "inpWooDecisionReason",
+    "inpWooDecisionRef",
+    "btnWooDecisionSubmit",
+    "txtWooDecisionHint",
+)
+SHIFT_ROWS = 24
+
+
+def git_sync_id(kind, identity):
+    namespace = uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/RayzorDuff/MushroomProcess")
+    key = f"{kind}/{identity}"
+    return f"{hashlib.sha256(key.encode()).hexdigest()[:24]}_{uuid.uuid5(namespace, key)}"
+
+
+def _widget_id(name):
+    return hashlib.sha256(("Fulfillment:" + name).encode()).hexdigest()[:14]
+
+
+def _extract_js_methods(js_path):
+    raw = subprocess.check_output(
+        [
+            "node",
+            "-e",
+            r"""const fs=require('fs');const o=Function('return ('+fs.readFileSync(process.argv[1],'utf8').replace('export default','').replace(/;\s*$/,'')+')')();console.log(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k,v])=>[k,v.toString().replace(/^(async )?[A-Za-z0-9_]+\(/,(_,a)=>(a||'')+'function (')]))));""",
+            str(js_path),
+        ],
+        text=True,
+    )
+    return json.loads(raw)
+
+
+def _js_arguments(body):
+    match = re.match(r"(?:async )?function\s*\(\s*([^)]*)\)", body)
+    if not match or not match.group(1).strip():
+        return []
+    return [
+        {"name": part.split("=", 1)[0].strip()}
+        for part in match.group(1).split(",")
+        if part.strip()
+    ]
+
+
+def _build_dynamic_lists(widget, template):
+    bindings = []
+    triggers = []
+    trigger_keys = {
+        "onClick",
+        "onRowSelected",
+        "onSubmit",
+        "onChange",
+        "onOptionChange",
+        "onCheckChange",
+        "onTextChanged",
+    }
+    for key, value in widget.items():
+        if isinstance(value, str) and "{{" in value:
+            if key in trigger_keys:
+                triggers.append({"key": key})
+            else:
+                bindings.append({"key": key})
+    dynamic_keys = {item["key"] for item in bindings + triggers}
+    props = [
+        item
+        for item in template.get("dynamicPropertyPathList", [])
+        if item["key"] in dynamic_keys
+    ]
+    for extra in ("isVisible", "isDisabled"):
+        if extra in dynamic_keys and not any(p["key"] == extra for p in props):
+            props.append({"key": extra})
+    widget["dynamicBindingPathList"] = bindings
+    widget["dynamicTriggerPathList"] = triggers
+    widget["dynamicPropertyPathList"] = props
+
+
+def _configure_widget(template, name, top, bottom, left, right, **overrides):
+    w = copy.deepcopy(template)
+    uid = _widget_id(name)
+    w.update(
+        widgetName=name,
+        widgetId=uid,
+        key=uid,
+        parentId="0",
+        topRow=top,
+        bottomRow=bottom,
+        mobileTopRow=top,
+        mobileBottomRow=bottom,
+        originalTopRow=top,
+        originalBottomRow=bottom,
+        leftColumn=left,
+        rightColumn=right,
+        mobileLeftColumn=left,
+        mobileRightColumn=right,
+        **overrides,
+    )
+    _build_dynamic_lists(w, template)
+    return w
+
+
+def render(original):
+    app = copy.deepcopy(original)
+
+    # 1. Synchronize WooFulfillment JS collection & method actions from appsmith/woo_fulfillment_ui.js
+    js_path = ROOT / "appsmith/woo_fulfillment_ui.js"
+    js_source = js_path.read_text()
+    methods = _extract_js_methods(js_path)
+
+    collection = next(c for c in app["actionCollectionList"] if c["id"] == "Fulfillment_WooFulfillment")
+    for side in ("publishedCollection", "unpublishedCollection"):
+        collection[side]["body"] = js_source
+
+    existing_js_actions = {
+        a["id"]: a for a in app["actionList"] if a["id"].startswith("Fulfillment_WooFulfillment.")
+    }
+    js_template = copy.deepcopy(existing_js_actions["Fulfillment_WooFulfillment.admission"])
+
+    # Remove stale JS method actions if any were renamed, preserve order for existing ones
+    keep_method_ids = {"Fulfillment_WooFulfillment." + name for name in methods}
+    app["actionList"] = [
+        a
+        for a in app["actionList"]
+        if not a["id"].startswith("Fulfillment_WooFulfillment.") or a["id"] in keep_method_ids
+    ]
+    existing_js_actions = {
+        a["id"]: a for a in app["actionList"] if a["id"].startswith("Fulfillment_WooFulfillment.")
+    }
+
+    for name, body in methods.items():
+        action_id = "Fulfillment_WooFulfillment." + name
+        if action_id in existing_js_actions:
+            action = existing_js_actions[action_id]
+        else:
+            action = copy.deepcopy(js_template)
+            action["id"] = action_id
+            action["gitSyncId"] = git_sync_id("action", action_id)
+            app["actionList"].append(action)
+        js_args = _js_arguments(body)
+        for side in ("publishedAction", "unpublishedAction"):
+            d = action[side]
+            d["name"] = name
+            d["fullyQualifiedName"] = "WooFulfillment." + name
+            d["pageId"] = "Fulfillment"
+            d["collectionId"] = "Fulfillment_WooFulfillment"
+            d["actionConfiguration"]["body"] = body
+            d["actionConfiguration"]["jsArguments"] = js_args
+            d["jsonPathKeys"] = [body]
+            d.pop("createdAt", None)
+
+    # 2. Update Fulfillment_apiWooAdmission to pass signed-in operator actor header for read-only authority display
+    api_admission = next(a for a in app["actionList"] if a["id"] == "Fulfillment_apiWooAdmission")
+    actor_header_binding = " appsmith.user.email || '' "
+    for side in ("publishedAction", "unpublishedAction"):
+        d = api_admission[side]
+        d["actionConfiguration"]["headers"] = [
+            {"key": "X-Operator-Actor", "value": "{{" + actor_header_binding + "}}"}
+        ]
+        binding_keys = [b["key"] for b in d.get("dynamicBindingPathList", [])]
+        if "headers[0].value" not in binding_keys:
+            d.setdefault("dynamicBindingPathList", []).append({"key": "headers[0].value"})
+        path_key = ' "/operator/admission/" + encodeURIComponent(this.params.orderId) '
+        d["jsonPathKeys"] = [path_key, actor_header_binding]
+
+    # 3. Add/update Fulfillment_apiWooAdmissionDecision on the existing mushroomprocess-commerce-admission datasource
+    decision_action_id = "Fulfillment_apiWooAdmissionDecision"
+    decision_action = next((a for a in app["actionList"] if a["id"] == decision_action_id), None)
+    if decision_action is None:
+        decision_action = copy.deepcopy(api_admission)
+        decision_action["id"] = decision_action_id
+        decision_action["gitSyncId"] = git_sync_id("action", decision_action_id)
+        app["actionList"].append(decision_action)
+
+    dec_path_key = ' "/operator/admission/" + encodeURIComponent(this.params.orderId) + "/decision" '
+    dec_body_key = " JSON.stringify(this.params.payload || {}) "
+    for side in ("publishedAction", "unpublishedAction"):
+        d = decision_action[side]
+        d["name"] = "apiWooAdmissionDecision"
+        d["fullyQualifiedName"] = "apiWooAdmissionDecision"
+        d["pageId"] = "Fulfillment"
+        d["runBehaviour"] = "MANUAL"
+        d["userSetOnLoad"] = False
+        d["confirmBeforeExecute"] = True
+        d["actionConfiguration"].update(
+            httpMethod="POST",
+            path="{{" + dec_path_key + "}}",
+            body="{{" + dec_body_key + "}}",
+            encodeParamsToggle=True,
+            pluginSpecifiedTemplates=[{"value": False}],
+            autoGeneratedHeaders=[{"key": "content-type", "value": "application/json"}],
+            headers=[{"key": "X-Operator-Actor", "value": "{{" + actor_header_binding + "}}"}],
+            timeoutInMillisecond=15000,
+        )
+        d["dynamicBindingPathList"] = [
+            {"key": "path"},
+            {"key": "body"},
+            {"key": "headers[0].value"},
+        ]
+        d["jsonPathKeys"] = [dec_path_key, dec_body_key, actor_header_binding]
+        d.pop("createdAt", None)
+
+    # 4. Update Fulfillment page layout with contextual Guided Decision panel and helpful tooltips
+    page = next(p for p in app["pageList"] if p["unpublishedPage"]["name"] == "Fulfillment")
+    for side in ("publishedPage", "unpublishedPage"):
+        dsl = page[side]["layouts"][0]["dsl"]
+        children = dsl["children"]
+        already_installed = any(w["widgetName"] == "txtWooDecisionDetail" for w in children)
+
+        if not already_installed:
+            for w in children:
+                if w.get("topRow", 0) >= 74:
+                    for field in ("topRow", "bottomRow", "mobileTopRow", "mobileBottomRow", "originalTopRow", "originalBottomRow"):
+                        if field in w and isinstance(w[field], int):
+                            w[field] += SHIFT_ROWS
+            if isinstance(dsl.get("bottomRow"), int):
+                dsl["bottomRow"] += SHIFT_ROWS * 10
+        else:
+            children = [w for w in children if w["widgetName"] not in DECISION_WIDGET_NAMES]
+            dsl["children"] = children
+
+        by_name = {w["widgetName"]: w for w in children}
+
+        # Add accessible tooltips to admission controls
+        tooltips = {
+            "btnWooAdmissionRefresh": "Fetch the latest server-side admission status, amounts, and any required operational decision.",
+            "btnWooAdmissionRetry": "Safely requeue a paused receipt after a temporary error without duplicating ERP documents or stock holds.",
+            "btnWooAdmissionSalesOrder": "Open the linked ERPNext Sales Order in a new tab.",
+            "btnWooAdmissionSalesInvoice": "Open the linked ERPNext Sales Invoice in a new tab.",
+            "btnWooAdmissionPaymentEntry": "Open the linked ERPNext Payment Entry in a new tab (not applicable for $0.00 orders).",
+        }
+        for wname, tip in tooltips.items():
+            if wname in by_name:
+                by_name[wname]["tooltip"] = tip
+
+        txt_tpl = by_name["txtWooAdmission"]
+        sel_tpl = by_name["selWooMethod"]
+        inp_tpl = by_name["inpWooScan"]
+        btn_tpl = by_name["btnWooAdmissionRefresh"]
+
+        new_widgets = [
+            _configure_widget(
+                txt_tpl,
+                "txtWooDecisionDetail",
+                75, 85, 0, 64,
+                text="{{ WooFulfillment.decisionDetails() }}",
+                isVisible="{{ WooFulfillment.showDecisionPanel() }}",
+            ),
+            _configure_widget(
+                sel_tpl,
+                "selWooDecision",
+                85, 92, 0, 24,
+                label="Operational decision",
+                labelText="Operational decision",
+                sourceData="{{ WooFulfillment.decisionOptions() }}",
+                optionLabel="label",
+                optionValue="value",
+                defaultOptionValue="{{ WooFulfillment.defaultDecisionValue() }}",
+                isVisible="{{ WooFulfillment.hasActionableDecision() }}",
+                isDisabled="{{ !WooFulfillment.hasActionableDecision() || !!appsmith.store.woo_decision_busy }}",
+                tooltip="{{ WooFulfillment.selectedDecisionTooltip() }}",
+                onOptionChange="",
+            ),
+            _configure_widget(
+                inp_tpl,
+                "inpWooDecisionReason",
+                85, 92, 25, 46,
+                label="Reason / supporting note",
+                labelText="Reason / supporting note",
+                placeholderText="e.g. Personal owner gift for family",
+                defaultText="",
+                isRequired=False,
+                isVisible="{{ WooFulfillment.hasActionableDecision() }}",
+                isDisabled="{{ !WooFulfillment.hasActionableDecision() || !!appsmith.store.woo_decision_busy }}",
+                onTextChanged="",
+                onSubmit="",
+            ),
+            _configure_widget(
+                inp_tpl,
+                "inpWooDecisionRef",
+                85, 92, 47, 64,
+                label="Reference (optional)",
+                labelText="Reference (optional)",
+                placeholderText="e.g. memo or approval ref",
+                defaultText="",
+                isRequired=False,
+                isVisible="{{ WooFulfillment.hasActionableDecision() }}",
+                isDisabled="{{ !WooFulfillment.hasActionableDecision() || !!appsmith.store.woo_decision_busy }}",
+                onTextChanged="",
+                onSubmit="",
+            ),
+            _configure_widget(
+                btn_tpl,
+                "btnWooDecisionSubmit",
+                93, 98, 0, 28,
+                text="{{ WooFulfillment.decisionSubmitLabel() }}",
+                onClick="{{ WooFulfillment.submitDecision() }}",
+                isVisible="{{ WooFulfillment.hasActionableDecision() }}",
+                isDisabled="{{ !WooFulfillment.canSubmitDecision() }}",
+                tooltip="{{ WooFulfillment.selectedDecisionTooltip() }}",
+            ),
+            _configure_widget(
+                txt_tpl,
+                "txtWooDecisionHint",
+                93, 98, 29, 64,
+                text="{{ WooFulfillment.decisionActionHint() }}",
+                isVisible="{{ WooFulfillment.showDecisionPanel() }}",
+            ),
+        ]
+        children.extend(new_widgets)
+
+    # 5. Strict isolation checks: unrelated pages, actions, collections, datasources must be untouched.
+    for before, after in zip(original["pageList"], app["pageList"]):
+        if before["unpublishedPage"]["name"] != "Fulfillment":
+            assert before == after, f"Unrelated page modified: {before['unpublishedPage']['name']}"
+    for key in ("actionList", "actionCollectionList"):
+        def unrelated(entries):
+            return [e for e in entries if not e.get("id", "").startswith("Fulfillment_")]
+        assert unrelated(app[key]) == unrelated(original[key]), f"Unrelated {key} modified"
+    assert app["datasourceList"] == original["datasourceList"], "Datasource list modified"
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=ROOT / "appsmith/MushroomProcess.json")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    original = json.loads(args.source.read_text())
+    updated = render(original)
+    args.output.write_text(json.dumps(updated, indent=2, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    main()
