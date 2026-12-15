@@ -441,6 +441,17 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         children.append(bulk_btn)
     else:
         actions.update(btnShipLocal='handover', btnShipDelivered='delivered', btnShipException='note')
+        bind(named(children, 'btnShipLocal'), 'text', 'ShippingOps.primaryActionLabel()')
+        bind(named(children, 'btnShipLocal'), 'isVisible', 'ShippingOps.box().method !== "shipping"')
+        bind(named(children, 'btnShipDelivered'), 'text', 'ShippingOps.deliveryActionLabel()')
+        bind(
+            named(children, 'btnShipDelivered'),
+            'isVisible',
+            'ShippingOps.box().method !== "pickup" || (!!ShippingOps.box().handover_at && !ShippingOps.box().delivered_at)'
+        )
+        bind(named(children, 'inpShipNote'), 'label', 'ShippingOps.noteLabel()')
+        bind(named(children, 'inpShipNote'), 'placeholderText', 'ShippingOps.notePlaceholder()')
+        named(children, 'btnShipException')['text'] = 'Record exception / note'
     for name, action in actions.items():
         widget = named(children, name)
         bind(widget, 'onClick', f'ShippingOps.run("{action}", "{stage}")', 'dynamicTriggerPathList')
@@ -452,7 +463,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
     bind(hint, 'text', {
         'preparation': 'ShippingOps.guidance()',
         'carrier': 'ShippingOps.carrierGuidance()',
-        'delivery': 'ShippingOps.issue("handover", "delivery") || "Record actual handover when it occurs."',
+        'delivery': 'ShippingOps.deliveryGuidance()',
     }[stage])
     rows = [
         (4, ['txtShippingTitle']), (5, ['navMainNavigation']),

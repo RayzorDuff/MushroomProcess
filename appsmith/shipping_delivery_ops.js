@@ -44,6 +44,7 @@ export default {
     return this.result(this.listRows()).carrier_readiness || {};
   },
   trackingUrl(box = this.box()) {
+    if (box?.method && box.method !== 'shipping') return '';
     if (box?.tracking_url) return box.tracking_url;
     const tracking = String(box?.tracking || '').trim();
     if (!tracking) return '';
@@ -57,7 +58,7 @@ export default {
     const blocker = this.issue('facility', stage);
     if (blocker) return blocker;
     return this.context().order_id
-      ? 'Show all packages awaiting this fulfillment stage, regardless of which order you were previously working on.'
+      ? 'Show all commercial shipping, local delivery, and customer pickup packages awaiting completion across every order.'
       : 'Currently showing the facility queue for all orders. Click to refresh.';
   },
   scopeSummary() {
@@ -67,10 +68,66 @@ export default {
     }
     if (context.order_id) {
       return 'Scope: Order #' + context.order_id +
-        ' only · Use "Show facility queue for all orders" to view all handed-over and delivery-stage packages across every order.';
+        ' only · Use "Show facility queue for all orders" to view all commercial shipments, local deliveries, and customer pickups across every order.';
     }
     return 'Scope: Facility queue (all orders on ' + context.site_key +
-      ') · Showing all packages in Delivery and Completion regardless of prior order selection.';
+      ') · Showing commercial shipments with carrier custody, ready/active local deliveries, and ready/collected customer pickups.';
+  },
+  primaryActionLabel(box = this.box()) {
+    if (box.method === 'local_delivery') return 'Start local delivery (departed facility)';
+    if (box.method === 'pickup') return 'Confirm customer collection';
+    return 'Start local delivery / customer collection';
+  },
+  deliveryActionLabel(box = this.box()) {
+    if (box.method === 'local_delivery') return 'Confirm local delivery completed';
+    if (box.method === 'pickup') return 'Customer collection completes pickup';
+    return 'Confirm carrier delivery';
+  },
+  noteLabel(box = this.box()) {
+    if (box.method === 'local_delivery') {
+      return box.handover_at ? 'Local delivery completion evidence' : 'Local delivery departure note';
+    }
+    if (box.method === 'pickup') return 'Customer collection evidence or note';
+    return 'Delivery evidence or exception note';
+  },
+  notePlaceholder(box = this.box()) {
+    if (box.method === 'local_delivery') {
+      return box.handover_at
+        ? 'Recipient name or authorized drop location (for example, Left on covered front porch)'
+        : 'Driver or route departure note (for example, Departed Johnstown facility)';
+    }
+    if (box.method === 'pickup') {
+      return 'Who collected the order or pickup note (completes customer pickup in one step)';
+    }
+    return 'Verified carrier delivery evidence or exception details';
+  },
+  deliveryGuidance() {
+    if (this.listLoading()) return 'Loading packages…';
+    const error = appsmith.store.shipping_list_error;
+    if (error?.scope === this.scope()) return error.message;
+    if (!this.context().site_key) return 'Open an order in Product Fulfillment.';
+    if (!this.listRows()?.length) return 'Package states could not be loaded. Refresh package states to retry.';
+    const box = this.box();
+    if (!box.id) {
+      return 'Select a package to start or complete local delivery, confirm customer pickup collection, or confirm commercial carrier delivery.';
+    }
+    if (box.method === 'pickup') {
+      if (box.delivered_at) return 'Customer pickup completed. No separate delivery confirmation is required.';
+      if (box.handover_at) return 'Legacy pickup handover recorded. Enter a collection note to finish completion if needed.';
+      if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
+      return 'Ready for customer pickup. Enter collection evidence and click "Confirm customer collection" to complete physical fulfillment in one step.';
+    }
+    if (box.method === 'local_delivery') {
+      if (box.delivered_at) return 'Local delivery completed.';
+      if (box.handover_at) {
+        return 'Out for local delivery. Enter recipient or authorized drop-location evidence and click "Confirm local delivery completed".';
+      }
+      if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
+      return 'Ready for local delivery. Enter a departure note and click "Start local delivery (departed facility)".';
+    }
+    if (box.delivered_at) return 'Commercial carrier delivery confirmed.';
+    if (!box.handover_at) return 'Record carrier custody on the Carrier Pickup page before recording carrier delivery.';
+    return 'In carrier transit. Enter verified delivery evidence to confirm delivery, or wait for USPS tracking.';
   },
   async selectBox(row, stage) {
     if (this.busy() || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
@@ -109,36 +166,78 @@ export default {
   async loadDelivery() {
     return this.refresh();
   },
-  reasonIssue() {
-    return inpShipNote.text?.trim() ? '' : 'Enter delivery, handover or exception evidence.';
+  reasonIssue(box = this.box(), kind = 'note') {
+    if (inpShipNote.text?.trim()) return '';
+    if (kind === 'handover' && box.method === 'local_delivery') return 'Enter a local delivery departure note.';
+    if (kind === 'handover' && box.method === 'pickup') return 'Enter customer collection evidence.';
+    if (kind === 'delivered' && box.method === 'local_delivery') return 'Enter recipient or authorized drop-location delivery evidence.';
+    if (kind === 'delivered') return 'Enter verified delivery evidence.';
+    return 'Enter delivery, collection, or exception note.';
   },
   issue(action) {
     const box = this.box(), context = this.context();
     if (this.busy()) return 'Wait for the current operation.';
     if (action === 'refresh') return context.site_key ? '' : 'Select an order in Product Fulfillment.';
     if (action === 'facility') return context.site_key ? '' : 'Select a storefront in Product Fulfillment.';
-    if (action === 'open_tracking') return this.trackingUrl(box) ? '' : 'Available once a carrier tracking number is recorded.';
+    if (action === 'open_tracking') {
+      if (box.method && box.method !== 'shipping') return 'Carrier tracking only applies to commercial shipping packages.';
+      return this.trackingUrl(box) ? '' : 'Available once a carrier tracking number is recorded.';
+    }
     const error = appsmith.store.shipping_list_error;
     if (error?.scope === this.scope()) return error.message;
     if (!this.listRows()?.length) return 'Refresh package states before continuing.';
     if (!box.id) return 'Select a box.';
     if (action === 'queue') return '';
     if (action === 'handover') {
-      if (box.handover_at) return 'Handover is already recorded for this box.';
-      if (box.method === 'shipping') return 'Record carrier handover on the Carrier Pickup page.';
+      if (box.method === 'shipping') return 'Record carrier custody on the Carrier Pickup page.';
+      if (box.method === 'pickup') {
+        if (box.delivered_at) return 'Customer collection is already recorded for this pickup package.';
+        if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
+        return this.reasonIssue(box, 'handover');
+      }
+      if (box.handover_at) return 'Local delivery departure is already recorded for this package.';
       if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
-      return this.reasonIssue();
+      return this.reasonIssue(box, 'handover');
     }
     if (action === 'delivered') {
-      if (!box.handover_at) return 'Record actual handover before recording verified delivery.';
-      if (box.delivered_at) return 'Delivery is already recorded for this box.';
-      return this.reasonIssue();
+      if (box.method === 'pickup' && !box.handover_at) {
+        return 'Customer pickup completes in one step via Confirm customer collection.';
+      }
+      if (box.delivered_at) {
+        return box.method === 'pickup'
+          ? 'Customer collection is already completed for this pickup package.'
+          : 'Delivery is already recorded for this package.';
+      }
+      if (!box.handover_at) {
+        return box.method === 'local_delivery'
+          ? 'Start local delivery before confirming delivery completion.'
+          : 'Record carrier custody on the Carrier Pickup page before recording verified delivery.';
+      }
+      return this.reasonIssue(box, 'delivered');
     }
-    if (action === 'note') return this.reasonIssue();
+    if (action === 'note') return this.reasonIssue(box, 'note');
     return 'Unsupported delivery action.';
   },
   words(value) {
     return String(value || '').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+  },
+  milestoneLabel(box = this.box()) {
+    const map = {
+      draft: 'Draft',
+      ready_for_carrier: 'Ready for carrier',
+      with_carrier: 'With carrier',
+      carrier_delivered: 'Delivered by carrier',
+      ready_for_local_delivery: 'Ready for local delivery',
+      out_for_local_delivery: 'Out for local delivery',
+      local_delivery_completed: 'Local delivery completed',
+      ready_for_customer_pickup: 'Ready for customer pickup',
+      customer_collected: 'Collected by customer'
+    };
+    const key = box.fulfillment_milestone || '';
+    if (map[key]) return map[key];
+    if (box.method === 'pickup') return (box.delivered_at || box.handover_at) ? 'Collected by customer' : 'Ready for customer pickup';
+    if (box.method === 'local_delivery') return box.delivered_at ? 'Local delivery completed' : (box.handover_at ? 'Out for local delivery' : 'Ready for local delivery');
+    return box.delivered_at ? 'Delivered by carrier' : (box.handover_at ? 'With carrier' : 'Ready for carrier');
   },
   serviceName(service) {
     return {
@@ -148,6 +247,15 @@ export default {
       MANUAL: 'Manual carrier'
     }[service] || service || 'Unavailable';
   },
+  formatEventTime(occurredAt, occurredDate, precision, tz, fallbackAt) {
+    if (precision === 'exact' && occurredAt) {
+      return new Date(occurredAt).toLocaleString() + (tz ? ' (' + tz + ')' : '');
+    }
+    if (precision === 'date_only' && occurredDate) {
+      return occurredDate + ' (date only)';
+    }
+    return fallbackAt ? new Date(fallbackAt).toLocaleString() : '';
+  },
   summary() {
     const box = this.box(), order = this.orderData();
     const addr = box.details?.to_address || {};
@@ -155,32 +263,65 @@ export default {
     const billing = order.customer_name || '';
     const contents = (box.units || []).map(unit =>
       [unit.item_name, unit.product_code, unit.strain, unit.size].filter(Boolean).join(' · '));
-    const actualCustody = box.handover_time_precision === 'exact' && box.handover_occurred_at
-      ? new Date(box.handover_occurred_at).toLocaleString() + (box.handover_timezone ? ' (' + box.handover_timezone + ')' : '')
-      : box.handover_time_precision === 'date_only' && box.handover_occurred_date
-        ? box.handover_occurred_date + ' (date only)'
-        : box.handover_at ? new Date(box.handover_at).toLocaleString() : '';
-    const recordedCustody = box.handover_recorded_at
+    const dispatchTime = this.formatEventTime(
+      box.handover_occurred_at, box.handover_occurred_date,
+      box.handover_time_precision, box.handover_timezone, box.handover_at
+    );
+    const recordedDispatch = box.handover_recorded_at
       ? new Date(box.handover_recorded_at).toLocaleString()
       : '';
-    return [
+    const deliveredTime = this.formatEventTime(
+      box.delivered_occurred_at, box.delivered_occurred_date,
+      box.delivered_time_precision, box.delivered_timezone, box.delivered_at
+    );
+    const recordedDelivered = box.delivered_recorded_at
+      ? new Date(box.delivered_recorded_at).toLocaleString()
+      : '';
+    const lines = [
       'Order: ' + (box.external_order_id || this.context().order_id || 'Select an order') +
         (billing ? ' · Billing customer: ' + billing : '') +
-        (recipient ? ' · Shipping recipient: ' + recipient : ''),
-      'Box: ' + (box.reference || 'Select a box') + (box.method ? ' · ' + this.words(box.method) : ''),
-      ...(box.tracking ? ['Carrier: ' + (box.carrier || 'USPS') + ' · Tracking ' + box.tracking] : []),
-      ...(box.tracking_status && box.tracking_status !== 'none'
-        ? ['Carrier tracking status: ' + this.words(box.tracking_status) +
-           (box.tracking_status_detail ? ' · ' + box.tracking_status_detail : '')] : []),
-      'Contents: ' + (contents.join('; ') || 'No units'),
-      ...(actualCustody ? ['Handed over (carrier event): ' + actualCustody +
-        (box.handover_source ? ' · Source: ' + this.words(box.handover_source) : '')] : []),
-      ...(recordedCustody ? ['Custody recorded in MushroomProcess: ' + recordedCustody] : []),
-      ...(box.delivered_at ? ['Delivered: ' + new Date(box.delivered_at).toLocaleString() +
-        (box.delivered_source ? ' · Source: ' + this.words(box.delivered_source) : '')] : []),
-      ...(box.delivery_note ? ['Delivery / handover note: ' + box.delivery_note] : []),
-      ...(box.last_error ? [box.last_error] : [])
-    ].join('\n');
+        (recipient ? ' · ' + (box.method === 'pickup' ? 'Pickup contact: ' : 'Recipient: ') + recipient : ''),
+      'Box: ' + (box.reference || 'Select a box') +
+        (box.method ? ' · ' + this.words(box.method) : '') +
+        (box.id ? ' · ' + this.milestoneLabel(box) : ''),
+      'Contents: ' + (contents.join('; ') || 'No units')
+    ];
+    if (box.method === 'shipping') {
+      if (box.tracking) lines.push('Carrier: ' + (box.carrier || 'USPS') + ' · Tracking ' + box.tracking);
+      if (box.tracking_status && box.tracking_status !== 'none') {
+        lines.push('Carrier tracking status: ' + this.words(box.tracking_status) +
+          (box.tracking_status_detail ? ' · ' + box.tracking_status_detail : ''));
+      }
+      if (dispatchTime) {
+        lines.push('Handed over (carrier event): ' + dispatchTime +
+          (box.handover_source ? ' · Source: ' + this.words(box.handover_source) : ''));
+      }
+      if (recordedDispatch) lines.push('Custody recorded in MushroomProcess: ' + recordedDispatch);
+      if (deliveredTime) {
+        lines.push('Delivered: ' + deliveredTime +
+          (box.delivered_source ? ' · Source: ' + this.words(box.delivered_source) : ''));
+      }
+    } else if (box.method === 'local_delivery') {
+      if (dispatchTime) {
+        lines.push('Local delivery started (departed facility): ' + dispatchTime);
+      }
+      if (recordedDispatch) lines.push('Departure recorded in MushroomProcess: ' + recordedDispatch);
+      if (deliveredTime) lines.push('Local delivery completed: ' + deliveredTime);
+      if (recordedDelivered) lines.push('Delivery recorded in MushroomProcess: ' + recordedDelivered);
+    } else if (box.method === 'pickup') {
+      const collectedTime = deliveredTime || dispatchTime;
+      const recordedCollection = recordedDelivered || recordedDispatch;
+      if (collectedTime) lines.push('Customer collected: ' + collectedTime);
+      if (recordedCollection) lines.push('Collection recorded in MushroomProcess: ' + recordedCollection);
+    }
+    if (box.delivery_note) {
+      const notePrefix = box.method === 'pickup'
+        ? 'Collection note: '
+        : (box.method === 'local_delivery' ? 'Local delivery note: ' : 'Delivery / handover note: ');
+      lines.push(notePrefix + box.delivery_note);
+    }
+    if (box.last_error) lines.push(box.last_error);
+    return lines.join('\n');
   },
   async action(action, extra = {}) {
     if (this.listLoading()) return;
@@ -200,7 +341,12 @@ export default {
     }
     try {
       await this.refresh();
-      showAlert(result.duplicate ? 'Already saved.' : 'Saved. Delivery status is up to date.', 'success');
+      const savedMsg = action === 'confirm_customer_collection'
+        ? 'Saved. Customer pickup completed.'
+        : (action === 'start_local_delivery'
+          ? 'Saved. Local delivery started.'
+          : 'Saved. Delivery status is up to date.');
+      showAlert(result.duplicate ? 'Already saved.' : savedMsg, 'success');
     } catch (error) {
       showAlert('Saved. Refresh failed. ' + (error?.message || String(error)), 'warning');
     }
@@ -220,7 +366,13 @@ export default {
       }
       if (action === 'queue') return await this.stage('Print Queue');
       if (['handover', 'delivered', 'note'].includes(action)) {
-        const result = await this.action(action, {reason: inpShipNote.text.trim()});
+        const box = this.box();
+        let dbAction = action;
+        if (action === 'handover') {
+          if (box.method === 'local_delivery') dbAction = 'start_local_delivery';
+          else if (box.method === 'pickup') dbAction = 'confirm_customer_collection';
+        }
+        const result = await this.action(dbAction, {reason: inpShipNote.text.trim()});
         if (result?.ok) await resetWidget('inpShipNote', true);
         return result;
       }
