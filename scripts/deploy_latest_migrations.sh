@@ -83,9 +83,9 @@ echo "  BASELINE_086_OK: container=$CONTAINER database=$DATABASE"
 
 # Ordered reviewed Release B migrations (087 is intentionally unused)
 MIGRATIONS=(
-  "088_shipping_policy_readonly_and_roles.sql|SELECT (strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'IF act = ''status'' THEN') > 0)::text;"
-  "089_usps_tracking_and_custody.sql|SELECT (to_regprocedure('public.mp_shipping_tracking_worker(jsonb)') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mp_shipping_boxes' AND column_name='handover_source'))::text;"
-  "operations/089_shipping_tracking_grants.sql|SELECT (NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_shipping_worker') OR has_function_privilege('mp_shipping_worker', 'public.mp_shipping_tracking_worker(jsonb)', 'EXECUTE'))::text;"
+  "088_shipping_policy_readonly_and_roles.sql|SELECT (strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'IF act = ''status'' THEN') > 0 AND strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'IF act = ''status'' THEN') < strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'INSERT INTO public.mp_shipping_carrier_config'))::text;"
+  "089_usps_tracking_and_custody.sql|SELECT (to_regprocedure('public.mp_shipping_tracking_worker(jsonb)') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mp_shipping_boxes' AND column_name='handover_source') AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mp_shipping_boxes' AND column_name='delivered_source') AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mp_shipping_boxes' AND column_name='tracking_status'))::text;"
+  "operations/089_shipping_tracking_grants.sql|SELECT ((NOT has_function_privilege('public', 'public.mp_shipping_tracking_worker(jsonb)', 'EXECUTE')) AND (NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_shipping_worker') OR has_function_privilege('mp_shipping_worker', 'public.mp_shipping_tracking_worker(jsonb)', 'EXECUTE')))::text;"
   "090_bulk_manual_custody_confirmation.sql|SELECT (to_regprocedure('public.mp_shipping_bulk_handover(jsonb)') IS NOT NULL)::text;"
   "091_method_specific_fulfillment_milestones.sql|SELECT (to_regprocedure('public.mp_shipping_box_milestone(public.mp_shipping_boxes)') IS NOT NULL)::text;"
 )
