@@ -23,6 +23,7 @@ BOX_COLUMNS = {
     'reference': 'Box', 'external_order_id': 'Order', 'method': 'Fulfillment method',
     'preparation': 'Preparation', 'postage': 'Postage', 'print_state': 'Carrier label',
     'internal_print_status': 'Internal label', 'tracking': 'Tracking',
+    'tracking_status': 'Carrier tracking',
     'handover_at': 'Handed over', 'delivered_at': 'Delivered', 'last_error': 'Needs attention',
 }
 UNIT_COLUMNS = {
@@ -146,7 +147,7 @@ console.log(JSON.stringify(Object.fromEntries(entries.filter(([, v]) => typeof v
             definition['jsonPathKeys'] = [body]
 
 
-def update_stage(root, page, nav, date_template, detail_checkbox):
+def update_stage(root, page, nav, date_template, detail_checkbox, service_select=None):
     children = root['children']
     stage = ['preparation', 'carrier', 'delivery'][PAGES.index(page)]
     checkout = named(children, 'txtShipQuote')
@@ -158,20 +159,44 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
     bind(boxes, 'defaultSelectedRowIndex',
          f'ShippingOps.boxes("{stage}").findIndex(box => box.id === ShippingOps.selectedBoxId())')
     tables(boxes, box_columns, hidden=('id',), native_columns=True)
-    for key in ('method', 'preparation', 'postage', 'print_state'):
+    for key in ('method', 'preparation', 'postage', 'print_state', 'tracking_status'):
         bind_column(boxes, key, 'computedValue', f'ShippingOps.words(currentRow.{key})')
     boxes.update(primaryColumnId='id', isVisibleDownload=False,
-                 columnWidthMap={'reference': 165, 'external_order_id': 105, 'method': 140, 'last_error': 220})
+                 columnWidthMap={'reference': 165, 'external_order_id': 105, 'method': 140,
+                                 'tracking_status': 150, 'last_error': 220})
     bind(boxes, 'onRowSelected', f'ShippingOps.selectBox(tblShippingBoxes.selectedRow, "{stage}")',
          'dynamicTriggerPathList')
+    if stage == 'carrier':
+        bulk_col = copy.deepcopy(boxes['primaryColumns']['reference'])
+        bulk_col.update(alias='bulk_select', id='bulk_select', originalId='bulk_select', label='Bulk custody',
+                        index=0, isDerived=True, columnType='button', computedValue='',
+                        enableFilter=False, enableSort=False, allowCellWrapping=False, width=150,
+                        buttonVariant='SECONDARY',
+                        onClick='{{ ShippingOps.selectBulk("toggle", tblShippingBoxes.triggeredRow.id) }}')
+        for field in boxes['primaryColumns'].values():
+            field['index'] += 1
+        boxes['primaryColumns']['bulk_select'] = bulk_col
+        boxes['columnOrder'].insert(0, 'bulk_select')
+        boxes['columnWidthMap']['bulk_select'] = 150
+        bind_column(boxes, 'bulk_select', 'buttonLabel',
+                    'ShippingOps.pickupIssue(ShippingOps.boxes("carrier").find(b => b.id === currentRow.id) || {}) ? "Ineligible" : ShippingOps.bulkSelectedIds().includes(currentRow.id) ? "Selected" : "Select box"')
+        bind_column(boxes, 'bulk_select', 'isDisabled',
+                    'ShippingOps.busy() || !!ShippingOps.pickupIssue(ShippingOps.boxes("carrier").find(b => b.id === currentRow.id) || {})')
+        if {'key': 'primaryColumns.bulk_select.onClick'} not in boxes['dynamicTriggerPathList']:
+            boxes['dynamicTriggerPathList'].append({'key': 'primaryColumns.bulk_select.onClick'})
     button = named(children, 'btnShippingRefresh')
     named(children, 'txtShippingTitle')['dynamicHeight'] = 'FIXED'
     hint = clone(checkout, page, 'txtActionEligibility', dynamicHeight='FIXED')
+    scope_banner = clone(checkout, page, 'txtShipScope', dynamicHeight='FIXED')
+    bind(scope_banner, 'text', 'ShippingOps.scopeSummary()')
     queue = clone(button, page, 'btnShipQueue', text='Open this box in Print Queue')
+    track_btn = clone(button, page, 'btnOpenTracking', text='Track package on carrier site')
     children[:] = [w for w in children if w['widgetName'] not in {
-        'navMainNavigation', 'txtActionEligibility', 'btnShipQueue', 'btnShipMethod',
+        'navMainNavigation', 'txtActionEligibility', 'txtShipScope', 'btnShipQueue', 'btnOpenTracking', 'btnShipMethod',
         'btnShipLocalLabel', 'btnShipTestLabel',
         'inpManualPickupDate', 'inpManualPickupConfirmation', 'btnManualPickupLink', 'txtCarrierHandoverHelp',
+        'txtBulkSummary', 'btnBulkSelectAll', 'btnBulkClear', 'selBulkPrecision', 'inpBulkDate',
+        'inpBulkTime', 'selBulkTimezone', 'selBulkSource', 'inpBulkRef', 'btnBulkHandover',
         'txtShipApprovalQuote', 'txtCarrierProgress', 'btnShipRefreshCarrier',
         'btnShipSelectAll', 'btnShipClearUnits', 'txtShipUnitCount', 'btnShipDiscardPackage',
         'chkShipIdle', 'btnShipConfirm', 'btnShipReprint', 'btnShipRecover', 'txtPickupManual',
@@ -179,8 +204,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
     if not any(w['widgetName']=='chkShipDetails' for w in children):
         detail_toggle = clone(detail_checkbox, page, 'chkShipDetails', label='Show costs, activity and sync', defaultCheckedState=False)
         children.append(detail_toggle)
-    children.extend([clone(nav, page, 'navMainNavigation'), hint, queue])
-    actions = {**COMMON_ACTIONS, 'btnShipQueue': 'queue'}
+    children.extend([clone(nav, page, 'navMainNavigation'), scope_banner, hint, queue, track_btn])
+    actions = {**COMMON_ACTIONS, 'btnShipQueue': 'queue', 'btnOpenTracking': 'open_tracking'}
     if stage == 'preparation':
         actions.update(PREP_ACTIONS, btnShipRefreshCarrier='refresh')
         refresh_carrier = clone(button, page, 'btnShipRefreshCarrier', text='Refresh carrier status')
@@ -313,7 +338,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
         bind(approval, 'onCheckChange', 'ShippingOps.acknowledgeQuote()', 'dynamicTriggerPathList')
         bind(approval, 'isDisabled', 'ShippingOps.busy()')
     elif stage == 'carrier':
-        actions.update(btnShipNote='manual_pickup', btnShipHandover='handover')
+        actions.update(btnShipNote='manual_pickup', btnShipHandover='handover', btnBulkHandover='bulk_handover')
         field = clone(date_template, page, 'inpManualPickupDate', label='Pickup / drop-off date',
                       dateFormat='YYYY-MM-DD', timePrecision='none', onDateSelected='',
                       dynamicPropertyPathList=[], dynamicTriggerPathList=[])
@@ -325,7 +350,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
         bind(field, 'defaultText', 'ShippingOps.savedPickupConfirmation()')
         children.append(field)
         help_text = clone(checkout, page, 'txtCarrierHandoverHelp',
-                          text='After the carrier takes this box, enter the actual date and time, carrier or drop-off location, and a receipt or scan reference if available. Keep receipts in approved private storage and enter the reference here. A scheduled pickup is only a plan.')
+                          text='After the carrier takes packages, enter the actual date and time (or date-only when exact time is unknown), evidence source, and optional supporting reference. A scheduled pickup is only a plan and does not confirm carrier custody.')
         help_text['dynamicBindingPathList'] = [entry for entry in help_text['dynamicBindingPathList']
                                                if entry['key'] != 'text']
         children.append(help_text)
@@ -337,14 +362,93 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
         named(children, 'inpShipNote').update(label='Actual carrier handover evidence (text)',
                                              labelText='Actual carrier handover evidence (text)',
                                              placeholderText='Actual date and time, carrier or location, receipt or scan reference')
-        named(children, 'btnShipHandover')['text'] = 'Record actual carrier handover'
+        named(children, 'btnShipHandover')['text'] = 'Record actual carrier handover (selected row)'
+
+        # Bulk manual carrier custody controls across orders (MP #169)
+        bulk_summary = clone(checkout, page, 'txtBulkSummary', dynamicHeight='FIXED')
+        bind(bulk_summary, 'text', 'ShippingOps.bulkSummary()')
+        children.append(bulk_summary)
+        for name, label_txt, act_name, count_expr in [
+            ('btnBulkSelectAll', 'Select all eligible boxes', 'all', 'ShippingOps.eligibleBulkBoxes().length'),
+            ('btnBulkClear', 'Clear bulk selection', 'clear', 'ShippingOps.bulkSelectedIds().length'),
+        ]:
+            b_widget = clone(button, page, name, text=label_txt)
+            bind(b_widget, 'onClick', f'ShippingOps.selectBulk("{act_name}")', 'dynamicTriggerPathList')
+            bind(b_widget, 'isDisabled', f'!({count_expr}) || ShippingOps.busy()')
+            bind(b_widget, 'tooltip', '""')
+            children.append(b_widget)
+        bulk_precision = clone(service_select, page, 'selBulkPrecision',
+                               label='Pickup time precision', labelText='Pickup time precision',
+                               isVisible=True, defaultOptionValue='exact')
+        bulk_precision['dynamicBindingPathList'] = [
+            e for e in bulk_precision['dynamicBindingPathList'] if e['key'] not in ('isVisible', 'defaultOptionValue')
+        ]
+        bulk_precision['sourceData'] = '{{ ' + json.dumps([
+            {'label': 'Exact pickup date and time', 'value': 'exact'},
+            {'label': 'Date only (exact time unknown)', 'value': 'date_only'},
+        ]) + ' }}'
+        bind(bulk_precision, 'isDisabled', 'ShippingOps.busy()')
+        children.append(bulk_precision)
+        bulk_date = clone(date_template, page, 'inpBulkDate', label='Actual pickup date',
+                          dateFormat='YYYY-MM-DD', timePrecision='none', onDateSelected='',
+                          defaultDate='', dynamicPropertyPathList=[], dynamicTriggerPathList=[])
+        bulk_date['dynamicBindingPathList'] = [
+            e for e in bulk_date['dynamicBindingPathList'] if e['key'] != 'defaultDate'
+        ]
+        children.append(bulk_date)
+        bulk_time = clone(named(children, 'inpShipNote'), page, 'inpBulkTime',
+                          label='Actual pickup time (24h HH:MM)', labelText='Actual pickup time (24h HH:MM)',
+                          placeholderText='15:13', defaultText='')
+        bulk_time['dynamicBindingPathList'] = []
+        bind(bulk_time, 'isVisible', 'selBulkPrecision.selectedOptionValue === "exact"')
+        children.append(bulk_time)
+        bulk_tz = clone(service_select, page, 'selBulkTimezone',
+                        label='Event timezone', labelText='Event timezone',
+                        isVisible=True, defaultOptionValue='America/Denver')
+        bulk_tz['dynamicBindingPathList'] = [
+            e for e in bulk_tz['dynamicBindingPathList'] if e['key'] not in ('isVisible', 'defaultOptionValue')
+        ]
+        bulk_tz['sourceData'] = '{{ ' + json.dumps([
+            {'label': 'Mountain Time (America/Denver)', 'value': 'America/Denver'},
+            {'label': 'Central Time (America/Chicago)', 'value': 'America/Chicago'},
+            {'label': 'Eastern Time (America/New_York)', 'value': 'America/New_York'},
+            {'label': 'Pacific Time (America/Los_Angeles)', 'value': 'America/Los_Angeles'},
+            {'label': 'UTC', 'value': 'UTC'},
+        ]) + ' }}'
+        bind(bulk_tz, 'isDisabled', 'ShippingOps.busy()')
+        children.append(bulk_tz)
+        bulk_source = clone(service_select, page, 'selBulkSource',
+                            label='Custody evidence source', labelText='Custody evidence source',
+                            isVisible=True, defaultOptionValue='carrier_tracking')
+        bulk_source['dynamicBindingPathList'] = [
+            e for e in bulk_source['dynamicBindingPathList'] if e['key'] not in ('isVisible', 'defaultOptionValue')
+        ]
+        bulk_source['sourceData'] = '{{ ' + json.dumps([
+            {'label': 'Carrier tracking', 'value': 'carrier_tracking'},
+            {'label': 'Direct carrier observation', 'value': 'direct_observation'},
+            {'label': 'Carrier scan / pickup receipt', 'value': 'carrier_receipt'},
+            {'label': 'Post office drop-off receipt', 'value': 'post_office_dropoff'},
+        ]) + ' }}'
+        bind(bulk_source, 'isDisabled', 'ShippingOps.busy()')
+        children.append(bulk_source)
+        bulk_ref = clone(named(children, 'inpShipNote'), page, 'inpBulkRef',
+                         label='Optional supporting reference', labelText='Optional supporting reference',
+                         placeholderText='Optional scan reference, receipt ID, or carrier note (not required for tracking or direct observation)',
+                         defaultText='')
+        bulk_ref['dynamicBindingPathList'] = []
+        children.append(bulk_ref)
+        bulk_btn = clone(button, page, 'btnBulkHandover', text='Confirm carrier custody for selected boxes')
+        children.append(bulk_btn)
     else:
         actions.update(btnShipLocal='handover', btnShipDelivered='delivered', btnShipException='note')
     for name, action in actions.items():
         widget = named(children, name)
         bind(widget, 'onClick', f'ShippingOps.run("{action}", "{stage}")', 'dynamicTriggerPathList')
         bind(widget, 'isDisabled', f'!!ShippingOps.issue("{action}", "{stage}")')
-        bind(widget, 'tooltip', f'ShippingOps.issue("{action}", "{stage}")')
+        if name == 'btnShipFacility':
+            bind(widget, 'tooltip', f'ShippingOps.facilityTooltip("{stage}")')
+        else:
+            bind(widget, 'tooltip', f'ShippingOps.issue("{action}", "{stage}")')
     bind(hint, 'text', {
         'preparation': 'ShippingOps.guidance()',
         'carrier': 'ShippingOps.carrierGuidance()',
@@ -352,7 +456,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
     }[stage])
     rows = [
         (4, ['txtShippingTitle']), (5, ['navMainNavigation']),
-        (5, [f'btnStage{i}' for i in range(4)]), (5, list(COMMON_ACTIONS) + ['btnShipQueue']),
+        (5, [f'btnStage{i}' for i in range(4)]), (5, list(COMMON_ACTIONS) + ['btnShipQueue', 'btnOpenTracking']),
+        (5, ['txtShipScope']),
         (26, ['tblShippingBoxes']), (9, ['txtActionEligibility']), (23, ['txtShipQuote']),
     ]
     if stage == 'preparation':
@@ -372,9 +477,15 @@ def update_stage(root, page, nav, date_template, detail_checkbox):
             (5, ['btnShipManual', 'btnShipCancel', 'btnShipVariance', 'btnShipRelease']),
         ]
     elif stage == 'carrier':
-        rows += [(5, ['btnManualPickupLink']), (7, ['inpManualPickupDate', 'inpManualPickupConfirmation']),
-                 (5, ['btnShipNote']), (8, ['txtCarrierHandoverHelp']),
-                 (7, ['inpShipNote']), (5, ['btnShipHandover'])]
+        rows += [
+            (7, ['txtBulkSummary', 'btnBulkSelectAll', 'btnBulkClear']),
+            (7, ['selBulkPrecision', 'inpBulkDate', 'inpBulkTime', 'selBulkTimezone']),
+            (7, ['selBulkSource', 'inpBulkRef']),
+            (5, ['btnBulkHandover']),
+            (5, ['btnManualPickupLink']), (7, ['inpManualPickupDate', 'inpManualPickupConfirmation']),
+            (5, ['btnShipNote']), (8, ['txtCarrierHandoverHelp']),
+            (7, ['inpShipNote']), (5, ['btnShipHandover']),
+        ]
     else:
         rows += [(7, ['inpShipNote']), (5, ['btnShipLocal', 'btnShipDelivered', 'btnShipException'])]
     rows.append((5, ['chkShipDetails']))
@@ -797,9 +908,11 @@ SELECT CASE WHEN NULLIF(packet->>'id', '') IS NOT NULL
         queue_root = queue_layout['dsl']
         date_template = named(list(walk(queue_root)), 'dpPQCreatedFrom')
         nav = named(fulfillment['children'], 'navMainNavigation')
+        prep_dsl = pages[PAGES[0]][state]['layouts'][0]['dsl']
         for page in PAGES:
             update_stage(pages[page][state]['layouts'][0]['dsl'], page, nav, date_template,
-                         named(list(walk(queue_root)), 'chkPQClearError'))
+                         named(list(walk(queue_root)), 'chkPQClearError'),
+                         named(prep_dsl['children'], 'selShipService'))
         prep = pages[PAGES[0]][state]['layouts'][0]['dsl']
         update_pickup(pages['Carrier Pickup'][state]['layouts'][0]['dsl'], named(prep['children'], 'selShipService'))
         modal_template = named(pages['Products'][state]['layouts'][0]['dsl']['children'], 'modalPackageFreezeDried')

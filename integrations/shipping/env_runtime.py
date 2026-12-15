@@ -34,8 +34,12 @@ def _systemd_credential(path, metadata):
     return True
 
 
-def config_from_file(path, worker=False, environment="tem", pickup=False):
+def config_from_file(path, worker=False, environment="tem", pickup=False, *,
+                     allow_systemd_credential=None, require_enabled=None, pickup_probe=False,
+                     require_payment_account=True):
     path = Path(path)
+    allow_credential = worker if allow_systemd_credential is None else allow_systemd_credential
+    check_enabled = worker if require_enabled is None else require_enabled
     try:
         if not stat.S_ISREG(path.lstat().st_mode):
             raise ValueError('Private regular dotenv file required')
@@ -44,7 +48,7 @@ def config_from_file(path, worker=False, environment="tem", pickup=False):
         with os.fdopen(fd) as source:
             info = os.fstat(source.fileno())
             if not stat.S_ISREG(info.st_mode) or (
-                    info.st_mode & 0o077 and not (worker and _systemd_credential(path, info))):
+                    info.st_mode & 0o077 and not (allow_credential and _systemd_credential(path, info))):
                 raise ValueError('Private regular dotenv file required')
             lines = source.read().splitlines()
     except OSError:
@@ -74,17 +78,22 @@ def config_from_file(path, worker=False, environment="tem", pickup=False):
         raise ValueError('Invalid USPS authorization flag')
     if environment == 'production' and production_authorized != 'true':
         raise ValueError('Production USPS access requires separate authorization')
-    if worker and u('ENABLED','false')!='true':
+    if check_enabled and u('ENABLED','false')!='true':
         raise ValueError('Worker disabled')
     address_validation=u('ADDRESS_VALIDATION_ENABLED','false')
     if address_validation not in ('true','false'):
         raise ValueError('Invalid USPS address validation enable flag')
-    crid,mid,manifest,account=[u(k) for k in ('CRID','MID','MANIFEST_MID','ACCOUNT_NUMBER')]
-    if not all(v.isdigit() for v in (crid,mid,manifest,account)) or len(mid) not in (6,9) or len(manifest) not in (6,9):
-        raise ValueError('Invalid account identifier format')
-    typ=u('ACCOUNT_TYPE','EPS')
-    if typ!='EPS':
-        raise ValueError('Expected EPS account')
+    payment = None
+    typ = u('ACCOUNT_TYPE','EPS')
+    account = env.get('MP_SHIPPING_USPS_ACCOUNT_NUMBER')
+    if require_payment_account:
+        crid,mid,manifest,account=[u(k) for k in ('CRID','MID','MANIFEST_MID','ACCOUNT_NUMBER')]
+        if not all(v.isdigit() for v in (crid,mid,manifest,account)) or len(mid) not in (6,9) or len(manifest) not in (6,9):
+            raise ValueError('Invalid account identifier format')
+        if typ!='EPS':
+            raise ValueError('Expected EPS account')
+        payment={'roles':[{'roleName':'LABEL_OWNER','CRID':crid,'MID':mid,'manifestMID':manifest},
+                          {'roleName':'PAYER','CRID':crid,'accountType':typ,'accountNumber':account}]}
     address={target:get('FROM_'+source) for target,source in (
         ('firstName','FIRST_NAME'),('lastName','LAST_NAME'),('streetAddress','STREET_ADDRESS'),
         ('city','CITY'),('state','STATE'),('ZIPCode','ZIP_CODE'))}
@@ -92,14 +101,19 @@ def config_from_file(path, worker=False, environment="tem", pickup=False):
         address['secondaryAddress']=env['MP_SHIPPING_FROM_SECONDARY_ADDRESS']
     if not re.fullmatch(r'[0-9]{5}',address['ZIPCode']):
         raise ValueError('Expected five-digit origin ZIP')
-    config = dict(environment=environment,production_authorized=production_authorized=='true',address_validation_enabled=address_validation=='true',client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
+    tracking_enabled = u('TRACKING_ENABLED', 'false')
+    if tracking_enabled not in ('true', 'false'):
+        raise ValueError('Invalid USPS tracking enable flag')
+    config = dict(environment=environment,production_authorized=production_authorized=='true',address_validation_enabled=address_validation=='true',
+        tracking_enabled=tracking_enabled=='true',
+        tracking_api_version=u('TRACKING_API_VERSION', 'v3r2'),
+        client_id=u('CLIENT_ID'),client_secret=u('CLIENT_SECRET'),
         account_type=typ,account_number=account,from_address=address,
         rate_indicator=u('RATE_INDICATOR','SP'),processing_category=u('PROCESSING_CATEGORY','MACHINABLE'),
         database_url=env.get('MP_SHIPPING_DATABASE_URL'),
-        payment={'roles':[{'roleName':'LABEL_OWNER','CRID':crid,'MID':mid,'manifestMID':manifest},
-                          {'roleName':'PAYER','CRID':crid,'accountType':typ,'accountNumber':account}]})
+        payment=payment)
 
-    if pickup:
+    if pickup and not pickup_probe:
         pickup_prod_auth = u('PICKUP_PRODUCTION_AUTHORIZED', 'false')
         if pickup_prod_auth not in ('true', 'false'):
             raise ValueError('Invalid USPS pickup production authorization flag')

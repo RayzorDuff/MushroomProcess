@@ -4,7 +4,11 @@ DECLARE
     expected record;
     endpoint record;
     function_oid regprocedure;
+    worker_login_profile text := coalesce(nullif(current_setting('mp.shipping_worker_login_profile', true), ''), 'nologin');
 BEGIN
+    IF worker_login_profile NOT IN ('nologin', 'reviewed_direct_login') THEN
+        RAISE EXCEPTION 'Unsupported shipping worker login profile: %', worker_login_profile;
+    END IF;
     FOR expected IN SELECT * FROM (VALUES
         ('mp_shipping_operator', ARRAY['list', 'action']),
         ('mp_shipping_print', ARRAY['print']),
@@ -13,7 +17,10 @@ BEGIN
         SELECT * INTO STRICT shipping_role FROM pg_roles WHERE rolname = expected.name;
         IF shipping_role.rolsuper OR shipping_role.rolcreatedb OR shipping_role.rolcreaterole
             OR shipping_role.rolreplication OR shipping_role.rolbypassrls
-            OR (expected.name = 'mp_shipping_worker' AND shipping_role.rolcanlogin)
+            OR (expected.name = 'mp_shipping_worker' AND (
+                (worker_login_profile = 'nologin' AND shipping_role.rolcanlogin)
+                OR (worker_login_profile = 'reviewed_direct_login' AND (NOT shipping_role.rolcanlogin OR shipping_role.rolinherit))
+            ))
             OR EXISTS (SELECT FROM pg_auth_members WHERE member = shipping_role.oid OR roleid = shipping_role.oid)
         THEN
             RAISE EXCEPTION 'Unexpected role attributes or membership for %', expected.name;
@@ -39,7 +46,10 @@ BEGIN
                       OR (expected.name = 'mp_shipping_operator'
                           AND p.oid = to_regprocedure('public.mp_pickup_operator(jsonb)'))
                       OR (expected.name = 'mp_shipping_worker'
-                          AND p.oid = to_regprocedure('public.mp_pickup_worker(jsonb)'))
+                          AND p.oid IN (
+                              to_regprocedure('public.mp_pickup_worker(jsonb)'),
+                              to_regprocedure('public.mp_shipping_tracking_worker(jsonb)')
+                          ))
                   )
               )
         ) THEN

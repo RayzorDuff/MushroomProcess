@@ -55,7 +55,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_systemd_credential_metadata(self):
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
+            root = Path(d).resolve()
             directory = root / 'synthetic.service'
             directory.mkdir()
             path = directory / 'shipping.env'
@@ -79,6 +79,19 @@ class RuntimeTests(unittest.TestCase):
                   patch('env_runtime.os.fstat', side_effect=file_info),
                   patch.object(Path, 'lstat', directory_info)):
                 self.assertTrue(config_from_file(path, worker=True, environment='production')['production_authorized'])
+                # Read-only pickup eligibility probe accepts systemd credentials without requiring live pickup flags.
+                probe_cfg = config_from_file(
+                    path,
+                    worker=False,
+                    allow_systemd_credential=True,
+                    require_enabled=False,
+                    environment='production',
+                    pickup=False,
+                    pickup_probe=True,
+                    require_payment_account=False,
+                )
+                self.assertTrue(probe_cfg['production_authorized'])
+                self.assertIsNone(probe_cfg['payment'])
                 with self.assertRaisesRegex(ValueError, 'Private regular'):
                     config_from_file(path, environment='production')
                 with patch.dict(os.environ, CREDENTIALS_DIRECTORY=str(root)):
@@ -90,6 +103,27 @@ class RuntimeTests(unittest.TestCase):
                     with self.subTest(file_owner=file_owner, directory_owner=directory_owner, mode=directory_mode):
                         with self.assertRaisesRegex(ValueError, 'Private regular'):
                             config_from_file(path, worker=True, environment='production')
+
+    def test_pickup_probe_does_not_require_scheduling_authorization(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / '.env'
+            path.write_text(SYNTHETIC_ENV.replace('MP_SHIPPING_USPS_ENABLED=true', 'MP_SHIPPING_USPS_ENABLED=false'))
+            path.chmod(0o600)
+            # Live pickup scheduling must fail closed when pickup flags are absent.
+            with self.assertRaisesRegex(ValueError, 'pickup worker disabled'):
+                config_from_file(path, worker=False, environment='production', pickup=True)
+            # Read-only eligibility probe succeeds without pickup scheduling authorization or enabled worker.
+            cfg = config_from_file(
+                path,
+                worker=False,
+                allow_systemd_credential=True,
+                require_enabled=False,
+                environment='production',
+                pickup_probe=True,
+                require_payment_account=False,
+            )
+            self.assertEqual(cfg['environment'], 'production')
+            self.assertNotIn('pickup', cfg)
 
     def test_reject_symlink_and_nonregular_files(self):
         with tempfile.TemporaryDirectory() as d:
