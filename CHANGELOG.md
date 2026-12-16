@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Enlarge the order number and recipient address on newly generated local delivery labels with migration 092. Existing print receipts stay unchanged.
+
 - Clarify package readiness, confirm audited method changes, restore order scope from facility queues and flag assignment failures.
 
 - Add guided admission decisions and five operational admission states to Product Fulfillment (`#170`): replace generic administrator-approval messages with human-readable status, redacted monetary summaries, typed business questions (owner gifts, approved promotional distributions, discretionary shipping exceptions), accessible tooltips, and server-enforced delegated decision submission (`Fulfillment_apiWooAdmissionDecision` on the existing `mushroomprocess-commerce-admission` datasource) via scoped renderer `scripts/render_woo_admission_decisions.py` and smoke suite `appsmith/woo_admission_decisions_smoke.js`, without modifying unrelated pages or requiring a new MP database migration.
