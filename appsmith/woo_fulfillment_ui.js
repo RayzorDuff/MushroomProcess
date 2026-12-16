@@ -31,35 +31,143 @@ export default {
     const review = appsmith.store.woo_admission;
     return review?.orderId === String(this.order().order_id) ? review : {};
   },
+  hasGenuineReviewMismatch() {
+    const order = this.order();
+    if (!order.review_required) return false;
+    const reasons = order.review_reasons || [];
+    if (!reasons.length) return true;
+    return reasons.some(reason => reason !== 'No matching MP intake order');
+  },
+  isAwaitingOrderIntakeReason() {
+    const order = this.order();
+    const reasons = order.review_reasons || [];
+    return !!order.review_required && reasons.length > 0 && reasons.every(reason => reason === 'No matching MP intake order');
+  },
   operationalState() {
-    const status = this.admission().status;
-    if (!status) return this.order().confirmed ? 'ready_for_fulfillment' : '';
-    if (status.operational_state) return status.operational_state;
-    if (status.fulfillment_prerequisites_verified) return 'ready_for_fulfillment';
-    if (status.delivery === 'leased' || status.next_step === 'await_completed_checkout') return 'processing';
-    if (status.safe_retry_event_id) return 'automatic_retry_pending';
-    return 'administrator_review_required';
+    const order = this.order();
+    if (!order.order_id) return '';
+    const review = this.admission();
+    if (review.error) return 'status_unavailable';
+    const status = review.status;
+    if (status) {
+      if (status.operational_state === 'awaiting_order_intake' || status.admission_stage === 'awaiting_order_intake' || status.next_step === 'await_order_intake') {
+        return 'awaiting_order_intake';
+      }
+      if (status.operational_state === 'decision_required') return 'decision_required';
+      if (status.operational_state === 'administrator_review_required') return 'administrator_review_required';
+      if (status.operational_state === 'automatic_retry_pending') return 'automatic_retry_pending';
+      if (status.operational_state === 'processing' || status.operational_state === 'processing_order_intake') {
+        return 'processing_order_intake';
+      }
+      if (status.operational_state === 'ready_for_fulfillment' || status.fulfillment_prerequisites_verified) {
+        return this.hasGenuineReviewMismatch() ? 'administrator_review_required' : 'ready_for_fulfillment';
+      }
+      if (status.delivery === 'leased' || status.next_step === 'await_completed_checkout') {
+        return 'processing_order_intake';
+      }
+      if (status.safe_retry_event_id) return 'automatic_retry_pending';
+      if (status.delivery === 'pending') return 'processing_order_intake';
+      return 'administrator_review_required';
+    }
+    if (this.hasGenuineReviewMismatch()) return 'administrator_review_required';
+    if (order.confirmed) return 'ready_for_fulfillment';
+    if (review.awaitingReceipt || this.isAwaitingOrderIntakeReason()) return 'awaiting_order_intake';
+    return 'processing_order_intake';
   },
   operationalLabel() {
-    const status = this.admission().status;
-    if (status?.operational_label) return status.operational_label;
     const labels = {
-      processing: 'Processing',
-      decision_required: 'Decision required',
+      awaiting_order_intake: 'Awaiting order intake',
+      processing_order_intake: 'Processing order intake',
+      automatic_retry_pending: 'Processing order intake',
       ready_for_fulfillment: 'Ready for fulfillment',
-      automatic_retry_pending: 'Automatic retry pending',
-      administrator_review_required: 'Administrator review required'
+      decision_required: 'Operator decision required',
+      administrator_review_required: 'Administrator review required',
+      status_unavailable: 'Status unavailable'
     };
-    return labels[this.operationalState()] || 'Checking status';
+    return labels[this.operationalState()] || 'Awaiting order intake';
+  },
+  isNonTerminalIntakeState(state) {
+    const op = state || this.operationalState();
+    return (
+      op === 'awaiting_order_intake' ||
+      op === 'processing_order_intake' ||
+      op === 'automatic_retry_pending' ||
+      (op === 'ready_for_fulfillment' && !this.order().confirmed && !this.hasGenuineReviewMismatch())
+    );
+  },
+  nextAdmissionToken() {
+    const seq = Number(appsmith.store.woo_admission_seq || 0) + 1;
+    return { seq, token: `${seq}-${Date.now().toString(36)}` };
+  },
+  isCurrentAdmissionRequest(token, orderId) {
+    return appsmith.store.woo_admission_token === token && String(this.order().order_id || '') === String(orderId);
+  },
+  async stopAdmissionPolling() {
+    if (typeof clearInterval === 'function') {
+      try { clearInterval('woo-admission-poll'); } catch {}
+    }
+    if (typeof removeValue === 'function') {
+      await removeValue('woo_admission_poll');
+    } else {
+      await storeValue('woo_admission_poll', null, false);
+    }
+  },
+  async startAdmissionPolling() {
+    const orderId = String(this.order().order_id || '');
+    if (!/^[1-9][0-9]{0,18}$/.test(orderId) || !this.isNonTerminalIntakeState()) {
+      return this.stopAdmissionPolling();
+    }
+    const deadline = Date.now() + 60000;
+    await storeValue('woo_admission_poll', { orderId, deadline }, false);
+    if (typeof clearInterval === 'function') {
+      try { clearInterval('woo-admission-poll'); } catch {}
+    }
+    if (typeof setInterval === 'function') {
+      setInterval(() => this.pollAdmission(), 6000, 'woo-admission-poll');
+    }
+  },
+  async pollAdmission() {
+    const state = appsmith.store.woo_admission_poll;
+    const orderId = String(this.order().order_id || '');
+    if (!state || state.orderId !== orderId || Date.now() >= state.deadline || !this.isNonTerminalIntakeState()) {
+      return this.stopAdmissionPolling();
+    }
+    if (appsmith.store.woo_busy || appsmith.store.woo_decision_busy) return;
+    if (appsmith.store.woo_admission_loading?.orderId === orderId) return;
+    try {
+      await this.refreshAdmission({ silent: true, fromPoll: true });
+    } catch {
+      return this.stopAdmissionPolling();
+    }
+    if (String(this.order().order_id || '') !== orderId || !this.isNonTerminalIntakeState()) {
+      return this.stopAdmissionPolling();
+    }
   },
   admissionSummary() {
     if (!this.order().order_id) return '';
-    const { status, error } = this.admission();
-    if (appsmith.store.woo_admission_loading?.orderId === String(this.order().order_id)) {
+    const { status, error, refreshedAt } = this.admission();
+    const loading = appsmith.store.woo_admission_loading;
+    if (loading?.orderId === String(this.order().order_id) && !loading?.silent) {
       return 'Checking order admission…';
     }
-    if (!status) return error || 'Refresh admission to inspect order readiness and any required business decision.';
     const stateLabel = this.operationalLabel();
+    const updatedLine = refreshedAt ? `Last refreshed: ${this.formatLocalTime(refreshedAt)}` : '';
+    if (error) {
+      return [`Status: ${stateLabel} — ${error}`, updatedLine].filter(Boolean).join('\n');
+    }
+    if (!status) {
+      const op = this.operationalState();
+      const headline = op === 'awaiting_order_intake'
+        ? 'Authenticated order receipt has not reached MushroomProcess yet.'
+        : op === 'processing_order_intake'
+          ? 'Order intake and inventory reservation are being processed in the background.'
+          : op === 'administrator_review_required'
+            ? ((this.order().review_reasons || ['Woo order differs from the MP ledger']).filter(r => r !== 'No matching MP intake order').join('; ') || 'Woo order differs from the MP ledger')
+            : op === 'ready_for_fulfillment'
+              ? 'Order intake and inventory reservation are confirmed.'
+              : 'Refresh admission to inspect order readiness and any required business decision.';
+      return [`Status: ${stateLabel} — ${headline}`, updatedLine].filter(Boolean).join('\n');
+    }
     const headline = status.summary || `Next step: ${String(status.next_step || 'pending').replace(/[_:]/g, ' ')}`;
     const amt = status.amounts;
     const moneyLine = amt
@@ -72,7 +180,7 @@ export default {
       ? 'linked'
       : (amt && Number(amt.total) === 0 ? 'none (zero balance)' : 'pending');
     const detailLine = `Reservation: ${reservation} · Sales Order: ${so} · Sales Invoice: ${si} · Payment Entry: ${pe}`;
-    return [`Status: ${stateLabel} — ${headline}`, moneyLine, detailLine].filter(Boolean).join('\n');
+    return [`Status: ${stateLabel} — ${headline}`, moneyLine, detailLine, updatedLine].filter(Boolean).join('\n');
   },
   showDecisionPanel() {
     if (!this.order().order_id) return false;
@@ -193,30 +301,108 @@ export default {
     }
     return lines.join('\n');
   },
-  async refreshAdmission() {
+  async refreshAdmission(opts) {
     const orderId = String(this.order().order_id || '');
-    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;
-    const token = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-    await storeValue('woo_admission_loading', {orderId, token}, false);
+    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) {
+      await this.stopAdmissionPolling();
+      return;
+    }
+    const silent = !!opts?.silent;
+    const fromPoll = !!opts?.fromPoll;
+    const { seq, token } = this.nextAdmissionToken();
+    await storeValue('woo_admission_seq', seq, false);
+    await storeValue('woo_admission_token', token, false);
+    await storeValue('woo_admission_loading', { orderId, token, silent }, false);
+
+    let admissionStatus = null;
+    let admissionPayload = null;
     try {
-      const status = await apiWooAdmission.run({orderId});
-      if (appsmith.store.woo_admission_loading?.token !== token) return;
-      if (!status?.admission_stage) throw new Error('Missing admission response');
-      if (String(this.order().order_id) === orderId) await storeValue('woo_admission', {orderId, status}, false);
-      return status;
-    } catch (error) {
-      if (appsmith.store.woo_admission_loading?.token === token && String(this.order().order_id) === orderId) {
-        const accessIssue = /unauthorized|forbidden|\b(401|403)\b/i.test(error?.message || String(error));
-        await storeValue('woo_admission', {
-          orderId,
-          error: accessIssue
-            ? 'Admission access failed. Ask the Appsmith administrator to verify the admission datasource and operator access.'
-            : 'Admission backend unavailable. Refresh admission. Ask the administrator to check the admission datasource if it persists.'
-        }, false);
+      try {
+        if (typeof apiWooAdmission === 'undefined') throw new Error('Admission API unavailable');
+        const status = await apiWooAdmission.run({ orderId });
+        if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+        const refreshedAt = new Date().toISOString();
+        if (status && (status.operational_state === 'awaiting_order_intake' || status.found === false || status.not_found === true)) {
+          admissionStatus = status.admission_stage ? status : null;
+          admissionPayload = { orderId, status: admissionStatus, awaitingReceipt: !admissionStatus, refreshedAt };
+        } else if (!status?.admission_stage) {
+          throw new Error('Missing admission response');
+        } else {
+          admissionStatus = status;
+          admissionPayload = { orderId, status, refreshedAt };
+        }
+      } catch (error) {
+        if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+        const refreshedAt = new Date().toISOString();
+        const message = String(error?.message || error || '');
+        const accessIssue = /unauthorized|forbidden|\b(401|403)\b/i.test(message);
+        const notFound = !accessIssue && /\b404\b|not[_\s-]?found|receipt[_\s-]?not[_\s-]?found/i.test(message);
+        if (notFound) {
+          admissionPayload = { orderId, status: null, awaitingReceipt: true, refreshedAt };
+        } else {
+          admissionPayload = {
+            orderId,
+            error: accessIssue
+              ? 'Admission access failed. Ask the Appsmith administrator to verify the admission datasource and operator access.'
+              : 'Admission backend unavailable. Refresh admission. Ask the administrator to check the admission datasource if it persists.',
+            refreshedAt
+          };
+        }
       }
+
+      if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+
+      let refreshedOrders = null;
+      if (!appsmith.store.woo_busy && typeof apiWooOrders !== 'undefined') {
+        try {
+          const response = await apiWooOrders.run();
+          if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+          if (Array.isArray(response?.orders)) {
+            refreshedOrders = response.orders;
+          }
+        } catch {
+          if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+        }
+      }
+
+      if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+
+      if (refreshedOrders) {
+        await storeValue('woo_orders', refreshedOrders);
+        const matched = refreshedOrders.find(r => String(r.order_id) === orderId);
+        if (matched) {
+          await storeValue('woo_order', matched);
+          const currentLineId = String(appsmith.store.woo_line_id || '');
+          if (currentLineId && !(matched.lines || []).some(l => String(l.line_id) === currentLineId)) {
+            await storeValue('woo_line_id', '');
+            await storeValue('woo_candidates', []);
+          }
+        }
+      }
+
+      if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+      await storeValue('woo_admission', admissionPayload, false);
+
+      if (this.isNonTerminalIntakeState()) {
+        if (fromPoll) {
+          const poll = appsmith.store.woo_admission_poll;
+          if (!poll || poll.orderId !== orderId || Date.now() >= poll.deadline) {
+            await this.stopAdmissionPolling();
+          }
+        } else {
+          await this.startAdmissionPolling();
+        }
+      } else {
+        await this.stopAdmissionPolling();
+      }
+      return admissionStatus;
     } finally {
       if (appsmith.store.woo_admission_loading?.token === token) {
-        await removeValue('woo_admission_loading');
+        if (typeof removeValue === 'function') {
+          await removeValue('woo_admission_loading');
+        } else {
+          await storeValue('woo_admission_loading', null, false);
+        }
       }
     }
   },
@@ -259,9 +445,8 @@ export default {
         try { await resetWidget('inpWooDecisionReason', true); } catch {}
         try { await resetWidget('inpWooDecisionRef', true); } catch {}
       }
-      const refreshed = await this.refreshAdmission();
-      if (refreshed?.fulfillment_prerequisites_verified && String(this.order().order_id) === orderId) {
-        await this.loadOrders();
+      if (String(this.order().order_id) === orderId) {
+        await this.refreshAdmission();
       }
       return result;
     } catch (error) {
@@ -320,28 +505,36 @@ export default {
     if (!this.order().order_id) return 'Choose a Woo order above.';
     const remaining = this.lines().reduce((n, l) => n + l.remaining, 0);
     const status = this.admission().status;
-    if (!this.order().confirmed && status && !status.fulfillment_prerequisites_verified) {
-      const op = this.operationalState();
+    const op = this.operationalState();
+    if (this.hasGenuineReviewMismatch()) {
+      const reasons = (this.order().review_reasons || ['Woo order differs from the MP ledger'])
+        .filter(r => r !== 'No matching MP intake order');
+      return `Administrator review required: ${(reasons.length ? reasons : ['Woo order differs from the MP ledger']).join('; ')}. Reconcile before assigning.`;
+    }
+    if (!this.order().confirmed) {
+      if (op === 'status_unavailable') {
+        return `Status unavailable: ${this.admission().error}`;
+      }
       if (op === 'decision_required') {
-        return `Decision required: ${status.blocker?.question || 'Review the business decision below before assigning products.'}`;
-      }
-      if (op === 'processing') {
-        return 'Processing: automatic admission is running. Refresh in a moment if assignment is not yet unlocked.';
-      }
-      if (op === 'automatic_retry_pending') {
-        return 'Automatic retry pending: a temporary error occurred. Existing holds and ERP documents are preserved.';
+        return `Operator decision required: ${status?.blocker?.question || 'Review the business decision below before assigning products.'}`;
       }
       if (op === 'administrator_review_required') {
-        return `Administrator review required: ${status.blocker?.explanation || status.summary || 'Review details below.'}`;
+        return `Administrator review required: ${status?.blocker?.explanation || status?.summary || 'Review details below.'}`;
       }
-      return 'Admission is pending. Review the status below before assigning products.';
+      if (op === 'automatic_retry_pending') {
+        return 'Processing order intake: temporary error occurred; automatic retry is pending while existing holds and ERP documents are preserved.';
+      }
+      if (op === 'processing_order_intake') {
+        return 'Processing order intake: automatic admission and inventory reservation are underway. Status refreshes automatically.';
+      }
+      if (op === 'awaiting_order_intake') {
+        return 'Awaiting order intake: waiting for the authenticated WooCommerce order receipt to reach MushroomProcess. Status refreshes automatically or click Refresh admission.';
+      }
+      if (op === 'ready_for_fulfillment') {
+        return 'Processing order intake: admission verified; refreshing order assignment eligibility.';
+      }
+      return 'Awaiting order intake: waiting for confirmed admission and inventory reservation before assigning products.';
     }
-    if (!this.order().confirmed && this.admission().error) return this.admission().error;
-    if (this.order().review_reasons?.includes('No matching MP intake order')) {
-      return 'Order intake review: No matching MP intake order. Refresh admission below to inspect status or any required decision.';
-    }
-    if (this.order().review_required) return `Order intake review: ${(this.order().review_reasons || ['Woo order differs from the MP ledger']).join('; ')}. Correct or reconcile intake before assigning.`;
-    if (!this.order().confirmed) return 'Payment/accounting review pending. Product assignment is unavailable.';
     if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';
     return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. Ready for shipping, pickup or local delivery; carrier handoff is separate.';
   },
@@ -354,6 +547,7 @@ export default {
     if (response.truncated) showAlert('Showing the newest 100 Woo orders. Older orders remain accessible in WordPress.', 'info');
     const selected = response.orders.find(r => String(r.order_id) === String(this.order().order_id));
     await storeValue('woo_order', selected || {});
+    if (!selected) await this.stopAdmissionPolling();
     if (!selected || !(selected.lines || []).some(l => String(l.line_id) === String(appsmith.store.woo_line_id))) await storeValue('woo_line_id', '');
     await storeValue('woo_search_token', '', false);
     await storeValue('woo_candidates', []);
@@ -361,7 +555,11 @@ export default {
   },
   async selectOrder(row) {
     if (appsmith.store.woo_busy) return;
-    // Table selectedRow may omit nested line items; always resolve the complete record.
+    await this.stopAdmissionPolling();
+    const { seq, token } = this.nextAdmissionToken();
+    await storeValue('woo_admission_seq', seq, false);
+    await storeValue('woo_admission_token', token, false);
+    // Table selectedRow may omit nested line items; always resolve the complete record by stable order_id.
     const selected = this.orders().find(r => String(r.order_id) === String(row?.order_id));
     await storeValue('woo_order', selected || {});
     await storeValue('woo_line_id', '');
@@ -372,7 +570,9 @@ export default {
     try { await resetWidget('inpWooDecisionReason', true); } catch {}
     try { await resetWidget('inpWooDecisionRef', true); } catch {}
     try { await resetWidget('selWooDecision', true); } catch {}
-    if (selected?.order_id && !selected.confirmed) await this.refreshAdmission();
+    if (selected?.order_id && this.isCurrentAdmissionRequest(token, selected.order_id)) {
+      await this.refreshAdmission();
+    }
   },
   async selectLine(row) {
     if (appsmith.store.woo_busy) return;
@@ -460,6 +660,7 @@ export default {
   openOrder: async function () {
     const o = this.order();
     if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.', 'warning');
+    await this.stopAdmissionPolling();
     await storeValue('shipping_context', {site_key: o.site_key, order_id: String(o.order_id), method: o.delivery_method || 'shipping', order: o}, false);
     const rows = await qFulfillmentStage.run();
     const r = typeof rows?.[0]?.result === 'string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;

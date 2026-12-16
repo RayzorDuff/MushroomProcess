@@ -235,7 +235,7 @@ def render(original):
 
         # Add accessible tooltips to admission controls
         tooltips = {
-            "btnWooAdmissionRefresh": "Fetch the latest server-side admission status, amounts, and any required operational decision.",
+            "btnWooAdmissionRefresh": "Fetch the latest server-side admission status, order reservation eligibility, amounts, and any required operational decision.",
             "btnWooAdmissionRetry": "Safely requeue a paused receipt after a temporary error without duplicating ERP documents or stock holds.",
             "btnWooAdmissionSalesOrder": "Open the linked ERPNext Sales Order in a new tab.",
             "btnWooAdmissionSalesInvoice": "Open the linked ERPNext Sales Invoice in a new tab.",
@@ -320,6 +320,20 @@ def render(original):
             ),
         ]
         children.extend(new_widgets)
+
+        # Confirm #144/#170 table projection and static-tooltip invariants on Fulfillment
+        lines_tbl = by_name["tblWooLines"]
+        erp_col = lines_tbl["primaryColumns"]["erp_item_code"]
+        assert erp_col.get("isVisible") is False and erp_col.get("isCellVisible") is False, (
+            "tblWooLines.erp_item_code must stay hidden by default while keeping backing identity"
+        )
+        assert "erp_item_code" in lines_tbl["tableData"], "tblWooLines must retain backing erp_item_code identity"
+        orders_tbl = by_name["tblWooOrders"]
+        for raw_field in ("lines", "assigned_units", "shipping_address"):
+            assert raw_field not in orders_tbl["primaryColumns"], f"tblWooOrders must hide raw {raw_field}"
+            assert f"{raw_field}:" not in orders_tbl["tableData"], f"tblWooOrders tableData must exclude raw {raw_field}"
+        sel_dec = next(w for w in children if w["widgetName"] == "selWooDecision")
+        assert "{{" not in str(sel_dec.get("tooltip", "")), "selWooDecision.tooltip must remain static"
 
     # 5. Strict isolation checks: unrelated pages, actions, collections, datasources must be untouched.
     for before, after in zip(original["pageList"], app["pageList"]):
