@@ -41,6 +41,15 @@ for (const side of ['publishedPage', 'unpublishedPage']) {
   // Separate widgets preserve selection-specific explanations without feeding back into selWooDecision
   assert(widgets.btnWooDecisionSubmit.tooltip.includes('WooFulfillment.selectedDecisionTooltip()'));
   assert(widgets.txtWooDecisionHint.text.includes('WooFulfillment.decisionActionHint()'));
+  // #144/#170 table projection checks: hide internal erp_item_code and raw order payloads
+  const erpCol = widgets.tblWooLines.primaryColumns.erp_item_code;
+  assert.strictEqual(erpCol.isVisible, false, `${side} tblWooLines.erp_item_code must be hidden by default`);
+  assert.strictEqual(erpCol.isCellVisible, false, `${side} tblWooLines.erp_item_code cell must be hidden by default`);
+  assert(widgets.tblWooLines.tableData.includes('erp_item_code'), `${side} tblWooLines must retain backing erp_item_code identity`);
+  for (const rawField of ['lines', 'assigned_units', 'shipping_address']) {
+    assert(!(rawField in widgets.tblWooOrders.primaryColumns), `${side} tblWooOrders must hide raw ${rawField}`);
+    assert(!widgets.tblWooOrders.tableData.includes(`${rawField}:`), `${side} tblWooOrders tableData must omit raw ${rawField}`);
+  }
 }
 
 // Verify zero credentials/secrets or untrusted browser actor headers in Fulfillment actions
@@ -82,6 +91,7 @@ function makeHarness(userEmail) {
   let decisionPayload = null;
   let ordersLoaded = 0;
   let currentStatus = null;
+  const intervals = new Map();
 
   const context = {
     appsmith: { store, user: { email: userEmail, name: 'Test Operator' } },
@@ -89,6 +99,8 @@ function makeHarness(userEmail) {
     removeValue: async k => { delete store[k]; },
     resetWidget: async () => {},
     showAlert: (msg, level) => alerts.push({ msg, level }),
+    setInterval: (fn, ms, id) => { intervals.set(id, { fn, ms }); },
+    clearInterval: id => { intervals.delete(id); },
     selWooDecision: { selectedOptionValue: '' },
     inpWooDecisionReason: { text: '' },
     inpWooDecisionRef: { text: '' },
@@ -128,7 +140,7 @@ function makeHarness(userEmail) {
   );
   context.WooFulfillment = ui;
   return {
-    ui, store, context, alerts,
+    ui, store, context, alerts, intervals,
     setStatus: s => { currentStatus = s; },
     getDecisionPayload: () => decisionPayload,
     getOrdersLoaded: () => ordersLoaded,
@@ -205,24 +217,29 @@ const GIFT_STATUS = (authorized, actor) => ({
 });
 
 (async () => {
-  // Case A: Unauthorized cultivator sees business question & denial reason, cannot submit
+  // Case A: Unauthorized cultivator sees Operator decision required, business question & denial reason, cannot submit
   const cult = makeHarness('cultivator@danks.store');
   cult.setStatus(GIFT_STATUS(false, 'cultivator@danks.store'));
   await cult.ui.refreshAdmission();
   assert.strictEqual(cult.ui.operationalState(), 'decision_required');
+  assert.strictEqual(cult.ui.operationalLabel(), 'Operator decision required');
   assert.strictEqual(cult.ui.showDecisionPanel(), true);
   assert.strictEqual(cult.ui.hasActionableDecision(), true);
   cult.context.inpWooDecisionReason.text = 'Trying anyway';
   assert.strictEqual(cult.ui.canSubmitDecision(), false);
   assert(cult.ui.decisionActionHint().includes('owner or accounting'));
-  assert(cult.ui.admissionSummary().includes('Status: Decision required'));
+  assert(cult.ui.admissionSummary().includes('Status: Operator decision required'));
   assert(cult.ui.admissionSummary().includes('none (zero balance)'));
+  assert(cult.ui.admissionSummary().includes('Last refreshed:'));
+  assert(cult.ui.progress().includes('Operator decision required'));
   assert(cult.ui.decisionDetails().includes('Is this order a personal gift from the owner?'));
+  assert(!cult.intervals.has('woo-admission-poll'), 'Terminal decision_required stops automatic polling');
 
-  // Case B: Authorized owner approves gift -> submits exact revision/digest/policy -> resumes & reloads when ready
+  // Case B: Authorized owner approves gift -> submits exact revision/digest/policy -> coherent refresh unlocks order
   const owner = makeHarness('owner@danks.store');
   owner.setStatus(GIFT_STATUS(true, 'owner@danks.store'));
   await owner.ui.refreshAdmission();
+  assert.strictEqual(owner.getOrdersLoaded(), 1, 'Initial refreshAdmission coherently refreshes order list');
   assert.strictEqual(owner.ui.canSubmitDecision(), false, 'Reason < 3 chars blocks submit');
   owner.context.inpWooDecisionReason.text = 'Personal holiday gift';
   owner.context.inpWooDecisionRef.text = 'MEMO-401';
@@ -261,8 +278,10 @@ const GIFT_STATUS = (authorized, actor) => ({
   await owner.ui.submitDecision();
   assert.strictEqual('actor' in sentBody, false, 'Browser must not submit untrusted actor claim');
   assert.strictEqual(owner.ui.operationalState(), 'ready_for_fulfillment');
-  assert.strictEqual(owner.getOrdersLoaded(), 1, 'Reloads order list once ready for fulfillment');
+  assert.strictEqual(owner.ui.operationalLabel(), 'Ready for fulfillment');
+  assert.strictEqual(owner.getOrdersLoaded(), 2, 'submitDecision performs one coherent refresh (no duplicate reload)');
   assert.strictEqual(owner.store.woo_order.confirmed, true, 'Order now unlocked for cultivator assignment');
+  assert(!owner.intervals.has('woo-admission-poll'), 'Polling stops once ready for fulfillment');
 
   // Case C: Administrator review required shows explanation and ZERO approval buttons
   const adminCase = makeHarness('owner@danks.store');
@@ -287,11 +306,14 @@ const GIFT_STATUS = (authorized, actor) => ({
   });
   await adminCase.ui.refreshAdmission();
   assert.strictEqual(adminCase.ui.operationalState(), 'administrator_review_required');
+  assert.strictEqual(adminCase.ui.operationalLabel(), 'Administrator review required');
+  assert(adminCase.ui.progress().includes('Administrator review required'));
   assert.strictEqual(adminCase.ui.hasActionableDecision(), false);
   assert.strictEqual(adminCase.ui.canSubmitDecision(), false);
   assert(adminCase.ui.decisionDetails().includes('Guided approval is disabled'));
+  assert(!adminCase.intervals.has('woo-admission-poll'), 'Terminal administrator_review_required stops polling');
 
-  // Case D: Processing and Automatic retry pending states render cleanly
+  // Case D: Automatic retry pending renders Processing order intake and bounded polling stops on 60s timeout
   const retryCase = makeHarness('cultivator@danks.store');
   retryCase.setStatus({
     event_id: 'd'.repeat(64),
@@ -305,8 +327,17 @@ const GIFT_STATUS = (authorized, actor) => ({
     blocker: { code: 'routine_financial_retry', category: 'automatic_retry', title: 'Temporary error', explanation: 'Retrying automatically.', allowed_decisions: [] },
   });
   await retryCase.ui.refreshAdmission();
-  assert.strictEqual(retryCase.ui.operationalLabel(), 'Automatic retry pending');
-  assert(retryCase.ui.progress().includes('Automatic retry pending'));
+  assert.strictEqual(retryCase.ui.operationalState(), 'automatic_retry_pending');
+  assert.strictEqual(retryCase.ui.operationalLabel(), 'Processing order intake');
+  assert(retryCase.ui.progress().includes('Processing order intake'));
+  assert(retryCase.ui.progress().includes('automatic retry'));
+  assert(retryCase.intervals.has('woo-admission-poll'), 'automatic_retry_pending starts bounded polling');
+  // Simulate 60s deadline expiry -> pollAdmission stops polling without issuing another API call
+  const loadedBeforeTimeout = retryCase.getOrdersLoaded();
+  retryCase.store.woo_admission_poll.deadline = Date.now() - 1;
+  await retryCase.intervals.get('woo-admission-poll').fn();
+  assert(!retryCase.intervals.has('woo-admission-poll'), 'Polling stops cleanly after 60s timeout');
+  assert.strictEqual(retryCase.getOrdersLoaded(), loadedBeforeTimeout, 'Expired poll does not fire extra requests');
 
   // Case E: Stale revision 409 error triggers warning alert and refreshes admission
   const staleCase = makeHarness('owner@danks.store');
@@ -320,7 +351,123 @@ const GIFT_STATUS = (authorized, actor) => ({
   assert.strictEqual(refreshCount, 1, 'Refreshes admission after 409 stale rejection');
   assert(staleCase.alerts.some(a => a.level === 'warning' && a.msg.includes('changed')));
 
-  console.log('Guided admission decisions UI & security smoke tests passed.');
+  // Case F: Stale table (confirmed: false, No matching MP intake order) + ready admission panel resolved coherently in ONE refreshAdmission()
+  const staleTable = makeHarness('cultivator@danks.store');
+  staleTable.store.woo_line_id = '5001';
+  assert.strictEqual(staleTable.ui.canAssign(), false, 'Stale unconfirmed table blocks assignment before refresh');
+  assert.strictEqual(staleTable.ui.operationalLabel(), 'Awaiting order intake');
+  staleTable.setStatus({
+    event_id: 'f'.repeat(64),
+    revision: 102,
+    delivery: 'done',
+    admission_stage: 'fulfillment',
+    operational_state: 'ready_for_fulfillment',
+    summary: 'Order admission is complete and inventory reservation is confirmed.',
+    inventory: { reservation_confirmed: true },
+    erp_links: { sales_order: true, sales_invoice: true, payment_entry: true },
+    fulfillment_prerequisites_verified: true,
+    blocker: null,
+  });
+  await staleTable.ui.refreshAdmission();
+  assert.strictEqual(staleTable.getOrdersLoaded(), 1, 'Single refreshAdmission() also refreshes order table');
+  assert.strictEqual(staleTable.store.woo_order.confirmed, true);
+  assert.strictEqual(staleTable.store.woo_order.review_required, false);
+  assert.strictEqual(staleTable.ui.operationalLabel(), 'Ready for fulfillment');
+  assert.strictEqual(staleTable.ui.canAssign(), true, 'Assignment unlocks coherently after single refreshAdmission()');
+  assert(staleTable.ui.admissionSummary().includes('Status: Ready for fulfillment'));
+  assert(staleTable.ui.admissionSummary().includes('Last refreshed:'));
+
+  // Case G: API unavailable renders Status unavailable and stops polling
+  const downCase = makeHarness('cultivator@danks.store');
+  downCase.context.apiWooAdmission.run = async () => { throw new Error('HTTP 503 Service Unavailable'); };
+  await downCase.ui.refreshAdmission();
+  assert.strictEqual(downCase.ui.operationalState(), 'status_unavailable');
+  assert.strictEqual(downCase.ui.operationalLabel(), 'Status unavailable');
+  assert(downCase.ui.admissionSummary().includes('Status: Status unavailable'));
+  assert(downCase.ui.admissionSummary().includes('Last refreshed:'));
+  assert(downCase.ui.progress().includes('Status unavailable'));
+  assert.strictEqual(downCase.ui.canAssign(), false);
+  assert(!downCase.intervals.has('woo-admission-poll'), 'Polling stops on Status unavailable');
+
+  // Case H: Selected-order switch mid-refresh discards stale responses for previous order (both admission and orders)
+  const switchCase = makeHarness('cultivator@danks.store');
+  const order401 = { ...switchCase.store.woo_order, order_id: '401' };
+  const order402 = {
+    order_id: '402',
+    site_key: 'danks.store',
+    confirmed: true,
+    review_required: false,
+    review_reasons: [],
+    lines: [{ line_id: '5002', name: 'Dried Blue Oyster 1 oz', quantity: 2 }],
+    assigned_units: [],
+  };
+  switchCase.store.woo_orders = [order401, order402];
+  switchCase.store.woo_order = order401;
+  let releaseOrdersFor401;
+  let ordersCall = 0;
+  switchCase.context.apiWooAdmission.run = async ({ orderId }) => ({
+    admission_stage: orderId === '401' ? 'operator_decision' : 'fulfillment',
+    operational_state: orderId === '401' ? 'decision_required' : 'ready_for_fulfillment',
+    summary: `Status for ${orderId}`,
+    fulfillment_prerequisites_verified: orderId === '402',
+    inventory: { reservation_confirmed: orderId === '402' },
+    erp_links: { sales_order: orderId === '402', sales_invoice: orderId === '402', payment_entry: orderId === '402' },
+  });
+  switchCase.context.apiWooOrders.run = async () => {
+    ordersCall++;
+    if (ordersCall === 1) {
+      return new Promise(resolve => { releaseOrdersFor401 = resolve; });
+    }
+    return { orders: [order401, order402] };
+  };
+  const pending401 = switchCase.ui.refreshAdmission();
+  await new Promise(r => setImmediate(r));
+  await switchCase.ui.selectOrder({ order_id: '402' });
+  assert.strictEqual(switchCase.store.woo_order.order_id, '402');
+  assert.strictEqual(switchCase.store.woo_admission.orderId, '402');
+  // Resolve delayed apiWooOrders response from order 401; must NOT clobber order 402
+  releaseOrdersFor401({ orders: [{ ...order401, confirmed: false }] });
+  await pending401;
+  assert.strictEqual(switchCase.store.woo_order.order_id, '402', 'Delayed apiWooOrders for 401 must not overwrite selected order 402');
+  assert.strictEqual(switchCase.store.woo_admission.orderId, '402', 'Delayed admission for 401 must not overwrite order 402');
+  assert.strictEqual(switchCase.ui.operationalLabel(), 'Ready for fulfillment');
+
+  // Case I: Static DAG check on all WooFulfillment JSObject methods (Appsmith rejects any JSObject method cycle)
+  {
+    const uiObj = makeHarness('cultivator@danks.store').ui;
+    const methodNames = Object.keys(uiObj).filter(k => typeof uiObj[k] === 'function');
+    const adj = new Map();
+    for (const name of methodNames) {
+      const src = uiObj[name].toString();
+      const deps = new Set();
+      for (const target of methodNames) {
+        if (new RegExp(`(?:this|WooFulfillment)\\.${target}\\b`).test(src)) {
+          deps.add(target);
+        }
+      }
+      adj.set(name, [...deps]);
+    }
+    const state = new Map(); // 0=unvisited, 1=visiting, 2=done
+    const stack = [];
+    function dfs(node) {
+      state.set(node, 1);
+      stack.push(node);
+      for (const nxt of (adj.get(node) || [])) {
+        if (state.get(nxt) === 1) {
+          const cycle = [...stack.slice(stack.indexOf(nxt)), nxt].join(' -> ');
+          assert.fail(`Cyclic JSObject method dependency detected: ${cycle}`);
+        }
+        if (!state.get(nxt)) dfs(nxt);
+      }
+      stack.pop();
+      state.set(node, 2);
+    }
+    for (const name of methodNames) {
+      if (!state.get(name)) dfs(name);
+    }
+  }
+
+  console.log('Guided admission decisions, coherent refresh, 6-state wording & security smoke tests passed.');
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;
