@@ -334,7 +334,10 @@ export default {
       } catch (error) {
         if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
         const refreshedAt = new Date().toISOString();
-        const message = String(error?.message || error || '');
+        const statusCode = typeof apiWooAdmission !== 'undefined' ? String(apiWooAdmission?.responseMeta?.statusCode || '') : '';
+        const respData = typeof apiWooAdmission !== 'undefined' ? apiWooAdmission?.data : null;
+        const bodyDetail = typeof respData === 'string' ? respData : (respData ? JSON.stringify(respData) : '');
+        const message = [String(error?.message || error || ''), statusCode, bodyDetail].filter(Boolean).join(' ');
         const accessIssue = /unauthorized|forbidden|\b(401|403)\b/i.test(message);
         const notFound = !accessIssue && /\b404\b|not[_\s-]?found|receipt[_\s-]?not[_\s-]?found/i.test(message);
         if (notFound) {
