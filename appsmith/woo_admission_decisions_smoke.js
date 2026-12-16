@@ -432,6 +432,41 @@ const GIFT_STATUS = (authorized, actor) => ({
   assert.strictEqual(switchCase.store.woo_admission.orderId, '402', 'Delayed admission for 401 must not overwrite order 402');
   assert.strictEqual(switchCase.ui.operationalLabel(), 'Ready for fulfillment');
 
+  // Case I: Static DAG check on all WooFulfillment JSObject methods (Appsmith rejects any JSObject method cycle)
+  {
+    const uiObj = makeHarness('cultivator@danks.store').ui;
+    const methodNames = Object.keys(uiObj).filter(k => typeof uiObj[k] === 'function');
+    const adj = new Map();
+    for (const name of methodNames) {
+      const src = uiObj[name].toString();
+      const deps = new Set();
+      for (const target of methodNames) {
+        if (new RegExp(`(?:this|WooFulfillment)\\.${target}\\b`).test(src)) {
+          deps.add(target);
+        }
+      }
+      adj.set(name, [...deps]);
+    }
+    const state = new Map(); // 0=unvisited, 1=visiting, 2=done
+    const stack = [];
+    function dfs(node) {
+      state.set(node, 1);
+      stack.push(node);
+      for (const nxt of (adj.get(node) || [])) {
+        if (state.get(nxt) === 1) {
+          const cycle = [...stack.slice(stack.indexOf(nxt)), nxt].join(' -> ');
+          assert.fail(`Cyclic JSObject method dependency detected: ${cycle}`);
+        }
+        if (!state.get(nxt)) dfs(nxt);
+      }
+      stack.pop();
+      state.set(node, 2);
+    }
+    for (const name of methodNames) {
+      if (!state.get(name)) dfs(name);
+    }
+  }
+
   console.log('Guided admission decisions, coherent refresh, 6-state wording & security smoke tests passed.');
 })().catch(err => {
   console.error(err);

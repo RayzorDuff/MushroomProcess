@@ -135,11 +135,12 @@ export default {
     if (appsmith.store.woo_busy || appsmith.store.woo_decision_busy) return;
     if (appsmith.store.woo_admission_loading?.orderId === orderId) return;
     try {
-      await this.refreshAdmission({ silent: true, fromPoll: true });
+      await this.fetchAdmissionAndOrders({ silent: true });
     } catch {
       return this.stopAdmissionPolling();
     }
-    if (String(this.order().order_id || '') !== orderId || !this.isNonTerminalIntakeState()) {
+    const after = appsmith.store.woo_admission_poll;
+    if (!after || after.orderId !== orderId || Date.now() >= after.deadline || String(this.order().order_id || '') !== orderId || !this.isNonTerminalIntakeState()) {
       return this.stopAdmissionPolling();
     }
   },
@@ -301,14 +302,13 @@ export default {
     }
     return lines.join('\n');
   },
-  async refreshAdmission(opts) {
+  async fetchAdmissionAndOrders(opts) {
     const orderId = String(this.order().order_id || '');
     if (!/^[1-9][0-9]{0,18}$/.test(orderId)) {
       await this.stopAdmissionPolling();
-      return;
+      return { completed: false, orderId, admissionStatus: null };
     }
     const silent = !!opts?.silent;
-    const fromPoll = !!opts?.fromPoll;
     const { seq, token } = this.nextAdmissionToken();
     await storeValue('woo_admission_seq', seq, false);
     await storeValue('woo_admission_token', token, false);
@@ -320,7 +320,7 @@ export default {
       try {
         if (typeof apiWooAdmission === 'undefined') throw new Error('Admission API unavailable');
         const status = await apiWooAdmission.run({ orderId });
-        if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+        if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
         const refreshedAt = new Date().toISOString();
         if (status && (status.operational_state === 'awaiting_order_intake' || status.found === false || status.not_found === true)) {
           admissionStatus = status.admission_stage ? status : null;
@@ -332,7 +332,7 @@ export default {
           admissionPayload = { orderId, status, refreshedAt };
         }
       } catch (error) {
-        if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+        if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
         const refreshedAt = new Date().toISOString();
         const message = String(error?.message || error || '');
         const accessIssue = /unauthorized|forbidden|\b(401|403)\b/i.test(message);
@@ -350,22 +350,22 @@ export default {
         }
       }
 
-      if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+      if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
 
       let refreshedOrders = null;
       if (!appsmith.store.woo_busy && typeof apiWooOrders !== 'undefined') {
         try {
           const response = await apiWooOrders.run();
-          if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+          if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
           if (Array.isArray(response?.orders)) {
             refreshedOrders = response.orders;
           }
         } catch {
-          if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+          if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
         }
       }
 
-      if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+      if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
 
       if (refreshedOrders) {
         await storeValue('woo_orders', refreshedOrders);
@@ -380,22 +380,9 @@ export default {
         }
       }
 
-      if (!this.isCurrentAdmissionRequest(token, orderId)) return;
+      if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
       await storeValue('woo_admission', admissionPayload, false);
-
-      if (this.isNonTerminalIntakeState()) {
-        if (fromPoll) {
-          const poll = appsmith.store.woo_admission_poll;
-          if (!poll || poll.orderId !== orderId || Date.now() >= poll.deadline) {
-            await this.stopAdmissionPolling();
-          }
-        } else {
-          await this.startAdmissionPolling();
-        }
-      } else {
-        await this.stopAdmissionPolling();
-      }
-      return admissionStatus;
+      return { completed: true, orderId, admissionStatus };
     } finally {
       if (appsmith.store.woo_admission_loading?.token === token) {
         if (typeof removeValue === 'function') {
@@ -405,6 +392,23 @@ export default {
         }
       }
     }
+  },
+  async refreshAdmission(opts) {
+    const result = await this.fetchAdmissionAndOrders(opts);
+    if (!result?.completed) return;
+    if (this.isNonTerminalIntakeState()) {
+      if (opts?.fromPoll) {
+        const poll = appsmith.store.woo_admission_poll;
+        if (!poll || poll.orderId !== result.orderId || Date.now() >= poll.deadline) {
+          await this.stopAdmissionPolling();
+        }
+      } else {
+        await this.startAdmissionPolling();
+      }
+    } else {
+      await this.stopAdmissionPolling();
+    }
+    return result.admissionStatus;
   },
   async submitDecision() {
     if (!this.canSubmitDecision()) {
