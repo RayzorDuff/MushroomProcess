@@ -27,7 +27,7 @@ export default {
   },
   orderData() {
     const context = this.context(), box = this.box();
-    return String(box.external_order_id || context.order_id) === String(context.order_id) ? context.order || {} : {};
+    return String(box.external_order_id || context.order_id) === String(context.order_id || context.last_order_id) ? context.order || {} : {};
   },
   scope() {
     const {site_key, order_id} = this.context();
@@ -183,7 +183,7 @@ export default {
     if (blocker) return blocker;
     return this.context().order_id
       ? 'Show all packages awaiting this fulfillment stage, regardless of which order you were previously working on.'
-      : 'Currently showing the facility queue for all orders. Click to refresh.';
+      : (this.context().last_order_id ? 'Return to order #' + this.context().last_order_id : 'Currently showing the facility queue for all orders. Click to refresh.');
   },
   scopeSummary() {
     const context = this.context();
@@ -580,7 +580,7 @@ export default {
       'Order: ' + (box.external_order_id || this.context().order_id || 'Select an order') +
         (billing ? ' · Billing customer: ' + billing : '') +
         (recipient ? ' · Shipping recipient: ' + recipient : ''),
-      'Box: ' + (box.reference || 'Select a box') + (box.method ? ' · ' + this.words(box.method) : ''),
+      'Box: ' + (box.reference || 'Select a box') + (box.method ? ' · Saved method: ' + this.words(box.method) : ''),
       'Woo checkout: ' + (box.details?.checkout_service || order.checkout_service || 'Unavailable'),
       ...(box.method === 'shipping'
         ? ['Carrier service: ' + this.serviceName(box.service) + (box.tracking ? ' · Tracking ' + box.tracking : ''),
@@ -617,7 +617,7 @@ export default {
       }
       if (['create', 'add_units'].includes(action)) await removeValue('shipping_selected_units');
       await this.refresh();
-      if (action === 'prepare' || action === 'create') await this.resetPackage();
+      if (['prepare', 'create', 'change_method'].includes(action)) await this.resetPackage();
       if (action === 'quote' || action === 'reopen') await resetWidget('chkShipApproval', true);
       if (['quote', 'approve', 'cancel'].includes(action)) await this.startCarrierRefresh();
       else if (['prepare', 'reopen', 'release_box'].includes(action)) await this.stopCarrierRefresh();
@@ -677,7 +677,17 @@ export default {
       return this.action('internal_label', {kind: action === 'local_label' ? 'local_delivery' : 'test'});
     }
     if (action === 'change_method') {
-      return this.action(action, {method: selOperationalMethod.selectedOptionValue, reason: inpShipNote.text});
+      const box = this.box(), method = selOperationalMethod.selectedOptionValue;
+      const reason = inpShipNote.text.trim();
+      const key = JSON.stringify([this.scope(), box.id, box.method, method, reason]);
+      const pending = appsmith.store.shipping_method_confirmation;
+      if (pending?.key !== key || pending.until < Date.now()) {
+        await storeValue('shipping_method_confirmation', {key, until: Date.now() + 30000}, false);
+        return showAlert('Order #' + box.external_order_id + ' · ' + box.reference + ' — change ' +
+          this.words(box.method) + ' to ' + this.words(method) + '? Click Change box method again within 30 seconds to confirm.', 'warning');
+      }
+      await removeValue('shipping_method_confirmation');
+      return this.action(action, {method, reason});
     }
     if (['note', 'cancel', 'accept_variance', 'release_box'].includes(action)) return this.note(action);
     if (['quote', 'print', 'reopen'].includes(action)) return this.action(action);
@@ -723,7 +733,7 @@ export default {
     await this.stopCarrierRefresh();
     const ctx = this.context();
     const siteKey = ctx.site_key || this.readiness().allowed_site_key || 'danks.store';
-    await storeValue('shipping_context', {...ctx, site_key: siteKey, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
+    await storeValue('shipping_context', {...ctx, site_key: siteKey, last_order_id: ctx.order_id || '', order_id: ctx.order_id ? '' : (ctx.last_order_id || '')}, false);
     return this.refresh();
   },
   async stage(page) {

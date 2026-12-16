@@ -27,7 +27,7 @@ export default {
   },
   orderData() {
     const context = this.context(), box = this.box();
-    return String(box.external_order_id || context.order_id) === String(context.order_id) ? context.order || {} : {};
+    return String(box.external_order_id || context.order_id) === String(context.order_id || context.last_order_id) ? context.order || {} : {};
   },
   scope() {
     const {site_key, order_id} = this.context();
@@ -58,7 +58,7 @@ export default {
     if (blocker) return blocker;
     return this.context().order_id
       ? 'Show all packages awaiting this fulfillment stage, regardless of which order you were previously working on.'
-      : 'Currently showing the facility queue for all orders. Click to refresh.';
+      : (this.context().last_order_id ? 'Return to order #' + this.context().last_order_id : 'Currently showing the facility queue for all orders. Click to refresh.');
   },
   scopeSummary() {
     const context = this.context();
@@ -343,7 +343,7 @@ export default {
       'Order: ' + (box.external_order_id || this.context().order_id || 'Select an order') +
         (billing ? ' · Billing customer: ' + billing : '') +
         (recipient ? ' · Shipping recipient: ' + recipient : ''),
-      'Box: ' + (box.reference || 'Select a box') + (box.method ? ' · ' + this.words(box.method) : ''),
+      'Box: ' + (box.reference || 'Select a box') + (box.method ? ' · Saved method: ' + this.words(box.method) : ''),
       'Carrier service: ' + this.serviceName(box.service) + (box.tracking ? ' · Tracking ' + box.tracking : ''),
       ...(box.tracking_status && box.tracking_status !== 'none'
         ? ['Carrier tracking status: ' + this.words(box.tracking_status) +
@@ -450,7 +450,7 @@ export default {
   async facility() {
     const ctx = this.context();
     const siteKey = ctx.site_key || this.readiness().allowed_site_key || 'danks.store';
-    await storeValue('shipping_context', {...ctx, site_key: siteKey, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
+    await storeValue('shipping_context', {...ctx, site_key: siteKey, last_order_id: ctx.order_id || '', order_id: ctx.order_id ? '' : (ctx.last_order_id || '')}, false);
     const rows = await this.refresh();
     try { await CarrierPickup.refresh(true); } catch (_) {}
     return rows;

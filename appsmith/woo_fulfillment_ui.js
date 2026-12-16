@@ -507,8 +507,13 @@ export default {
         };
       });
   },
-  canAssign() { return !!this.order().confirmed && this.line().remaining > 0 && !appsmith.store.woo_busy && !this.order().review_required; },
+  selectionChanged() {
+    const id = typeof tblWooOrders !== 'undefined' && tblWooOrders.selectedRow?.order_id;
+    return !!id && String(id) !== String(this.order().order_id);
+  },
+  canAssign() { return !this.selectionChanged() && !!this.order().confirmed && this.line().remaining > 0 && !appsmith.store.woo_busy && !this.order().review_required; },
   progress() {
+    if (this.selectionChanged()) return 'Loaded order #' + this.order().order_id + ' differs from the highlighted row. Select the intended order again.';
     if (!this.order().order_id) return 'Choose a Woo order above.';
     const remaining = this.lines().reduce((n, l) => n + l.remaining, 0);
     const status = this.admission().status;
@@ -639,9 +644,10 @@ export default {
     return this.assign(this.parseCode(value));
   },
   async assign(code) {
-    if (!this.canAssign()) return;
+    if (!this.canAssign()) return showAlert('Select a confirmed order and a line with remaining units.', 'warning');
     const order = this.order(), line = this.line();
     const productCode = this.parseCode(code || tblWooCandidates.selectedRow?.product_code);
+    if (!productCode) return showAlert('Scan a product QR code or select available stock.', 'warning');
     const method = selWooMethod.selectedOptionValue;
     if (!['shipping', 'pickup', 'local_delivery'].includes(method)) throw new Error('Select the delivery method.');
     await storeValue('woo_search_token', '', false);
@@ -662,9 +668,14 @@ export default {
       await resetWidget('inpWooScan', true);
       showAlert(`${productCode} assigned. MP stock updated; delivery remains separate.`, 'success');
       return response;
+    } catch (error) {
+      showAlert('Assignment could not be verified. Refresh order #' + order.order_id +
+        ' and check assigned units, item and stock availability before rescanning.', 'error');
+      throw error;
     } finally { await storeValue('woo_busy', false); }
   },
   openOrder: async function () {
+    if (this.selectionChanged()) return showAlert('Select the intended order again.', 'warning');
     const o = this.order();
     if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.', 'warning');
     await this.stopAdmissionPolling();
