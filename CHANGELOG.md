@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Discover reviewed forward PostgreSQL migrations and matching isolated tests; verify installed state before applying, including manually applied migration 092.
+
 - Enlarge the order number and recipient address on newly generated local delivery labels with migration 092. Existing print receipts stay unchanged.
 
 - Clarify package readiness, confirm audited method changes, restore order scope from facility queues and flag assignment failures.

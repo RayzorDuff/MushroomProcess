@@ -1,9 +1,9 @@
 name: Shipping isolated acceptance
 on:
   pull_request:
-    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/shipping_carrier_ops.js', 'appsmith/shipping_delivery_ops.js', 'appsmith/shipping_operations_smoke.js', 'appsmith/carrier_pickup.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'scripts/deploy_latest_migrations.sh', 'scripts/tests/test_deploy_latest_migrations.py', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/shipping_carrier_ops.js', 'appsmith/shipping_delivery_ops.js', 'appsmith/shipping_operations_smoke.js', 'appsmith/carrier_pickup.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
   push:
-    paths: ['schema/pgsql/**', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/shipping_carrier_ops.js', 'appsmith/shipping_delivery_ops.js', 'appsmith/shipping_operations_smoke.js', 'appsmith/carrier_pickup.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
+    paths: ['schema/pgsql/**', 'scripts/deploy_latest_migrations.sh', 'scripts/tests/test_deploy_latest_migrations.py', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/shipping_carrier_ops.js', 'appsmith/shipping_delivery_ops.js', 'appsmith/shipping_operations_smoke.js', 'appsmith/carrier_pickup.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
 permissions:
   contents: read
 jobs:
@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           for f in schema/pgsql/0*.sql; do
             case "$f" in
-              *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql|*078_shipping_carrier_scope.sql|*080_catalog_tax_readiness.sql|*081_catalog_tax_commit.sql|*082_catalog_activation_upsert.sql|*083_catalog_tax_revocation.sql|*084_shipping_unit_display_size.sql|*085_production_shipping_policy.sql|*086_production_carrier_pickup.sql|*088_shipping_policy_readonly_and_roles.sql|*089_usps_tracking_and_custody.sql|*090_bulk_manual_custody_confirmation.sql|*091_method_specific_fulfillment_milestones.sql|*092_local_delivery_label.sql) continue ;;
+              *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql|*078_shipping_carrier_scope.sql|*080_catalog_tax_readiness.sql|*081_catalog_tax_commit.sql|*082_catalog_activation_upsert.sql|*083_catalog_tax_revocation.sql|*084_shipping_unit_display_size.sql|*085_production_shipping_policy.sql|*086_production_carrier_pickup.sql|*/08[89]_*.sql|*/09[0-9]_*.sql) continue ;;
             esac
             psql -X -v ON_ERROR_STOP=1 -f "$f"
           done
@@ -141,15 +141,20 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/086_production_carrier_pickup.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/078_shipping_carrier_scope.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/066_shipping_verify_roles.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/088_shipping_policy_readonly_and_roles.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/089_usps_tracking_and_custody.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/089_shipping_tracking_grants.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/090_bulk_manual_custody_confirmation.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/091_method_specific_fulfillment_milestones.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/092_local_delivery_label.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/088_shipping_policy_readonly_and_roles.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/089_usps_tracking_and_custody.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/090_bulk_manual_custody_confirmation.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/091_method_specific_fulfillment_milestones.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/092_local_delivery_label.sql
+      - name: Discover and deploy forward migrations against isolated PostgreSQL
+        env:
+          MP_DOCKER_DIRECT: '1'
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/tests -p test_deploy_latest_migrations.py -v
+          args=(--container '${{ job.services.postgres.id }}' --database commerce_test --user commerce_test --reviewed-direct-login off)
+          bash scripts/deploy_latest_migrations.sh "${args[@]}" --dry-run
+          bash scripts/deploy_latest_migrations.sh "${args[@]}"
+          # A complete rerun must recognize every installed migration.
+          bash scripts/deploy_latest_migrations.sh "${args[@]}" | tee /tmp/mp-migration-rerun.log
+          grep -E 'DEPLOY_LATEST_MIGRATIONS_OK: .* applied=0 ' /tmp/mp-migration-rerun.log
+          bash scripts/deploy_latest_migrations.sh --test-plan > /tmp/mp-migration-tests
+          while IFS= read -r test; do
+            psql -X -v ON_ERROR_STOP=1 -f "$test"
+          done < /tmp/mp-migration-tests
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/066_shipping_verify_roles.sql

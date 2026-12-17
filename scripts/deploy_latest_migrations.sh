@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# Idempotent operator helper to bring an existing MushroomProcess PostgreSQL database
-# current with reviewed Release B migrations (088 through 091, skipping unused 087)
-# and associated restricted grants, followed by role verification.
-#
-# Safe and repeatable on existing production databases: detects already-applied
-# migrations via live PostgreSQL catalog inspection and only executes missing steps
-# in reviewed dependency order. Never replays historical pre-088 migrations.
+# Discover reviewed forward upgrades and their state checks; never replay a baseline.
 set -euo pipefail
+export LC_ALL=C
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCHEMA_DIR="$ROOT/schema/pgsql"
@@ -15,6 +10,7 @@ DATABASE="${MP_PG_DATABASE:-mushroomprocess_bridge}"
 PG_USER="${MP_PG_USER:-}"
 DRY_RUN=0
 SKIP_VERIFY=0
+TEST_PLAN=0
 REVIEWED_DIRECT_LOGIN="on"
 
 usage() {
@@ -28,6 +24,7 @@ Options:
   --reviewed-direct-login MODE  Value for 066_shipping_verify_roles.sql (on|off, default: on)
   --skip-verify                 Skip 066/074 role verification scripts
   --dry-run                     Inspect applied state and print pending migrations without executing
+  --test-plan                   List matching isolated regression tests (no database access)
 EOF
   exit 2
 }
@@ -40,6 +37,7 @@ while [[ $# -gt 0 ]]; do
     --reviewed-direct-login) REVIEWED_DIRECT_LOGIN="$2"; shift 2 ;;
     --skip-verify) SKIP_VERIFY=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --test-plan) TEST_PLAN=1; shift ;;
     -h|--help) usage ;;
     *) echo "Unknown option: $1" >&2; usage ;;
   esac
@@ -53,9 +51,9 @@ fi
 psql_query() {
   local sql="$1"
   if [[ -n "$PG_USER" ]]; then
-    "${DOCKER[@]}" exec "$CONTAINER" psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$DATABASE" -Atc "$sql" </dev/null
+    "${DOCKER[@]}" exec "$CONTAINER" psql -X -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$DATABASE" -Atc "$sql" </dev/null
   else
-    "${DOCKER[@]}" exec "$CONTAINER" sh -c 'psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "$1" -Atc "$2"' _ "$DATABASE" "$sql" </dev/null
+    "${DOCKER[@]}" exec "$CONTAINER" sh -c 'psql -X -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "$1" -Atc "$2"' _ "$DATABASE" "$sql" </dev/null
   fi
 }
 
@@ -63,11 +61,91 @@ psql_file() {
   local file="$1"
   shift
   if [[ -n "$PG_USER" ]]; then
-    "${DOCKER[@]}" exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 "$@" -U "$PG_USER" -d "$DATABASE" < "$file"
+    "${DOCKER[@]}" exec -i "$CONTAINER" psql -X -v ON_ERROR_STOP=1 "$@" -U "$PG_USER" -d "$DATABASE" < "$file"
   else
-    "${DOCKER[@]}" exec -i "$CONTAINER" sh -c 'u="${POSTGRES_USER:-postgres}"; db="$1"; shift; exec psql -v ON_ERROR_STOP=1 "$@" -U "$u" -d "$db"' _ "$DATABASE" "$@" < "$file"
+    "${DOCKER[@]}" exec -i "$CONTAINER" sh -c 'u="${POSTGRES_USER:-postgres}"; db="$1"; shift; exec psql -X -v ON_ERROR_STOP=1 "$@" -U "$u" -d "$db"' _ "$DATABASE" "$@" < "$file"
   fi
 }
+
+# 086 is the established installed baseline, not a version ceiling. Historical
+# data loads/backfills remain explicit operations, not forward upgrades.
+# Every new numbered root migration must ship a same-name state check and test.
+# Auxiliary operator SQL is opt-in by a same-name state check, not by numbering.
+CHECK_DIR="$SCHEMA_DIR/operations/upgrade_checks"
+shopt -s nullglob
+MIGRATIONS=()
+TESTS=()
+declare -A SEEN=()
+reviewed_file() {
+  local path="$1"
+  [[ -f "$path" && -s "$path" && ! -L "$path" ]] || {
+    echo "Missing or invalid required file: $path" >&2; exit 1;
+  }
+  git -C "$ROOT" ls-files --error-unmatch -- "${path#"$ROOT/"}" >/dev/null 2>&1 || {
+    echo "Untracked upgrade input: $path" >&2; exit 1;
+  }
+}
+add_migration() {
+  local path="$1" stem="${1##*/}" check test
+  [[ "$stem" =~ ^[0-9]{3}_[a-zA-Z0-9_]+\.sql$ ]] || {
+    echo "Invalid migration name: $stem" >&2; exit 1;
+  }
+  if [[ -n "${SEEN[$stem]:-}" ]]; then
+    echo "Ambiguous migration name: $stem" >&2; exit 1
+  fi
+  SEEN[$stem]=1
+  check="$CHECK_DIR/$stem"
+  reviewed_file "$path"
+  reviewed_file "$check"
+  MIGRATIONS+=("$stem|${path#"$SCHEMA_DIR/"}")
+  if [[ "$path" == "$SCHEMA_DIR/$stem" ]]; then
+    test="$SCHEMA_DIR/tests/$stem"
+    reviewed_file "$test"
+    TESTS+=("${test#"$ROOT/"}")
+  fi
+}
+# Refuse changed tracked inputs and unreviewed new files. Never run a glob of
+# historical tables, seeds, rollback scripts or arbitrary operational grants.
+git -C "$ROOT" diff --quiet HEAD -- schema/pgsql scripts/deploy_latest_migrations.sh || {
+  echo "Tracked upgrade inputs differ from HEAD; use a reviewed clean checkout." >&2; exit 1;
+}
+for path in "$SCHEMA_DIR"/[0-9][0-9][0-9]_*.sql; do
+  stem="${path##*/}"
+  number="${stem:0:3}"
+  (( 10#$number >= 88 )) || continue
+  case "$stem" in
+    100_load.sql|124_operator_identity_backfill_and_review_integration.sql) continue ;;
+  esac
+  add_migration "$path"
+done
+for check in "$CHECK_DIR"/*.sql; do
+  stem="${check##*/}"
+  if [[ -f "$SCHEMA_DIR/operations/$stem" ]]; then
+    add_migration "$SCHEMA_DIR/operations/$stem"
+  elif [[ -z "${SEEN[$stem]:-}" ]]; then
+    echo "Orphan or historical upgrade state check: $stem" >&2; exit 1
+  fi
+done
+(( ${#MIGRATIONS[@]} > 0 )) || { echo "No reviewed upgrades found" >&2; exit 1; }
+# Numeric prefix, root before auxiliary grants for the same number, then filename.
+mapfile -t MIGRATIONS < <(
+  for entry in "${MIGRATIONS[@]}"; do
+    stem="${entry%%|*}"
+    rel="${entry#*|}"
+    rank=0; [[ "$rel" != operations/* ]] || rank=1
+    printf '%s|%s|%s\n' "${stem:0:3}" "$rank" "$entry"
+  done | sort | cut -d '|' -f3-
+)
+if (( TEST_PLAN )); then
+  printf '%s\n' "${TESTS[@]}" | sort
+  exit 0
+fi
+
+# One deployment invocation per canonical repository checkout. Each migration
+# must additionally retain its database-side prerequisite/locking contract.
+lock_dir="$(git -C "$ROOT" rev-parse --absolute-git-dir)"
+exec 9>"$lock_dir/mp-upgrade.lock"
+flock -n 9 || { echo "Another migration deployment is running" >&2; exit 1; }
 
 echo "==> [1/4] Verifying PostgreSQL container and Release B baseline (086)"
 if ! "${DOCKER[@]}" inspect --format '{{.State.Running}}' "$CONTAINER" | grep -qx true; then
@@ -81,48 +159,63 @@ if [[ "$baseline_ok" != "true" ]]; then
 fi
 echo "  BASELINE_086_OK: container=$CONTAINER database=$DATABASE"
 
-# Ordered reviewed Release B migrations (087 is intentionally unused)
-MIGRATIONS=(
-  "088_shipping_policy_readonly_and_roles.sql|SELECT (strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'IF act = ''status'' THEN') > 0 AND strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'IF act = ''status'' THEN') < strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'INSERT INTO public.mp_shipping_carrier_config'))::text;"
-  "089_usps_tracking_and_custody.sql|SELECT (to_regprocedure('public.mp_shipping_tracking_worker(jsonb)') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mp_shipping_boxes' AND column_name='handover_source') AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mp_shipping_boxes' AND column_name='delivered_source') AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mp_shipping_boxes' AND column_name='tracking_status'))::text;"
-  "operations/089_shipping_tracking_grants.sql|SELECT ((NOT has_function_privilege('public', 'public.mp_shipping_tracking_worker(jsonb)', 'EXECUTE')) AND (NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_shipping_worker') OR has_function_privilege('mp_shipping_worker', 'public.mp_shipping_tracking_worker(jsonb)', 'EXECUTE')))::text;"
-  "090_bulk_manual_custody_confirmation.sql|SELECT (to_regprocedure('public.mp_shipping_bulk_handover(jsonb)') IS NOT NULL)::text;"
-  "091_method_specific_fulfillment_milestones.sql|SELECT (to_regprocedure('public.mp_shipping_box_milestone(public.mp_shipping_boxes)') IS NOT NULL)::text;"
-)
 
-echo "==> [2/4] Verifying migration file integrity"
+echo "==> [2/4] Reviewing discovered migrations and isolated regression tests"
 for entry in "${MIGRATIONS[@]}"; do
-  rel="${entry%%|*}"
+  rel="${entry#*|}"
   path="$SCHEMA_DIR/$rel"
-  if [[ ! -f "$path" || ! -s "$path" || -L "$path" ]]; then
-    echo "Missing or invalid migration file: $path" >&2
-    exit 1
-  fi
   digest="$(sha256sum "$path" | awk '{print $1}')"
   echo "  FILE_OK: $rel (sha256:${digest:0:12})"
 done
+for test in "${TESTS[@]}"; do
+  echo "  ISOLATED_TEST: $test (not executed on deployment target)"
+done
 
-echo "==> [3/4] Checking and applying pending migrations in reviewed order"
+state() {
+  local path="$1"
+  # Probe in a read-only transaction and require exactly one recognized result.
+  local result
+  result="$(psql_file <(printf 'BEGIN READ ONLY;\n'; cat "$path"; printf '\nROLLBACK;\n') -qAt)" || return 1
+  # psql -c can emit transaction command tags; ignore only exact known tags.
+  result="$(printf '%s\n' "$result" | sed '/^BEGIN$/d; /^ROLLBACK$/d')"
+  case "$result" in applied|pending|unknown) printf '%s\n' "$result" ;;
+    *) echo "Invalid migration state output: $path" >&2; return 1 ;;
+  esac
+}
+
+echo "==> [3/4] Checking and applying reviewed forward migrations"
 applied_count=0
 skipped_count=0
+pending_count=0
 for entry in "${MIGRATIONS[@]}"; do
-  rel="${entry%%|*}"
-  probe="${entry#*|}"
+  stem="${entry%%|*}"
+  rel="${entry#*|}"
   path="$SCHEMA_DIR/$rel"
-  already="$(psql_query "$probe")"
-  if [[ "$already" == "true" ]]; then
-    echo "  ALREADY_APPLIED: $rel"
-    skipped_count=$((skipped_count + 1))
+  check="$CHECK_DIR/$stem"
+  if (( DRY_RUN && pending_count )); then
+    echo "  DEFERRED_CHECK (earlier pending prerequisite): $rel"
     continue
   fi
+  already="$(state "$check")"
+  case "$already" in
+    applied)
+      echo "  ALREADY_APPLIED: $rel"
+      skipped_count=$((skipped_count + 1))
+      continue ;;
+    unknown)
+      echo "UNKNOWN MIGRATION STATE: $rel; investigate installed schema" >&2
+      exit 1 ;;
+    pending) ;;
+  esac
   if (( DRY_RUN )); then
     echo "  PENDING (dry-run): $rel"
+    pending_count=$((pending_count + 1))
     continue
   fi
   echo "  APPLYING: $rel"
   psql_file "$path"
-  post="$(psql_query "$probe")"
-  if [[ "$post" != "true" ]]; then
+  post="$(state "$check")"
+  if [[ "$post" != "applied" ]]; then
     echo "MIGRATION VERIFICATION FAILED after applying $rel" >&2
     exit 1
   fi
@@ -164,6 +257,11 @@ else
   psql_file "$verify_dir/066_shipping_verify_roles.sql" -v "worker_login_profile=$profile"
   psql_file "$verify_dir/074_catalog_verify_roles.sql"
   echo "  ROLE_VERIFICATION_OK"
+fi
+
+if (( DRY_RUN )); then
+  echo "DEPLOY_LATEST_MIGRATIONS_PLAN_OK: pending_first=$pending_count (no database writes)"
+  exit 0
 fi
 
 echo "DEPLOY_LATEST_MIGRATIONS_OK: database=$DATABASE applied=$applied_count already_applied=$skipped_count rev=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"

@@ -1,0 +1,2 @@
+-- Return exactly one state for the installed migration.
+SELECT CASE WHEN (((NOT has_function_privilege('public', 'public.mp_shipping_tracking_worker(jsonb)', 'EXECUTE')) AND (NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_shipping_worker') OR has_function_privilege('mp_shipping_worker', 'public.mp_shipping_tracking_worker(jsonb)', 'EXECUTE')))::text) = 'true' THEN 'applied' ELSE 'pending' END;
