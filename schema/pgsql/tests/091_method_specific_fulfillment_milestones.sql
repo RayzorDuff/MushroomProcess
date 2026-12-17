@@ -83,6 +83,18 @@ BEGIN
         EXCEPTION WHEN raise_exception THEN
             IF SQLERRM NOT LIKE 'Shipment changed.%' THEN RAISE; END IF;
         END;
+    FOR v_res IN SELECT * FROM (VALUES ('{"expected_method":"local_delivery","method":"pickup"}'::jsonb),
+             ('{"expected_method":"pickup","method":"local_delivery"}'::jsonb)) as cases(packet)
+    LOOP
+      PERFORM public.mp_shipping_action(jsonb_build_object('provider','woocommerce','site_key','danks.store',
+         'external_order_id','991001','operator','op@test','id',v_b_local,'action','change_method',
+         'reason','Confirmed fixture change') || v_res);
+      IF NOT EXISTS (SELECT 1 FROM mp_shipping_boxes WHERE id=v_b_local AND method=v_res->>'method')
+        OR NOT EXISTS (SELECT 1 FROM mp_commerce_inventory_assignments WHERE reference=v_ref_local
+             AND delivery_method=v_res->>'method')
+        OR NOT EXISTS (SELECT 1 FROM mp_shipping_audit WHERE box_id=v_b_local AND action='change_method'
+             AND detail->>'previous_method'=v_res->>'expected_method') THEN RAISE EXCEPTION 'missing method audit'; END IF;
+    END LOOP;
     END IF;
 
     v_b_pickup := (public.mp_shipping_action(jsonb_build_object('provider','woocommerce','site_key','danks.store','external_order_id','991002','operator','op@test','method','pickup','action','create','reference','MFM-PICKUP-1','references',jsonb_build_array(v_ref_pickup)))->>'id')::uuid;

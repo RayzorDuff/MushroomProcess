@@ -1,4 +1,4 @@
--- Change only newly generated internal delivery labels. Keep existing PDF receipts.
+-- Bind method changes under lock and update future labels. Preserve existing PDF receipts.
 BEGIN;
 SET LOCAL lock_timeout='10s';
 SELECT pg_advisory_xact_lock(520052);
@@ -17,13 +17,19 @@ BEGIN
      IS DISTINCT FROM 'e0ff974f29c974faeb8c7accd2c2c59fd1dbaa1c3242f7c4e38abf320838d5e0'
  THEN RAISE EXCEPTION 'Unexpected renderer or shipping RPC. Verify migrations through 091.'; END IF;
 
+ -- Avoid the 091 PL/pgSQL row variable named a in the assignment update.
+ action_sql:=replace(action_sql,E'UPDATE public.mp_commerce_inventory_assignments a\n   SET delivery_method=next_method',
+                     E'UPDATE public.mp_commerce_inventory_assignments AS assigned\n   SET delivery_method=next_method');
+ action_sql:=replace(action_sql,'WHERE u.box_id=b.id AND (a.provider,a.site_key,a.reference)',
+                     'WHERE u.box_id=b.id AND (assigned.provider,assigned.site_key,assigned.reference)');
  -- Check the confirmed selection under the existing row lock.
  EXECUTE replace(action_sql, $anchor$IF act='change_method' THEN$anchor$, $guard$IF act='change_method' THEN
   IF b.method IS DISTINCT FROM p->>'expected_method'
      OR b.external_order_id IS DISTINCT FROM p->>'external_order_id'
      OR b.provider IS DISTINCT FROM p->>'provider' THEN
    RAISE EXCEPTION 'Shipment changed. Reload and confirm the method again.';
-  END IF;$guard$);
+  END IF;
+  p:=p || jsonb_build_object('previous_method', b.method);$guard$);
  updated:=replace(original,'FOREACH line IN ARRAY lines LOOP',$layout$
  IF kind='local_delivery' THEN
   -- Keep routing information above the barcode. Put box identifiers below it.
