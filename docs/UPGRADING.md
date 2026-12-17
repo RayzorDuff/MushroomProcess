@@ -11,9 +11,43 @@ A source checkout is separate from database migration, application import, workf
 5. Apply only genuinely missing reviewed migrations and grants in their dependency order. Unknown signatures or partial installation require protected-clone investigation or a forward correction.
 6. Update existing Appsmith/n8n identities through the supported import mechanism, preserving private bindings. Run the [Appsmith datasource deployment gate](operations/application-maintenance.md#deployment-gate-evidence) before import and publication. Cold-load/read first; enable affected writers only after scoped acceptance.
 
-The baseline modules and `100_load.sql` are not incremental upgrade commands. `021_personnel_reviews.sql` contains destructive rebuild statements; it must not be replayed over existing personnel data. Both `051_*` migrations retain their full names. The `064_woo_inventory_assignment.sql` migration clones guarded installed dispatch definitions and creates history tables; do not rerun it when assignment objects already exist. The old deployment helper is not a generic upgrade installer.
+The baseline modules and `100_load.sql` are not incremental upgrade commands. `021_personnel_reviews.sql` contains destructive rebuild statements; it must not be replayed over existing personnel data. Both `051_*` migrations retain their full names. The `064_woo_inventory_assignment.sql` migration clones guarded installed dispatch definitions and creates history tables; do not rerun it when assignment objects already exist. The routine deployment helper discovers guarded forward upgrades from the established 086 baseline; it never replays earlier migrations.
 
 Review grant files under `schema/pgsql/operations/` and `schema/pgsql/ops/` with the actual existing role names. Invoker rights require both function execution and appropriate underlying rights. Never grant to PUBLIC or invent a role from a historical example.
+
+## Routine PostgreSQL upgrades (086 baseline and later)
+
+From a reviewed clean canonical checkout, after backup and pausing affected writers:
+
+```bash
+bash scripts/deploy_latest_migrations.sh --dry-run
+bash scripts/deploy_latest_migrations.sh
+```
+
+The helper discovers numbered root SQL files starting at 088 (087 is reserved),
+excluding the historical 100 data loader and 124 backfill. Each must have a
+same-name state query in `schema/pgsql/operations/upgrade_checks/` and
+a same-name SQL regression under `schema/pgsql/tests/`. A reviewed auxiliary
+operations migration is discovered only if it has a same-name state query.
+Roots precede auxiliary operations at the same number. Do not add a second root
+migration at the same number unless lexicographic order is intended.
+
+State queries execute in a read-only transaction and return exactly one of
+`applied`, `pending` or `unknown`. A pending migration must enforce its own
+prerequisites and transaction/locking contract. A missing check/test, dirty or
+untracked input, unknown state or failed postcheck stops the upgrade. A later
+migration that supersedes an earlier definition must update the earlier check
+to recognize the reviewed successor, never simply mark it applied. This is
+catalog-based verification, not a historical migration ledger. Dry-run stops
+evaluating dependent states after the first missing prerequisite and lists
+remaining checks as deferred.
+
+The helper prints discovered regression tests but does not execute fixture
+mutations on production. `--test-plan` lists their paths without connecting to
+the database. Shipping CI applies the discovered upgrades on isolated PostgreSQL
+and executes the discovered regressions after all upgrades, then verifies a
+second upgrade is a no-op. The existing restricted-role verifiers still run at
+deployment time.
 
 ## Commerce migration order
 
