@@ -679,7 +679,10 @@ export default {
     if (action === 'change_method') {
       const box = this.box(), method = selOperationalMethod.selectedOptionValue;
       const reason = inpShipNote.text.trim();
-      const key = JSON.stringify([this.scope(), box.id, box.method, method, reason]);
+      const context = this.context();
+      const target = {id: box.id, site_key: context.site_key, external_order_id: box.external_order_id || context.order_id,
+        expected_method: box.method, method, reason};
+      const key = JSON.stringify([this.scope(), target]);
       const pending = appsmith.store.shipping_method_confirmation;
       if (pending?.key !== key || pending.until < Date.now()) {
         await storeValue('shipping_method_confirmation', {key, until: Date.now() + 30000}, false);
@@ -687,7 +690,9 @@ export default {
           this.words(box.method) + ' to ' + this.words(method) + '? Click Change box method again within 30 seconds to confirm.', 'warning');
       }
       await removeValue('shipping_method_confirmation');
-      return this.action(action, {method, reason});
+      if (key !== JSON.stringify([this.scope(), target]) || this.box().id !== target.id ||
+          this.box().method !== target.expected_method) throw new Error('Selection changed. Confirm again.');
+      return this.action(action, target);
     }
     if (['note', 'cancel', 'accept_variance', 'release_box'].includes(action)) return this.note(action);
     if (['quote', 'print', 'reopen'].includes(action)) return this.action(action);

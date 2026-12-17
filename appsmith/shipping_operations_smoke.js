@@ -107,6 +107,8 @@ async function main() {
   assert.equal(calls.length, 2);
   await shipping.run('change_method', 'preparation');
   assert.equal(calls[2].method, 'pickup');
+  assert.equal(calls[2].expected_method, 'shipping');
+  assert.equal(calls[2].id, shipping.box().id);
   assert.equal(calls[2].reason, 'Synthetic reason');
   appsmith.store.shipping_preparation_loading = {scope: shipping.scope(), token: 'busy'};
   assert.match(shipping.issue('create', 'preparation'), /Wait/);

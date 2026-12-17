@@ -73,6 +73,18 @@ BEGIN
     v_ref_ship := public.mp_commerce_assign_inventory('{"provider":"woocommerce","site_key":"danks.store","external_order_id":"991003","operator":"op@test","method":"shipping","line_id":"1","product_code":"PROD-MFM-SHIP"}')->>'reference';
 
     v_b_local := (public.mp_shipping_action(jsonb_build_object('provider','woocommerce','site_key','danks.store','external_order_id','991001','operator','op@test','method','local_delivery','action','create','reference','MFM-LOCAL-1','references',jsonb_build_array(v_ref_local)))->>'id')::uuid;
+    -- After 092 a stale confirmed method must fail under the box lock.
+    IF position('expected_method' in pg_get_functiondef('public.mp_shipping_action(jsonb)'::regprocedure))>0 THEN
+        BEGIN
+            PERFORM public.mp_shipping_action(jsonb_build_object('provider','woocommerce','site_key','danks.store',
+                'external_order_id','991001','operator','op@test','id',v_b_local,'action','change_method',
+                'expected_method','shipping','method','pickup','reason','stale selection'));
+            RAISE EXCEPTION 'Stale change accepted';
+        EXCEPTION WHEN raise_exception THEN
+            IF SQLERRM NOT LIKE 'Shipment changed.%' THEN RAISE; END IF;
+        END;
+    END IF;
+
     v_b_pickup := (public.mp_shipping_action(jsonb_build_object('provider','woocommerce','site_key','danks.store','external_order_id','991002','operator','op@test','method','pickup','action','create','reference','MFM-PICKUP-1','references',jsonb_build_array(v_ref_pickup)))->>'id')::uuid;
     v_b_ship := (public.mp_shipping_action(jsonb_build_object('provider','woocommerce','site_key','danks.store','external_order_id','991003','operator','op@test','method','shipping','action','create','reference','MFM-SHIP-1','references',jsonb_build_array(v_ref_ship)))->>'id')::uuid;
 
