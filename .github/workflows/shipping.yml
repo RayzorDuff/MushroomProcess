@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           for f in schema/pgsql/0*.sql; do
             case "$f" in
-              *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql|*078_shipping_carrier_scope.sql|*080_catalog_tax_readiness.sql|*081_catalog_tax_commit.sql|*082_catalog_activation_upsert.sql|*083_catalog_tax_revocation.sql|*084_shipping_unit_display_size.sql|*085_production_shipping_policy.sql|*086_production_carrier_pickup.sql|*088_shipping_policy_readonly_and_roles.sql|*089_usps_tracking_and_custody.sql|*090_bulk_manual_custody_confirmation.sql|*091_method_specific_fulfillment_milestones.sql) continue ;;
+              *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql|*078_shipping_carrier_scope.sql|*080_catalog_tax_readiness.sql|*081_catalog_tax_commit.sql|*082_catalog_activation_upsert.sql|*083_catalog_tax_revocation.sql|*084_shipping_unit_display_size.sql|*085_production_shipping_policy.sql|*086_production_carrier_pickup.sql|*088_shipping_policy_readonly_and_roles.sql|*089_usps_tracking_and_custody.sql|*090_bulk_manual_custody_confirmation.sql|*091_method_specific_fulfillment_milestones.sql|*092_local_delivery_label.sql) continue ;;
             esac
             psql -X -v ON_ERROR_STOP=1 -f "$f"
           done
@@ -146,8 +146,10 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/089_shipping_tracking_grants.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/090_bulk_manual_custody_confirmation.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/091_method_specific_fulfillment_milestones.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/092_local_delivery_label.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/088_shipping_policy_readonly_and_roles.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/089_usps_tracking_and_custody.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/090_bulk_manual_custody_confirmation.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/091_method_specific_fulfillment_milestones.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/092_local_delivery_label.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/066_shipping_verify_roles.sql

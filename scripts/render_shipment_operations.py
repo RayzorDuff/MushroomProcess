@@ -274,8 +274,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             {'label': 'Manual carrier', 'value': 'MANUAL'},
         ]) + ' }}'
         bind(select, 'defaultOptionValue', 'ShippingOps.savedField("service")')
-        method = clone(select, page, 'selOperationalMethod', label='Operational fulfillment method',
-                       labelText='Operational fulfillment method', isVisible=True)
+        method = clone(select, page, 'selOperationalMethod', label='Proposed fulfillment method',
+                       labelText='Proposed fulfillment method', isVisible=True)
         method['dynamicBindingPathList'] = [
             entry for entry in method['dynamicBindingPathList'] if entry['key'] != 'isVisible'
         ]
@@ -456,7 +456,14 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         widget = named(children, name)
         bind(widget, 'onClick', f'ShippingOps.run("{action}", "{stage}")', 'dynamicTriggerPathList')
         bind(widget, 'isDisabled', f'!!ShippingOps.issue("{action}", "{stage}")')
+        if name == 'btnShipReopen':
+            widget['text'] = 'Reopen ready package for edits'
+        if name == 'btnShipRelease':
+            widget['text'] = 'Release unused box with reason'
+        if name == 'btnShipPrepare':
+            bind(widget, 'text', 'ShippingOps.box().method === "pickup" ? "Mark ready for customer pickup" : ShippingOps.box().method === "local_delivery" ? "Confirm address and mark ready for delivery" : "Save measured package and address"')
         if name == 'btnShipFacility':
+            bind(widget, 'text', 'ShippingOps.context().last_order_id && !ShippingOps.context().order_id ? "Return to order #" + ShippingOps.context().last_order_id : "Show facility queue for all orders"')
             bind(widget, 'tooltip', f'ShippingOps.facilityTooltip("{stage}")')
         else:
             bind(widget, 'tooltip', f'ShippingOps.issue("{action}", "{stage}")')

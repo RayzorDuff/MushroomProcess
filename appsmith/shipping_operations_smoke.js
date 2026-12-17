@@ -104,7 +104,11 @@ async function main() {
   assert.deepEqual(calls[1].references, ['two']);
   selOperationalMethod.selectedOptionValue = 'pickup';
   await shipping.run('change_method', 'preparation');
+  assert.equal(calls.length, 2);
+  await shipping.run('change_method', 'preparation');
   assert.equal(calls[2].method, 'pickup');
+  assert.equal(calls[2].expected_method, 'shipping');
+  assert.equal(calls[2].id, shipping.box().id);
   assert.equal(calls[2].reason, 'Synthetic reason');
   appsmith.store.shipping_preparation_loading = {scope: shipping.scope(), token: 'busy'};
   assert.match(shipping.issue('create', 'preparation'), /Wait/);
@@ -254,7 +258,7 @@ async function main() {
   assert.equal(appsmith.store.shipping_context.order_id, '');
   assert.equal(appsmith.store.shipping_context.last_order_id, '680');
   assert.match(carrierOps.scopeSummary(), /Facility queue \(all orders/);
-  assert.match(carrierOps.facilityTooltip('carrier'), /Currently showing the facility queue/);
+  assert.match(carrierOps.facilityTooltip('carrier'), /Return to order #680/);
 
   // Select eligible boxes across orders (secondBox has no postage -> excluded from eligible bulk selection)
   assert.deepEqual(carrierOps.eligibleBulkBoxes().map(b => b.id), ['box-a', 'box-order-2']);

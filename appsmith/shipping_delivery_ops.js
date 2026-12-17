@@ -27,7 +27,7 @@ export default {
   },
   orderData() {
     const context = this.context(), box = this.box();
-    return String(box.external_order_id || context.order_id) === String(context.order_id) ? context.order || {} : {};
+    return String(box.external_order_id || context.order_id) === String(context.order_id || context.last_order_id) ? context.order || {} : {};
   },
   scope() {
     const {site_key, order_id} = this.context();
@@ -59,7 +59,7 @@ export default {
     if (blocker) return blocker;
     return this.context().order_id
       ? 'Show all commercial shipping, local delivery, and customer pickup packages awaiting completion across every order.'
-      : 'Currently showing the facility queue for all orders. Click to refresh.';
+      : (this.context().last_order_id ? 'Return to order #' + this.context().last_order_id : 'Currently showing the facility queue for all orders. Click to refresh.');
   },
   scopeSummary() {
     const context = this.context();
@@ -109,7 +109,7 @@ export default {
     if (!this.listRows()?.length) return 'Package states could not be loaded. Refresh package states to retry.';
     const box = this.box();
     if (!box.id) {
-      return 'Select a package to start or complete local delivery, confirm customer pickup collection, or confirm commercial carrier delivery.';
+      return 'Draft packages stay in Shipment Preparation until marked ready. Shipping also requires carrier handover. Select an eligible package here.';
     }
     if (box.method === 'pickup') {
       if (box.delivered_at) return 'Customer pickup completed. No separate delivery confirmation is required.';
@@ -282,7 +282,7 @@ export default {
         (billing ? ' · Billing customer: ' + billing : '') +
         (recipient ? ' · ' + (box.method === 'pickup' ? 'Pickup contact: ' : 'Recipient: ') + recipient : ''),
       'Box: ' + (box.reference || 'Select a box') +
-        (box.method ? ' · ' + this.words(box.method) : '') +
+        (box.method ? ' · Saved method: ' + this.words(box.method) : '') +
         (box.id ? ' · ' + this.milestoneLabel(box) : ''),
       'Contents: ' + (contents.join('; ') || 'No units')
     ];
@@ -384,7 +384,7 @@ export default {
   async facility() {
     const ctx = this.context();
     const siteKey = ctx.site_key || this.readiness().allowed_site_key || 'danks.store';
-    await storeValue('shipping_context', {...ctx, site_key: siteKey, last_order_id: ctx.order_id || ctx.last_order_id || '', order_id: ''}, false);
+    await storeValue('shipping_context', {...ctx, site_key: siteKey, last_order_id: ctx.order_id || '', order_id: ctx.order_id ? '' : (ctx.last_order_id || '')}, false);
     return this.refresh();
   },
   async stage(page) {
