@@ -1,0 +1,2 @@
+-- Return exactly one state for the installed migration.
+SELECT CASE WHEN ((strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'IF act = ''status'' THEN') > 0 AND strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'IF act = ''status'' THEN') < strpos(pg_get_functiondef('public.mp_shipping_carrier_policy(jsonb)'::regprocedure), 'INSERT INTO public.mp_shipping_carrier_config'))::text) = 'true' THEN 'applied' ELSE 'pending' END;
