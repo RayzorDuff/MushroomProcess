@@ -22,6 +22,19 @@ BEGIN
             'Catalog operator JIT configuration missing';
     END IF;
 
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_proc
+        WHERE oid = to_regprocedure(
+            'public.mp_inventory_ecwid_order_units()'
+        )
+        AND 'jit=off' = ANY(proconfig)
+        AND pg_get_functiondef(oid) LIKE '%cached_specs%'
+        AND pg_get_functiondef(oid) LIKE '%cached_dispatches%'
+    ) THEN
+        RAISE EXCEPTION
+            'Historical inventory optimization missing';
+    END IF;
+
     FOREACH include_zero IN ARRAY ARRAY[false, true]
     LOOP
         result := public.mp_catalog_operator(
