@@ -746,11 +746,24 @@ pass, and the missing items are shown as text beside each section.
    When a draft already covers the specification, select that draft instead. To
    create another deliberately, check **Create another draft** and enter a reason.
 5. **Enter product information** under *Create New ERPNext + WooCommerce Products*:
-   public title (defaults to the ERP title, or item and strain), ERPNext Item Group,
-   reviewed price, currency (USD) and unit of measure (Nos). Weight is optional.
+   public title (defaults to the ERP title, or item and strain), reviewed price (a
+   positive number with at most two decimals), currency (USD) and unit of measure (Nos).
+   Weight in ounces is optional; when entered it must be positive.
+   **Choose the ERPNext Item Group** from the list. It lists ERPNext's leaf Item Groups as
+   last read by the catalog request worker; the status line beside it shows when they
+   were read, marks the list *stale* after 24 hours and says when it is unavailable. The
+   page preselects the group used by this mapping, by other products of the same
+   inventory item, or most often on the channel. Check **I confirm this ERPNext Item
+   Group**. If the group you need is missing or the list is stale, ask the RootedOps
+   operator to refresh it (`--refresh-item-groups`), then choose **Reload Item Groups**.
+   MushroomProcess refuses a group that is not in the latest list.
 6. Choose **Request New ERP + Woo Drafts**. MushroomProcess reserves the identities
    below and queues one creation request. Repeating the request while it is open
-   queues nothing new.
+   queues nothing new. The *request status* line below the buttons keeps the result: a
+   validation problem (*Not submitted*), a refused submission with its error, or the
+   queued request's ID and attempt, followed by its live status (queued, processing,
+   completed, outcome uncertain, failed or cancelled) and any worker error. The selected
+   mapping stays selected.
 7. **Run the catalog request worker.** It is not automatic. The RootedOps operator runs
    `scripts/commerce_catalog_requests.py` (see the RootedOps commerce guide). It creates
    the ERPNext Item and draft WooCommerce product (hidden unless another visibility was
@@ -815,6 +828,53 @@ To clean up duplicate drafts:
    and confirm the readiness panel allows abandonment.
 3. Enter a reason that names the kept mapping (for example, *Duplicate of mapping 87*),
    confirm, and choose **Abandon Draft**. Never delete mapping rows directly.
+
+A *disabled* mapping can also be abandoned when it never reached ERPNext or WooCommerce
+(see the next section) and has no pending shutdown.
+
+#### Disable a mapping that never reached WooCommerce (097)
+
+Disabling normally queues a remote shutdown: the mapping stays *Disable pending stock
+confirmation* until the stock publication reads zero stock back from WooCommerce. A
+mapping that never had a WooCommerce product can never be read back, so since migration
+097 **Disable Sellability** completes it at once when MushroomProcess can prove it is
+local only, and records that evidence in the mapping history.
+
+The evidence, shown as *Local-only evidence* in the readiness panel, requires all of:
+
+- the mapping is managed and has no WooCommerce product, variation or public URL;
+- no creation, link, read-back or editorial request was ever claimed, completed, pending
+  or uncertain;
+- it was never active and has no synchronization evidence;
+- it has no order history and no open orders, and no storefront visibility change was
+  sent;
+- no remote shutdown was ever claimed, completed or left uncertain.
+
+If any check fails, disabling keeps the normal remote shutdown and the stock publication
+stays fail closed.
+
+**Clear a stale shutdown.** A mapping disabled before 097 may still show *Stale shutdown:
+never reached WooCommerce*. The stock publication refuses to publish while any mapping
+has a pending shutdown, so this blocks stock publication (and checks that depend on it).
+Correct it only through the page, never by editing mapping rows or flags:
+
+1. Select the mapping and read the readiness panel. Confirm the stage is *Stale shutdown:
+   never reached WooCommerce* and every local-only evidence item is ✓. Compare the
+   mapping with ERPNext and WooCommerce: no Item or product should exist for its title,
+   SKU or source key.
+2. Enter a reason of at least ten characters (for example, *Never-linked draft; stale
+   shutdown from disable before 097*), check **I confirm this mapping never reached
+   ERPNext or WooCommerce** and choose **Clear Stale Shutdown**.
+3. MushroomProcess re-checks the evidence in the same transaction, cancels the
+   never-claimed shutdown request, clears the pending flag and records the reason,
+   operator, evidence and cancelled request in the mapping history. It refuses if
+   anything changed, if the shutdown was ever claimed, or if any evidence fails.
+4. Optionally abandon the mapping (above) if it is a duplicate.
+5. Ask the RootedOps operator to rerun the stock publication preview. It no longer
+   reports the mapping.
+
+A mapping that may exist remotely cannot be cleared this way: run the stock publication
+so it confirms zero stock, or investigate the remote product.
 
 #### Storefront visibility and direct purchase links (`094_catalog_visibility.sql`)
 
