@@ -492,22 +492,22 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.extend([inp_title, inp_cat, inp_price, inp_cur, inp_uom])
         row += 7
 
-        inp_nsku = mk('input', 'inpNewSku', row, 6, 0, 16, label='SKU override (optional)', labelText='SKU override (optional)', defaultText='', onTextChanged='', onSubmit='')
+        inp_nsku = mk('input', 'inpNewSku', row, 6, 0, 22, label='SKU override (optional)', labelText='SKU override (optional)', defaultText='', onTextChanged='', onSubmit='')
         bind_js(inp_nsku, 'placeholderText', 'CatalogMapping.readiness()?.identity?.suggested_sku || "Generated from item, strain and mapping"')
-        inp_nerp = mk('input', 'inpNewErpItem', row, 6, 16, 32, label='ERP Item override (optional)', labelText='ERP Item override (optional)', defaultText='', placeholderText='Same as SKU', onTextChanged='', onSubmit='')
-        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 32, 42, label='Weight (oz)', labelText='Weight (oz)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        sel_ptype = mk('select', 'selNewProductType', row, 6, 42, 54, label='Woo Product Type', labelText='Woo Product Type',
-                       defaultOptionValue='simple', onOptionChange='',
-                       sourceData=json.dumps([{'label': 'Simple product', 'value': 'simple'}, {'label': 'Variation', 'value': 'variation'}]))
-        inp_parent = mk('input', 'inpNewParentWooId', row, 6, 54, 64, label='Woo Parent ID', labelText='Woo Parent ID', defaultText='', placeholderText='Variations only', onTextChanged='', onSubmit='')
-        widgets.extend([inp_nsku, inp_nerp, inp_wt, sel_ptype, inp_parent])
+        inp_nerp = mk('input', 'inpNewErpItem', row, 6, 22, 44, label='ERP Item override (optional)', labelText='ERP Item override (optional)', defaultText='', placeholderText='Same as SKU', onTextChanged='', onSubmit='')
+        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 44, 64, label='Weight (oz, optional)', labelText='Weight (oz, optional)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
+        widgets.extend([inp_nsku, inp_nerp, inp_wt])
         row += 7
 
         action_buttons([
             ('btnCatRequestNew', 'Request New ERP + Woo Drafts', 'request_creation'),
             ('btnCatRetryRequest', 'Retry Failed Request', 'retry_request'),
-            ('btnCatCancelRequest', 'Cancel Pending Request', 'cancel_request'),
-        ], [(0, 22), (22, 43), (43, 64)])
+            ('btnCatCancelRequest', 'Cancel Request', 'cancel_request'),
+        ], [(0, 17), (17, 31), (31, 43)])
+        chk_remote = mk('checkbox', 'chkConfirmRemoteReviewed', row, 5, 43, 64,
+                        label='I checked ERPNext and Woo for the reserved SKU (stopped reconciliation only)',
+                        defaultCheckedState=False, onCheckChange='')
+        widgets.append(chk_remote)
         row += 6
 
         # Separate workflow: link products that already exist, then verify them remotely.
@@ -532,6 +532,10 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         action_buttons([
             ('btnCatLinkExisting', 'Save Link + Request Verification', 'request_link_verification'),
         ], [(0, 22)])
+        chk_skey = mk('checkbox', 'chkConfirmSourceKeyWrite', row, 5, 22, 64,
+                      label='Write the canonical source key to the Woo product if it has none',
+                      defaultCheckedState=False, onCheckChange='')
+        widgets.append(chk_skey)
         row += 6
 
         tax_title = mk('text', 'txtCatalogComplianceTitle', row, 4, 0, 64, text='Commercial Compliance (step 9)')

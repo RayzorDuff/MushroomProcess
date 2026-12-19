@@ -208,6 +208,11 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             self.assertEqual(options[0], {'label': 'Products only (no lots)', 'value': ''})
             self.assertTrue(all('lots + matching Products' in o['label'] for o in options[1:]))
             self.assertIn('Abandoned', w['selCatStatusFilter']['sourceData'])
+            for name in ('chkConfirmRemoteReviewed', 'chkConfirmSourceKeyWrite', 'chkConfirmAbandon', 'chkAllowDuplicateDraft'):
+                self.assertEqual(w[name]['type'], 'CHECKBOX_WIDGET', name)
+        js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        self.assertIn('packet.confirm_source_key_write = Boolean(chkConfirmSourceKeyWrite.isChecked)', js)
+        self.assertIn('packet.confirm_remote_reviewed = Boolean(chkConfirmRemoteReviewed.isChecked)', js)
 
 
 if __name__ == '__main__':

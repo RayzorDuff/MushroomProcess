@@ -122,6 +122,7 @@ export default {
       request_queued: 'Request queued for the catalog worker',
       request_processing: 'Catalog worker processing',
       request_uncertain: 'Outcome uncertain; worker will reconcile',
+      request_needs_review: 'Reconciliation stopped; review ERPNext and Woo',
       request_failed: 'Request failed',
       local_draft: 'Local draft',
       identities_unverified: 'Identities not verified',
@@ -138,7 +139,7 @@ export default {
     }
     if (!r) return 4;
     return {
-      local_draft: 5, request_failed: 6, request_queued: 7, request_processing: 7, request_uncertain: 7,
+      local_draft: 5, request_failed: 6, request_queued: 7, request_processing: 7, request_uncertain: 7, request_needs_review: 7,
       identities_unverified: 8, remote_review: 9, ready_to_activate: 11, ready_to_reenable: 11,
       active: 12, paused: 12, disable_pending: 12, abandoned: 4
     }[r.stage] || 4;
@@ -594,8 +595,7 @@ export default {
       price: (inpNewPrice.text || '').trim(),
       currency: (inpNewCurrency.text || 'USD').trim().toUpperCase(),
       weight_oz: (inpNewWeightOz.text || '').trim() || null,
-      product_type: selNewProductType.selectedOptionValue || 'simple',
-      parent_woo_id: (selNewProductType.selectedOptionValue === 'variation') ? ((inpNewParentWooId.text || '').trim() || null) : null
+      product_type: 'simple'
     };
   },
   createMissing() {
@@ -616,7 +616,6 @@ export default {
     if (!p.category) missing.push('ERPNext Item Group (category)');
     if (!/^[A-Z]{3}$/.test(p.currency)) missing.push('3-letter currency');
     if (p.weight_oz && !(Number(p.weight_oz) > 0)) missing.push('positive weight');
-    if (p.product_type === 'variation' && !/^[1-9][0-9]*$/.test(p.parent_woo_id || '')) missing.push('numeric Woo parent product ID');
     return missing;
   },
   createChecklist() {
@@ -628,7 +627,8 @@ export default {
     const head = 'Create New ERPNext + WooCommerce Products · ' +
       `SKU ${(inpNewSku.text || '').trim() || id.suggested_sku || '(generated)'} · ERP Item ${(inpNewErpItem.text || '').trim() || 'same as SKU'} · ` +
       `Source key ${id.suggested_source_key || id.source_key || '(generated)'} · Title "${this.productInput().public_title || '—'}"`;
-    return head + '\n' + (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Ready to request. Products are created as drafts; nothing is published or sold.');
+    return head + '\n' + (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Ready to request. A simple product is created as a draft; nothing is published or sold.') +
+      ' For a variation, create it in WooCommerce and use Link Existing.';
   },
   linkChecklist() {
     const m = this.selectedMapping();
@@ -639,7 +639,8 @@ export default {
     if (!(inpEditErpItem.text || '').trim()) missing.push('ERP Item code');
     const r = this.readiness();
     if (r && !r.can_request_link) missing.push(m.display_status === 'active' ? 'disable the active mapping first' : 'wait for the open request');
-    return 'Link Existing Products (separate workflow): entered identities are saved locally, then verified remotely by the catalog worker.\n' +
+    return 'Link Existing Products (separate workflow): entered identities are saved locally, then verified remotely by the catalog worker. ' +
+      'If the Woo product has no source key, the worker writes it only when you check the confirmation.\n' +
       (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Ready to save and request verification.');
   },
   draftRequestKey() {
@@ -690,7 +691,15 @@ export default {
       const q = r?.latest_request;
       if (!q) return 'There is no request to ' + (action === 'retry_request' ? 'retry.' : 'cancel.');
       if (action === 'retry_request' && !['failed', 'cancelled'].includes(q.status)) return 'Only a failed or cancelled request can be retried.';
-      if (action === 'cancel_request' && q.status !== 'pending') return 'Only a request that the worker has not claimed can be cancelled.';
+      if (action === 'cancel_request') {
+        if (q.status === 'uncertain' && r.stage === 'request_needs_review') {
+          if (!chkConfirmRemoteReviewed.isChecked) return 'Check ERPNext and WooCommerce for the reserved SKU and source key, then confirm.';
+        } else if (q.status === 'uncertain') {
+          return 'The worker is still reconciling this request; run it again instead of cancelling.';
+        } else if (q.status !== 'pending') {
+          return 'Only a request that the worker has not claimed can be cancelled.';
+        }
+      }
       return reason ? '' : 'Enter an operator review reason.';
     }
     if (['activate', 'disable', 'reenable'].includes(action)) {
@@ -773,6 +782,8 @@ export default {
       packet.expected_revision = m.revision;
     }
     if (action === 'abandon_draft') packet.confirm_abandon = Boolean(chkConfirmAbandon.isChecked);
+    if (action === 'cancel_request') packet.confirm_remote_reviewed = Boolean(chkConfirmRemoteReviewed.isChecked);
+    if (action === 'request_link_verification') packet.confirm_source_key_write = Boolean(chkConfirmSourceKeyWrite.isChecked);
     if (action === 'request_creation') packet.product = this.productInput();
     await storeValue('catalog_busy', true, false);
     if (action === 'preview') await storeValue('catalog_preview_loading', true, false);
@@ -794,6 +805,8 @@ export default {
       if (this.selectedMapping()) await this.loadDrilldown(false);
       await resetWidget('chkConfirmLiveImpact', true);
       await resetWidget('chkConfirmAbandon', true);
+      await resetWidget('chkConfirmRemoteReviewed', true);
+      await resetWidget('chkConfirmSourceKeyWrite', true);
       await resetWidget('inpCatReason', true);
       return result;
     } catch (error) {

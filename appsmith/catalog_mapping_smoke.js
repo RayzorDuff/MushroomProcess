@@ -160,6 +160,8 @@ const ctx = {
   inpNewParentWooId: { text: '' },
   chkAllowDuplicateDraft: { isChecked: false },
   chkConfirmAbandon: { isChecked: false },
+  chkConfirmRemoteReviewed: { isChecked: false },
+  chkConfirmSourceKeyWrite: { isChecked: false },
   selNewProductType: { selectedOptionValue: 'simple' },
   inpCatReason: { text: '' },
   chkConfirmLiveImpact: { isChecked: false },
@@ -353,6 +355,21 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
   assert.strictEqual(CatalogMapping.issue('cancel_request'), '');
   assert(CatalogMapping.createChecklist().includes('A request is already in progress.'));
 
+  // 13b. An uncertain request is reconciled by the worker; once it stops, cancel needs review.
+  readinessById[100] = { ...readinessById[100], stage: 'request_uncertain',
+    latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'uncertain', attempt: 1, reconcile_only: true } };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.issue('cancel_request').includes('still reconciling'));
+  readinessById[100] = { ...readinessById[100], stage: 'request_needs_review' };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.stageText().includes('Reconciliation stopped'));
+  assert(CatalogMapping.issue('cancel_request').includes('then confirm'));
+  ctx.chkConfirmRemoteReviewed.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('cancel_request'), '');
+  await CatalogMapping.run('cancel_request');
+  const cancel = actionCalls.filter(c => c.action === 'cancel_request').pop();
+  assert.deepStrictEqual({ id: cancel.request_id, c: cancel.confirm_remote_reviewed }, { id: 'r-1', c: true });
+
   // 14. A failed request can be retried with a reason.
   readinessById[100] = { ...readinessById[100], stage: 'request_failed',
     latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'failed', attempt: 1, error: 'product_invalid_sku' } };
@@ -371,10 +388,12 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
   ctx.inpEditErpItem.text = 'ERP-EXIST';
   assert(CatalogMapping.issue('request_link_verification').includes('numeric Woo product ID'));
   ctx.inpEditWooProductId.text = '4200';
+  ctx.chkConfirmSourceKeyWrite.isChecked = true;
   assert.strictEqual(CatalogMapping.issue('request_link_verification'), '');
   await CatalogMapping.run('request_link_verification');
   const link = actionCalls.filter(c => c.action === 'request_link_verification').pop();
-  assert.deepStrictEqual({ p: link.external_product_id, s: link.external_sku, e: link.erp_item_code }, { p: '4200', s: 'SKU-EXIST', e: 'ERP-EXIST' });
+  assert.deepStrictEqual({ p: link.external_product_id, s: link.external_sku, e: link.erp_item_code, w: link.confirm_source_key_write },
+    { p: '4200', s: 'SKU-EXIST', e: 'ERP-EXIST', w: true });
   assert(alerts[alerts.length - 1].msg.includes('NOT yet complete'));
   assert(!alerts.some(a => /Saved (link_existing|request_link_verification) successfully/.test(a.msg)));
 

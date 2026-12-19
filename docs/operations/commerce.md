@@ -747,8 +747,7 @@ pass, and the missing items are shown as text beside each section.
    create another deliberately, check **Create another draft** and enter a reason.
 5. **Enter product information** under *Create New ERPNext + WooCommerce Products*:
    public title (defaults to the ERP title, or item and strain), ERPNext Item Group,
-   reviewed price, currency (USD) and unit of measure (Nos). Weight is optional. For a
-   variation, enter the numeric Woo parent product ID.
+   reviewed price, currency (USD) and unit of measure (Nos). Weight is optional.
 6. Choose **Request New ERP + Woo Drafts**. MushroomProcess reserves the identities
    below and queues one creation request. Repeating the request while it is open
    queues nothing new.
@@ -785,12 +784,18 @@ reserved on the draft when the request is queued and stay the same on every retr
 | Request queued | Run the worker. **Cancel Pending Request** withdraws it before the worker claims it. |
 | Worker processing | Refresh shortly. |
 | Outcome uncertain; worker will reconcile | The worker stopped or lost a response. Run the worker again: it only searches by source key and SKU and never creates a second product. Do not resubmit. |
+| Reconciliation stopped; review ERPNext and Woo | The worker tried five times without a definite answer. Search ERPNext and WooCommerce for the reserved SKU and source key. Then check the confirmation, enter a reason and choose **Cancel Request**, and either **Retry Failed Request** (it searches before creating) or abandon the draft. |
 | Request failed | Read the error, correct the product information, then **Retry Failed Request** (same identities) or abandon the draft. |
+
+New products are created as simple products. To sell a variation, create it in WooCommerce
+and use **Link existing products**.
 
 **Link existing products** is a separate workflow for products that already exist in
 ERPNext and WooCommerce. Enter the existing SKU, numeric Woo product (and variation) ID,
 ERP Item code and, if known, the source key, then choose **Save Link + Request
-Verification**. The values are saved locally at once but are *not verified*: the
+Verification**. If the Woo product has no source key yet, check **Write the canonical
+source key** so the worker may add it; without that confirmation the link fails
+instead of changing the product. The values are saved locally at once but are *not verified*: the
 worker reads the Woo product and ERP Item and confirms they match before the panel
 reports them as verified. Editing linked identities later requires verification again.
 

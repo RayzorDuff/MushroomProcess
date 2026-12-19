@@ -188,6 +188,10 @@ BEGIN
   PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'request_creation', 'operator', 'wf-op',
     'ecommerce_id', ec_a, 'expected_revision', 1, 'product', jsonb_build_object('public_title', 'Lions Mane Grain Spawn',
     'price', '24.00')), 'An ERPNext Item Group%');
+  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'request_creation', 'operator', 'wf-op',
+    'ecommerce_id', ec_a, 'expected_revision', 1, 'product', jsonb_build_object('public_title', 'Lions Mane Grain Spawn',
+    'price', '24.00', 'category', 'Grain Spawn', 'product_type', 'variation', 'parent_woo_id', '4000')),
+    'New products are created as simple products%');
   res := public.mp_catalog_operator(jsonb_build_object('action', 'request_creation', 'operator', 'wf-op',
     'reason', 'New gourmet grain spawn listing', 'ecommerce_id', ec_a, 'expected_revision', 1,
     'product', jsonb_build_object('public_title', 'Lions Mane Grain Spawn - 3 lb', 'price', '24.00',
@@ -373,8 +377,27 @@ BEGIN
   END IF;
   PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'cancel_request', 'operator', 'wf-op',
     'request_id', req_c2), 'A reason is required to cancel%');
+  -- An uncertain request is reconciled at most five times, then needs a reviewed cancel.
+  UPDATE public.mp_catalog_requests SET status = 'uncertain', reconcile_only = true, reconcile_attempts = 2
+  WHERE request_id = req_c2;
+  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'cancel_request', 'operator', 'wf-op',
+    'request_id', req_c2, 'reason', 'Listing postponed', 'confirm_remote_reviewed', true),
+    'The catalog request worker is still reconciling this request (attempt 2 of 5)%');
+  UPDATE public.mp_catalog_requests SET reconcile_attempts = 5 WHERE request_id = req_c2;
+  IF public.mp_catalog_worker('{"action":"claim_request","mode":"reconcile","provider":"woocommerce","site_key":"danks.store"}'::jsonb) <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'Exhausted reconcile request was claimed again';
+  END IF;
+  ready := public.mp_catalog_operator(jsonb_build_object('action', 'readiness', 'ecommerce_id', ec_c));
+  IF ready->>'stage' <> 'request_needs_review' OR ready->>'next_action' NOT LIKE 'Automatic reconciliation stopped%' THEN
+    RAISE EXCEPTION 'Exhausted reconcile readiness wrong: %', ready;
+  END IF;
+  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'cancel_request', 'operator', 'wf-op',
+    'request_id', req_c2, 'reason', 'Listing postponed'), 'Confirm that ERPNext and WooCommerce were checked%');
   PERFORM public.mp_catalog_operator(jsonb_build_object('action', 'cancel_request', 'operator', 'wf-op',
-    'request_id', req_c2, 'reason', 'Listing postponed'));
+    'request_id', req_c2, 'reason', 'Checked Woo and ERP: no product exists', 'confirm_remote_reviewed', true));
+  IF (SELECT status FROM public.mp_catalog_requests WHERE request_id = req_c2) <> 'cancelled' THEN
+    RAISE EXCEPTION 'Reviewed cancel of an exhausted uncertain request failed';
+  END IF;
   res := public.mp_catalog_operator(jsonb_build_object('action', 'abandon_draft', 'operator', 'wf-op',
     'ecommerce_id', ec_c, 'expected_revision', pg_temp.rev(ec_c), 'reason', 'Listing postponed indefinitely',
     'confirm_abandon', true));

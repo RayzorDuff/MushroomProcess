@@ -149,7 +149,7 @@ BEGIN
   SELECT * INTO m FROM public.mp_catalog_mappings WHERE ecommerce_id = p_ec;
   SELECT * INTO lr FROM public.mp_catalog_requests
   WHERE ecommerce_id = p_ec AND request_kind IN ('create_new_product', 'link_existing')
-  ORDER BY created_at DESC LIMIT 1;
+  ORDER BY (status IN ('pending', 'claimed', 'uncertain')) DESC, created_at DESC, attempt DESC LIMIT 1;
   open_req := EXISTS (SELECT 1 FROM public.mp_catalog_requests
                       WHERE ecommerce_id = p_ec AND request_kind IN ('create_new_product', 'link_existing')
                         AND status IN ('pending', 'claimed', 'uncertain'));
@@ -269,6 +269,7 @@ BEGIN
     WHEN m.lifecycle_state = 'disabled' AND m.disable_pending THEN 'disable_pending'
     WHEN lr.status = 'pending' THEN 'request_queued'
     WHEN lr.status = 'claimed' THEN 'request_processing'
+    WHEN lr.status = 'uncertain' AND coalesce(lr.reconcile_attempts, 0) >= 5 THEN 'request_needs_review'
     WHEN lr.status = 'uncertain' THEN 'request_uncertain'
     WHEN lr.status = 'failed' AND NOT (verified AND has_remote) THEN 'request_failed'
     WHEN NOT has_remote THEN 'local_draft'
@@ -286,6 +287,7 @@ BEGIN
     WHEN 'request_queued' THEN 'Run the catalog request worker (it is not automatic), then refresh.'
     WHEN 'request_processing' THEN 'The catalog request worker is processing; refresh shortly.'
     WHEN 'request_uncertain' THEN 'Run the catalog request worker; it will reconcile by SKU and source key. Do not resubmit.'
+    WHEN 'request_needs_review' THEN 'Automatic reconciliation stopped after 5 attempts. Check ERPNext and WooCommerce for the reserved SKU and source key, then cancel the request with confirmation and retry or abandon the draft.'
     WHEN 'request_failed' THEN 'Read the error, correct the product information, then Retry Request or Abandon Draft.'
     WHEN 'local_draft' THEN 'Create new ERPNext + WooCommerce products, or link existing ones for verification.'
     WHEN 'identities_unverified' THEN 'Request link verification of the entered identities.'
@@ -461,7 +463,7 @@ BEGIN
           SELECT q.request_id, q.request_kind, q.status, q.error, q.created_at, q.completed_at, q.attempt
           FROM public.mp_catalog_requests q
           WHERE q.ecommerce_id = e.nocopk AND q.request_kind IN ('create_new_product', 'link_existing')
-          ORDER BY q.created_at DESC
+          ORDER BY (q.status IN ('pending', 'claimed', 'uncertain')) DESC, q.created_at DESC, q.attempt DESC
           LIMIT 1
         ) lr ON true
         WHERE (filter_provider IS NULL OR lower(coalesce(nullif(btrim(e.provider), ''), 'ecwid')) = filter_provider)
@@ -797,8 +799,17 @@ BEGIN
     SELECT * INTO q_row FROM public.mp_catalog_requests
     WHERE request_id = (p->>'request_id')::uuid FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Catalog request not found'; END IF;
-    IF q_row.status <> 'pending' THEN
-      RAISE EXCEPTION 'Only a pending request can be cancelled (status: %)', q_row.status;
+    IF q_row.status = 'uncertain' THEN
+      -- Reconciliation stopped: the operator must have checked ERPNext and Woo for
+      -- the reserved SKU and source key. A later retry searches before creating.
+      IF coalesce(q_row.reconcile_attempts, 0) < 5 THEN
+        RAISE EXCEPTION 'The catalog request worker is still reconciling this request (attempt % of 5); run it again before cancelling', coalesce(q_row.reconcile_attempts, 0);
+      END IF;
+      IF coalesce((p->>'confirm_remote_reviewed')::boolean, false) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Confirm that ERPNext and WooCommerce were checked for the reserved SKU and source key';
+      END IF;
+    ELSIF q_row.status <> 'pending' THEN
+      RAISE EXCEPTION 'Only a pending request, or an uncertain request whose reconciliation stopped, can be cancelled (status: %)', q_row.status;
     END IF;
     IF reason_txt IS NULL THEN RAISE EXCEPTION 'A reason is required to cancel a catalog request'; END IF;
     UPDATE public.mp_catalog_requests
@@ -844,7 +855,7 @@ BEGIN
     SELECT * INTO q_row FROM public.mp_catalog_requests
     WHERE ecommerce_id = ec_id AND request_kind IN ('create_new_product', 'link_existing')
       AND status IN ('pending', 'claimed', 'uncertain')
-    ORDER BY created_at DESC LIMIT 1;
+    ORDER BY created_at DESC, attempt DESC LIMIT 1;
     IF FOUND THEN
       IF act IN ('request_creation', 'request_link_verification') THEN
         RETURN jsonb_build_object('ok', true, 'duplicate', true, 'ecommerce_id', ec_id, 'request_id', q_row.request_id,
@@ -949,12 +960,10 @@ BEGIN
       IF coalesce(nullif(btrim(product->>'currency'), ''), 'USD') !~ '^[A-Z]{3}$' THEN
         RAISE EXCEPTION 'Currency must be a three-letter code';
       END IF;
-      IF coalesce(product->>'product_type', 'simple') NOT IN ('simple', 'variation') THEN
-        RAISE EXCEPTION 'Product type must be simple or variation';
-      END IF;
-      IF coalesce(product->>'product_type', 'simple') = 'variation'
-         AND coalesce(product->>'parent_woo_id', '') !~ '^[1-9][0-9]*$' THEN
-        RAISE EXCEPTION 'A numeric parent WooCommerce product ID is required for a variation';
+      -- Stock publication verifies the source key on the Woo parent product and
+      -- source keys are unique per mapping, so only simple products are created.
+      IF coalesce(product->>'product_type', 'simple') <> 'simple' THEN
+        RAISE EXCEPTION 'New products are created as simple products. Create a variation in WooCommerce, then use Link Existing to verify it';
       END IF;
       IF nullif(btrim(coalesce(product->>'weight_oz', '')), '') IS NOT NULL
          AND (product->>'weight_oz' !~ '^[0-9]+(\.[0-9]+)?$' OR (product->>'weight_oz')::numeric <= 0) THEN

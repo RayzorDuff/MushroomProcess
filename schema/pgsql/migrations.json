@@ -661,7 +661,7 @@
       "id": "096_catalog_product_workflow",
       "kind": "migration",
       "path": "schema/pgsql/096_catalog_product_workflow.sql",
-      "sha256": "26fada3ccd4b8146747784bdc761167927ae4e816fc61d0dcb521811dbeefc47",
+      "sha256": "8d98729eec5b6d6fd67ff4e1195fe7f6430a453eb8359155d7c032d992b96bfd",
       "released": false,
       "requires": [
         "094_catalog_visibility",
