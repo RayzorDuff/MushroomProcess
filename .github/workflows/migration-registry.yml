@@ -1,0 +1,36 @@
+name: Migration registry
+on:
+  pull_request:
+    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'scripts/deploy_latest_migrations.sh',
+            'scripts/tests/test_migration_manifest.py', 'scripts/tests/test_deploy_latest_migrations.py',
+            '.github/workflows/migration-registry.yml']
+  push:
+    branches: [main]
+    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', '.github/workflows/migration-registry.yml']
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Unit tests for registry and discovery
+        run: |
+          python3 -m unittest discover -s scripts/tests -p 'test_migration_manifest.py' -v
+          python3 -m unittest discover -s scripts/tests -p 'test_deploy_latest_migrations.py' -v
+      - name: Refuse collisions and edits to migrations already on the base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BASE_REF" ]]; then
+            base="origin/$BASE_REF"
+          elif [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            base="$BEFORE"
+          else
+            base="HEAD^1"
+          fi
+          python3 scripts/migration_manifest.py check --base "$base"

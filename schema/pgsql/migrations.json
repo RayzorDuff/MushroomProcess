@@ -1,0 +1,665 @@
+{
+  "format": 1,
+  "description": "Ordered registry of every numbered PostgreSQL schema file. List order is execution order. Validate with scripts/migration_manifest.py; allocation procedure in docs/DEVELOPMENT.md.",
+  "deployment_baseline": "086_production_carrier_pickup",
+  "reserved_prefixes": [
+    "087"
+  ],
+  "legacy_exceptions": [
+    {
+      "prefix": "051",
+      "ids": [
+        "051_erp_commerce_catalog",
+        "051_extraction_batch_provenance"
+      ],
+      "reason": "Two independent released 051 migrations; applied in filename order."
+    },
+    {
+      "prefix": "089",
+      "ids": [
+        "089_shipping_tracking_grants",
+        "089_usps_tracking_and_custody"
+      ],
+      "reason": "Released root migration and its auxiliary grants share 089; the root is applied first."
+    }
+  ],
+  "entries": [
+    {
+      "id": "001_tables",
+      "kind": "baseline",
+      "path": "schema/pgsql/001_tables.sql",
+      "sha256": "60200fd775ac562bf861c5ca039659ff0b7d6350fe0d5b3d4963951c5207cd77",
+      "released": true
+    },
+    {
+      "id": "002_links",
+      "kind": "baseline",
+      "path": "schema/pgsql/002_links.sql",
+      "sha256": "ccd19cd96509ec5f100083e9fe0d7884fb5196314759772459c72f62bd1d7f02",
+      "released": true
+    },
+    {
+      "id": "003_views",
+      "kind": "baseline",
+      "path": "schema/pgsql/003_views.sql",
+      "sha256": "bacbc2c820a15158585ddd7c45b79229dcc48b29e383a50d940b3c604ae020c5",
+      "released": true
+    },
+    {
+      "id": "004_computed_views",
+      "kind": "baseline",
+      "path": "schema/pgsql/004_computed_views.sql",
+      "sha256": "4ea1e0ecd89c78ab732891543ce792c4e0a956f463c1b44c3717a36e98986062",
+      "released": true
+    },
+    {
+      "id": "005_helpers",
+      "kind": "baseline",
+      "path": "schema/pgsql/005_helpers.sql",
+      "sha256": "c311800d216d15ce9f9f9268367e8450ae76300d4cd41fa4803a7c33b6d0e808",
+      "released": true
+    },
+    {
+      "id": "006_triggers",
+      "kind": "baseline",
+      "path": "schema/pgsql/006_triggers.sql",
+      "sha256": "8fee847f9daacba364437a57ef0ce95bafc0745212830c52d1769118f04c9f7c",
+      "released": true
+    },
+    {
+      "id": "007_sterilizer",
+      "kind": "baseline",
+      "path": "schema/pgsql/007_sterilizer.sql",
+      "sha256": "0090ad8687b8e0d669565ccfc91d6c824d13d9902253f1e53535101cecca3dd4",
+      "released": true
+    },
+    {
+      "id": "008_lot_actions",
+      "kind": "baseline",
+      "path": "schema/pgsql/008_lot_actions.sql",
+      "sha256": "d27ac6118d167e5fe348845e5dc5b3e4c1576815d41aced7f6e6632b33419235",
+      "released": true
+    },
+    {
+      "id": "009_harvest_actions",
+      "kind": "baseline",
+      "path": "schema/pgsql/009_harvest_actions.sql",
+      "sha256": "48457fd306a56a8889a63919df93d449dbc860bcb73982e98ed64d7f14336533",
+      "released": true
+    },
+    {
+      "id": "010_spawn_to_bulk",
+      "kind": "baseline",
+      "path": "schema/pgsql/010_spawn_to_bulk.sql",
+      "sha256": "fe504e4b02c1776e2704a2de7da2c988f75f9f7fdc07f61da754dc42bdae1b73",
+      "released": true
+    },
+    {
+      "id": "011_print_queue_actions",
+      "kind": "baseline",
+      "path": "schema/pgsql/011_print_queue_actions.sql",
+      "sha256": "d02b8ca784a40bf094b70932934961eae9ad0f6c0979c7273566e6d76f5f21fd",
+      "released": true
+    },
+    {
+      "id": "012_ecommerce_order_upsert",
+      "kind": "baseline",
+      "path": "schema/pgsql/012_ecommerce_order_upsert.sql",
+      "sha256": "ca4e97e04bd692f86f4163220b034a635f9e903be434bb3971711d70db252c33",
+      "released": true
+    },
+    {
+      "id": "021_personnel_reviews",
+      "kind": "baseline",
+      "path": "schema/pgsql/021_personnel_reviews.sql",
+      "sha256": "ef42354dd2f9d887fc86a8857741ff6dfc4b85e4015616e8b97cc66e146156cb",
+      "released": true
+    },
+    {
+      "id": "022_personnel_reviews_seeds",
+      "kind": "baseline",
+      "path": "schema/pgsql/022_personnel_reviews_seeds.sql",
+      "sha256": "5888635d573c941b4000f58024a56e423c013a3495ce10c0b0dd6ab60eca2366",
+      "released": true
+    },
+    {
+      "id": "023_operator_identity",
+      "kind": "baseline",
+      "path": "schema/pgsql/023_operator_identity.sql",
+      "sha256": "be66f23747e8f7daf817e4bc18c380df88a803a10f78f35bc423dfd4cf74af8b",
+      "released": true
+    },
+    {
+      "id": "024_inventory_reconciliation",
+      "kind": "baseline",
+      "path": "schema/pgsql/024_inventory_reconciliation.sql",
+      "sha256": "9942542d1482f6d06fabee1621ba3bae69db63a627eba76d9de67c659809a645",
+      "released": true
+    },
+    {
+      "id": "025_inventory_reconciliation_lots",
+      "kind": "baseline",
+      "path": "schema/pgsql/025_inventory_reconciliation_lots.sql",
+      "sha256": "0a6b2b7b783308c0e544777ee5f67717b7ae5341d89968785158f13f8eee5307",
+      "released": true
+    },
+    {
+      "id": "026_ecommerce_provider_neutral",
+      "kind": "baseline",
+      "path": "schema/pgsql/026_ecommerce_provider_neutral.sql",
+      "sha256": "a684cb274191603b30bce5cf247b85f094d0fcd31836bd66a00282254cd3949a",
+      "released": true
+    },
+    {
+      "id": "027_ecommerce_ecwid_catalog_sync",
+      "kind": "baseline",
+      "path": "schema/pgsql/027_ecommerce_ecwid_catalog_sync.sql",
+      "sha256": "20d28e0053961e3905d21e3ebfaf4f3b1deadd6f573357f14835ea4eddceef4b",
+      "released": true
+    },
+    {
+      "id": "028_qr_resolver",
+      "kind": "baseline",
+      "path": "schema/pgsql/028_qr_resolver.sql",
+      "sha256": "7fb1ce88d59c1a7b0e287f26999dce9721708aac0bf9299ab8a3d986697c898e",
+      "released": true
+    },
+    {
+      "id": "029_qr_product_routing",
+      "kind": "baseline",
+      "path": "schema/pgsql/029_qr_product_routing.sql",
+      "sha256": "cef5aacdd7b6c72e64bda4b6e6ac27fef1b38ea40e5a1ddcbb9c2ca9f5d17958",
+      "released": true
+    },
+    {
+      "id": "030_qr_scan_log",
+      "kind": "baseline",
+      "path": "schema/pgsql/030_qr_scan_log.sql",
+      "sha256": "1dcc97e1149034334a51163203ad02815efee3fa2c1c016f9c1334109c43a04e",
+      "released": true
+    },
+    {
+      "id": "031_remove_legacy_public_links",
+      "kind": "baseline",
+      "path": "schema/pgsql/031_remove_legacy_public_links.sql",
+      "sha256": "72d41adb6fa3853187506f080424e8e0f7c3d009b484f80189a2a8b01abba83d",
+      "released": true
+    },
+    {
+      "id": "032_recipe_management",
+      "kind": "baseline",
+      "path": "schema/pgsql/032_recipe_management.sql",
+      "sha256": "fadc827d0ef70e5c4f45a6cbb066d2b414a9c1275aa4e340001562640ecd1421",
+      "released": true
+    },
+    {
+      "id": "033_recipe_document_model",
+      "kind": "baseline",
+      "path": "schema/pgsql/033_recipe_document_model.sql",
+      "sha256": "dd1070777ec4a47e603cbe703cef8861a50a0b0ae2de3edb185c3c71b0b7e203",
+      "released": true
+    },
+    {
+      "id": "034_recipe_admin_document_wiring",
+      "kind": "baseline",
+      "path": "schema/pgsql/034_recipe_admin_document_wiring.sql",
+      "sha256": "394b50fe6892ff4bb7eb4c4acce33590a571cda979f04b399db2863d45887de3",
+      "released": true
+    },
+    {
+      "id": "035_native_postgres_views",
+      "kind": "baseline",
+      "path": "schema/pgsql/035_native_postgres_views.sql",
+      "sha256": "3d6b049ee295b783c8c64e2c455a8304e6d883819dc6eaaf161e67f4ca1375c7",
+      "released": true
+    },
+    {
+      "id": "036_reporting_lifecycle",
+      "kind": "baseline",
+      "path": "schema/pgsql/036_reporting_lifecycle.sql",
+      "sha256": "3aa48ec90abd261ced112a7453babdf28fb356177f0d52eef9086d2269cc21dd",
+      "released": true
+    },
+    {
+      "id": "037_reporting_lineage",
+      "kind": "baseline",
+      "path": "schema/pgsql/037_reporting_lineage.sql",
+      "sha256": "bfb3086dbb774554104ab0541bbb9d84f98b970a7fa2f5ca312f4992735a1b03",
+      "released": true
+    },
+    {
+      "id": "038_reporting_cohort",
+      "kind": "baseline",
+      "path": "schema/pgsql/038_reporting_cohort.sql",
+      "sha256": "9523c9b59842ae3f13c33547e19550091aac1060f83bf0b631627ed8b2e70d0f",
+      "released": true
+    },
+    {
+      "id": "039_reporting_inventory",
+      "kind": "baseline",
+      "path": "schema/pgsql/039_reporting_inventory.sql",
+      "sha256": "ecdbe29f23f211e8fa3138c9c547718338badb00ec3845e731c84ebe33ebf937",
+      "released": true
+    },
+    {
+      "id": "041_payment_provider_neutral",
+      "kind": "baseline",
+      "path": "schema/pgsql/041_payment_provider_neutral.sql",
+      "sha256": "3aae4d6c3cbe0d16dfebb3c9d344d0301d49aa9dd93bd16627d59d6e4922f1c2",
+      "released": true
+    },
+    {
+      "id": "042_product_return_to_lot",
+      "kind": "baseline",
+      "path": "schema/pgsql/042_product_return_to_lot.sql",
+      "sha256": "e75bcce32ba2ad1affed1e62ba2d7d15a78b2bbc5226f045ee3a9dc342b657ca",
+      "released": true
+    },
+    {
+      "id": "043_product_return_lineage",
+      "kind": "baseline",
+      "path": "schema/pgsql/043_product_return_lineage.sql",
+      "sha256": "dabfeb246f9f797c75faf5d929f15de63e537e3f5496760fc2c9c028efa59a56",
+      "released": true
+    },
+    {
+      "id": "044_product_cultivation_context",
+      "kind": "baseline",
+      "path": "schema/pgsql/044_product_cultivation_context.sql",
+      "sha256": "ad441f600fabd0c3869b0b914a5f6d91688b91d1d6d37e10dcc39e3ffc1e0180",
+      "released": true
+    },
+    {
+      "id": "045_product_cultivation_phase2_corrections",
+      "kind": "baseline",
+      "path": "schema/pgsql/045_product_cultivation_phase2_corrections.sql",
+      "sha256": "8afa846aa86ef0c117def931f467c4ec49143f9703c9379a8f24ecc77937a8fc",
+      "released": true
+    },
+    {
+      "id": "046_expired_product_cultivation_opt_in",
+      "kind": "baseline",
+      "path": "schema/pgsql/046_expired_product_cultivation_opt_in.sql",
+      "sha256": "b2f27f5148de52f1ec7cfcebe3662c77d5f60e0cab84e17cc6aa7857b04ac37f",
+      "released": true
+    },
+    {
+      "id": "047_product_spawn_storage_fallback",
+      "kind": "baseline",
+      "path": "schema/pgsql/047_product_spawn_storage_fallback.sql",
+      "sha256": "86e292ff850fbeb7defae48c209b2a2d9070460845b4406b5c04f13e1c5b2e7d",
+      "released": true
+    },
+    {
+      "id": "048_product_inoculate_product_target_storage",
+      "kind": "baseline",
+      "path": "schema/pgsql/048_product_inoculate_product_target_storage.sql",
+      "sha256": "509ad17937ba53dfaf1e11c0509033ef9c83388c62c4c1a73f9027e5b4537472",
+      "released": true
+    },
+    {
+      "id": "049_spawn_to_bulk_component_weight_normalization",
+      "kind": "baseline",
+      "path": "schema/pgsql/049_spawn_to_bulk_component_weight_normalization.sql",
+      "sha256": "74983b6e7d254b3781657024f88c40e22d921b600b84e25e840d2f72918e4b57",
+      "released": true
+    },
+    {
+      "id": "050_extraction_batch_phase_1",
+      "kind": "baseline",
+      "path": "schema/pgsql/050_extraction_batch_phase_1.sql",
+      "sha256": "5b05090842f706bbf82b45f9fa4ae7a76612968911b13e37ef6916863a5e8fec",
+      "released": true
+    },
+    {
+      "id": "051_erp_commerce_catalog",
+      "kind": "baseline",
+      "path": "schema/pgsql/051_erp_commerce_catalog.sql",
+      "sha256": "21b7192b6d815c816bc1f4f0979048ce8efca829c2d10b8b54dd5375d3fa4f42",
+      "released": true
+    },
+    {
+      "id": "051_extraction_batch_provenance",
+      "kind": "baseline",
+      "path": "schema/pgsql/051_extraction_batch_provenance.sql",
+      "sha256": "80534c26ec95b3155172ffd46804e1161f6e7cec14f11c343f7812bed2fa546d",
+      "released": true
+    },
+    {
+      "id": "052_commerce_order_ledger",
+      "kind": "baseline",
+      "path": "schema/pgsql/052_commerce_order_ledger.sql",
+      "sha256": "2126930a250955832f31814378e3916130822a6b4f260df3bac9e1e1807f9063",
+      "released": true
+    },
+    {
+      "id": "053_preserve_product_spawn_timezone",
+      "kind": "baseline",
+      "path": "schema/pgsql/053_preserve_product_spawn_timezone.sql",
+      "sha256": "e936cc4fe28b156dcae2b081491e207190d5294aa4ea938dfab64f3a2dd55abc",
+      "released": true
+    },
+    {
+      "id": "054_commerce_operational_bridge",
+      "kind": "baseline",
+      "path": "schema/pgsql/054_commerce_operational_bridge.sql",
+      "sha256": "4222b4547e4c361cc24d5ada3a6e7cb9ebe544ae06509ed0b70dc24536c06f65",
+      "released": true
+    },
+    {
+      "id": "055_commerce_atomic_shipment",
+      "kind": "baseline",
+      "path": "schema/pgsql/055_commerce_atomic_shipment.sql",
+      "sha256": "e70da3b3c0a54260f2d0797c22421a43ac4c71d759a389b076e2efe1f33f7fb7",
+      "released": true
+    },
+    {
+      "id": "056_commerce_pack_dispatch",
+      "kind": "baseline",
+      "path": "schema/pgsql/056_commerce_pack_dispatch.sql",
+      "sha256": "1c75a0b910d6ac8778567eaf153c681e33faeb1bb83af17f90036c42c8a78083",
+      "released": true
+    },
+    {
+      "id": "057_commerce_lot_dispatch",
+      "kind": "baseline",
+      "path": "schema/pgsql/057_commerce_lot_dispatch.sql",
+      "sha256": "998b2946b1b2f43eb947f39771dbd03d14723612ce340c450933b76597e252b3",
+      "released": true
+    },
+    {
+      "id": "058_ecwid_shared_inventory",
+      "kind": "baseline",
+      "path": "schema/pgsql/058_ecwid_shared_inventory.sql",
+      "sha256": "8f9ce220f6b317768d24b21330740e138b5b5a319c62145fbc8d6689f27470a8",
+      "released": true
+    },
+    {
+      "id": "059_commerce_shared_pool_fulfillment",
+      "kind": "baseline",
+      "path": "schema/pgsql/059_commerce_shared_pool_fulfillment.sql",
+      "sha256": "afa9aa50021607a216922d766ad40cdfb6d64956650f2f09bbceaa0bddf7d265",
+      "released": true
+    },
+    {
+      "id": "060_fulfillment_allocation",
+      "kind": "baseline",
+      "path": "schema/pgsql/060_fulfillment_allocation.sql",
+      "sha256": "40860586ddaf23d2c427b72433a9578119f99b26b3ca750dbf4cfdde0cee603b",
+      "released": true
+    },
+    {
+      "id": "061_commerce_cash_receipts",
+      "kind": "baseline",
+      "path": "schema/pgsql/061_commerce_cash_receipts.sql",
+      "sha256": "60a7b42c09c72fb697456ea9f39ff57bb734e2939698d6535418bb84cb6a0a29",
+      "released": true
+    },
+    {
+      "id": "062_product_id_collision",
+      "kind": "baseline",
+      "path": "schema/pgsql/062_product_id_collision.sql",
+      "sha256": "47209e81ae9aaa1384f8a5ba201335cbc2ce9f7a4ec415308c2ac94da914a8f4",
+      "released": true
+    },
+    {
+      "id": "063_fulfillment_search_performance",
+      "kind": "baseline",
+      "path": "schema/pgsql/063_fulfillment_search_performance.sql",
+      "sha256": "1154f70125722951184f0fd6290d760208223cb60b555508aa9d2c426d64016c",
+      "released": true
+    },
+    {
+      "id": "064_woo_inventory_assignment",
+      "kind": "baseline",
+      "path": "schema/pgsql/064_woo_inventory_assignment.sql",
+      "sha256": "973dad56c6f06de7d72a1b1051bd64396eb09eeecf32cf1a20ce3bf3a3598e18",
+      "released": true
+    },
+    {
+      "id": "065_production_printer_routing",
+      "kind": "baseline",
+      "path": "schema/pgsql/065_production_printer_routing.sql",
+      "sha256": "8cd3f55c22760a94264a42bb5534ae195ec21be0f1fa0dcfc6320b5b4064804f",
+      "released": true
+    },
+    {
+      "id": "066_shipment_preparation",
+      "kind": "baseline",
+      "path": "schema/pgsql/066_shipment_preparation.sql",
+      "sha256": "53986e1bfba2ea4c2ab141786e2dbc19e32bbf596bc29a34053273ef189757a0",
+      "released": true
+    },
+    {
+      "id": "067_usps_worker_recovery",
+      "kind": "baseline",
+      "path": "schema/pgsql/067_usps_worker_recovery.sql",
+      "sha256": "d4230b087b7c13e35dae6fd51f82b42494ea552be697a6032f8fbf9e7d77b805",
+      "released": true
+    },
+    {
+      "id": "068_shipment_operations",
+      "kind": "baseline",
+      "path": "schema/pgsql/068_shipment_operations.sql",
+      "sha256": "411a0bc10e1ace566084b86ef0114995f28849237a83bfc24af9dbf26a9a0b70",
+      "released": true
+    },
+    {
+      "id": "069_shipping_zip_and_print_target",
+      "kind": "baseline",
+      "path": "schema/pgsql/069_shipping_zip_and_print_target.sql",
+      "sha256": "ef136b6bf5443de4f7aa6e0b22ad41be685da5e833567fa6390fcce7b84bad46",
+      "released": true
+    },
+    {
+      "id": "071_woo_zero_balance",
+      "kind": "baseline",
+      "path": "schema/pgsql/071_woo_zero_balance.sql",
+      "sha256": "038b86001c7b82ce7a82258a9531ad2ef3f760f2e6434528cd0c359789d790d9",
+      "released": true
+    },
+    {
+      "id": "072_usps_carrier_provenance",
+      "kind": "baseline",
+      "path": "schema/pgsql/072_usps_carrier_provenance.sql",
+      "sha256": "45f4cff13184218382ae627638e15d265a95c46351d43dfe618ec393b8b5781d",
+      "released": true
+    },
+    {
+      "id": "073_usps_pickups",
+      "kind": "baseline",
+      "path": "schema/pgsql/073_usps_pickups.sql",
+      "sha256": "02aa520c501603a5974144aa73bf89cfbd2924ed2885514b4c6f68a5d3a4d52c",
+      "released": true
+    },
+    {
+      "id": "074_inventory_commerce_mapping",
+      "kind": "baseline",
+      "path": "schema/pgsql/074_inventory_commerce_mapping.sql",
+      "sha256": "593aa0b5d45e76a42158c352fbfd92a8b44c5d57aeefbb7beee52745d1b8a8cb",
+      "released": true
+    },
+    {
+      "id": "075_dried_weight_eligibility",
+      "kind": "baseline",
+      "path": "schema/pgsql/075_dried_weight_eligibility.sql",
+      "sha256": "ea8ba0549745eef3b1e3d6f291f26a4852ce9dbf05be2b5da06417271ebb32bc",
+      "released": true
+    },
+    {
+      "id": "076_shipping_operator_readiness",
+      "kind": "baseline",
+      "path": "schema/pgsql/076_shipping_operator_readiness.sql",
+      "sha256": "05f9cef0ff7f877baff015650c3f1580c9d5df12ad1713bf959f0f732ced34ea",
+      "released": true
+    },
+    {
+      "id": "077_preserve_disabled_order_holds",
+      "kind": "baseline",
+      "path": "schema/pgsql/077_preserve_disabled_order_holds.sql",
+      "sha256": "f4e7bf92b2b515d7fdbc67e1221ba765bb8c84883f34eec9716070b80f81cfef",
+      "released": true
+    },
+    {
+      "id": "078_shipping_carrier_scope",
+      "kind": "baseline",
+      "path": "schema/pgsql/078_shipping_carrier_scope.sql",
+      "sha256": "c867d51ef6442e6876e5b41fb4cb52b1784350d57abf67ced6d7a91be9861d83",
+      "released": true
+    },
+    {
+      "id": "079_shipping_print_confirmation_retry",
+      "kind": "baseline",
+      "path": "schema/pgsql/079_shipping_print_confirmation_retry.sql",
+      "sha256": "364939c3c95797b1f28859c237ecd21a74c644543fa45ec4bb7e2e644f7b4bfd",
+      "released": true
+    },
+    {
+      "id": "080_catalog_tax_readiness",
+      "kind": "baseline",
+      "path": "schema/pgsql/080_catalog_tax_readiness.sql",
+      "sha256": "af4c505b60b8149588b38d30bd56eea01faa1a5a86b735ad83b73d6acc53481f",
+      "released": true
+    },
+    {
+      "id": "081_catalog_tax_commit",
+      "kind": "baseline",
+      "path": "schema/pgsql/081_catalog_tax_commit.sql",
+      "sha256": "8fc218f24e49f3f3e53ae7d4633b54e7877406a3684e142d0cb71da0b26c8805",
+      "released": true
+    },
+    {
+      "id": "082_catalog_activation_upsert",
+      "kind": "baseline",
+      "path": "schema/pgsql/082_catalog_activation_upsert.sql",
+      "sha256": "44dae65ee730f2c11da8c929f827426e1fc6876408440dc911136f1da31cd201",
+      "released": true
+    },
+    {
+      "id": "083_catalog_tax_revocation",
+      "kind": "baseline",
+      "path": "schema/pgsql/083_catalog_tax_revocation.sql",
+      "sha256": "4c4adc79584738b85665da7a918f2a8a113e7136d91d39e663e6697af0354a93",
+      "released": true
+    },
+    {
+      "id": "084_shipping_unit_display_size",
+      "kind": "baseline",
+      "path": "schema/pgsql/084_shipping_unit_display_size.sql",
+      "sha256": "d72cea7d211890297ca3823adfcbc6a7391e22d8801cf6148ba55dffb5a16036",
+      "released": true
+    },
+    {
+      "id": "085_production_shipping_policy",
+      "kind": "baseline",
+      "path": "schema/pgsql/085_production_shipping_policy.sql",
+      "sha256": "59a602221c71bc233c761de0945eccc6784d0077833ab571c920ce1432f9828f",
+      "released": true
+    },
+    {
+      "id": "086_production_carrier_pickup",
+      "kind": "baseline",
+      "path": "schema/pgsql/086_production_carrier_pickup.sql",
+      "sha256": "9e0930064379e8183f628551e86c22b3d0e18f28751a7c7a102a2e7cbce20e6f",
+      "released": true
+    },
+    {
+      "id": "088_shipping_policy_readonly_and_roles",
+      "kind": "migration",
+      "path": "schema/pgsql/088_shipping_policy_readonly_and_roles.sql",
+      "sha256": "ed30c11411b2af1f5dba7566d8e3a77ddc80776f667102a5124640e73fed54c9",
+      "released": true,
+      "requires": [
+        "086_production_carrier_pickup"
+      ]
+    },
+    {
+      "id": "089_usps_tracking_and_custody",
+      "kind": "migration",
+      "path": "schema/pgsql/089_usps_tracking_and_custody.sql",
+      "sha256": "ba9a22648eb3646163a16088315528825eba3e60bfa96362886ddd5ca83ed431",
+      "released": true,
+      "requires": [
+        "086_production_carrier_pickup"
+      ]
+    },
+    {
+      "id": "089_shipping_tracking_grants",
+      "kind": "operation",
+      "path": "schema/pgsql/operations/089_shipping_tracking_grants.sql",
+      "sha256": "bec5b314c5b672369a241deb392d8a247b62cc3367a9a977e64044b81c1f26f2",
+      "released": true,
+      "requires": [
+        "089_usps_tracking_and_custody"
+      ]
+    },
+    {
+      "id": "090_bulk_manual_custody_confirmation",
+      "kind": "migration",
+      "path": "schema/pgsql/090_bulk_manual_custody_confirmation.sql",
+      "sha256": "088c90eb53fa75d751ae87f6654376aafdc5f16ab3cd527de40ed8a97406b40a",
+      "released": true,
+      "requires": [
+        "089_usps_tracking_and_custody"
+      ]
+    },
+    {
+      "id": "091_method_specific_fulfillment_milestones",
+      "kind": "migration",
+      "path": "schema/pgsql/091_method_specific_fulfillment_milestones.sql",
+      "sha256": "153540a6a8de27e2710c58f9e07ebebb01545661d093631a2bedca9a3abad434",
+      "released": true,
+      "requires": [
+        "090_bulk_manual_custody_confirmation"
+      ]
+    },
+    {
+      "id": "092_local_delivery_label",
+      "kind": "migration",
+      "path": "schema/pgsql/092_local_delivery_label.sql",
+      "sha256": "9ad4f0c85a0ae9b099600619ba705e4f03dda2fe453b5f8765886fea33b66674",
+      "released": true,
+      "requires": [
+        "091_method_specific_fulfillment_milestones"
+      ]
+    },
+    {
+      "id": "093_catalog_list_performance",
+      "kind": "migration",
+      "path": "schema/pgsql/093_catalog_list_performance.sql",
+      "sha256": "71a9c79a45d1475e6294319467cd626127d0cdab30838d8d28f072fef70bf692",
+      "released": true,
+      "requires": [
+        "086_production_carrier_pickup"
+      ],
+      "superseded_sha256": [
+        "3c08dda0397b8089ebfc951996234a336a9262ad28853a68e6099591a3552742"
+      ],
+      "revision_note": "The 5a387a5 revision was installed in production before merge; its upgrade check reports it as pending and the reviewed revision is reapplied."
+    },
+    {
+      "id": "094_catalog_visibility",
+      "kind": "migration",
+      "path": "schema/pgsql/094_catalog_visibility.sql",
+      "sha256": "f25ed9ff2ae6efa8d6b0992f6837a028ba19f475033472175639049aeb1101e8",
+      "released": true,
+      "requires": [
+        "086_production_carrier_pickup"
+      ]
+    },
+    {
+      "id": "100_load",
+      "kind": "loader",
+      "path": "schema/pgsql/100_load.sql",
+      "sha256": "0351936c04b46ba3a218a1df4b36aee836f9af71dc2118a36cbea06aca3811c8",
+      "released": true
+    },
+    {
+      "id": "124_operator_identity_backfill_and_review_integration",
+      "kind": "backfill",
+      "path": "schema/pgsql/124_operator_identity_backfill_and_review_integration.sql",
+      "sha256": "e0dd4bad5c0a4986d7550681b9bd6131bdb08a1c4f6a2c483ed078370ad5d38f",
+      "released": true
+    }
+  ]
+}
