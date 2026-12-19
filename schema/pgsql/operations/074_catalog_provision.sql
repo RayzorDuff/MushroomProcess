@@ -29,5 +29,16 @@ BEGIN
 END;
 $$;
 
+DO $$
+BEGIN
+  IF to_regprocedure('public.mp_catalog_visibility(jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.mp_catalog_visibility(jsonb), public.mp_catalog_visibility_worker(jsonb)
+      FROM PUBLIC, mp_catalog_operator, mp_catalog_worker;
+    GRANT EXECUTE ON FUNCTION public.mp_catalog_visibility(jsonb) TO mp_catalog_operator;
+    GRANT EXECUTE ON FUNCTION public.mp_catalog_visibility_worker(jsonb) TO mp_catalog_worker;
+  END IF;
+END;
+$$;
+
 \ir 074_catalog_verify_roles.inc
 COMMIT;

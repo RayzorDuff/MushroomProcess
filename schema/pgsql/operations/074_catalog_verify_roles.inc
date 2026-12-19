@@ -4,6 +4,7 @@ DECLARE
   expected record;
   fn_oid regprocedure;
   tax_fn regprocedure;
+  vis_fn regprocedure;
 BEGIN
   FOR expected IN SELECT * FROM (VALUES
     ('mp_catalog_operator', 'public.mp_catalog_operator(jsonb)'),
@@ -28,6 +29,14 @@ BEGIN
       RAISE EXCEPTION 'Missing tax readback capability for %', expected.name;
     END IF;
 
+    -- 094 catalog visibility: operator RPC for the operator, worker RPC for the worker.
+    vis_fn := CASE WHEN expected.name = 'mp_catalog_operator'
+      THEN to_regprocedure('public.mp_catalog_visibility(jsonb)')
+      ELSE to_regprocedure('public.mp_catalog_visibility_worker(jsonb)') END;
+    IF vis_fn IS NOT NULL AND NOT has_function_privilege(catalog_role.oid, vis_fn, 'EXECUTE') THEN
+      RAISE EXCEPTION 'Missing catalog visibility capability for %', expected.name;
+    END IF;
+
     IF has_schema_privilege(catalog_role.oid, 'public', 'CREATE') OR EXISTS (
       SELECT FROM pg_proc p
       WHERE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
@@ -35,6 +44,7 @@ BEGIN
         AND has_function_privilege(catalog_role.oid, p.oid, 'EXECUTE')
         AND p.oid IS DISTINCT FROM fn_oid
         AND p.oid IS DISTINCT FROM tax_fn
+        AND p.oid IS DISTINCT FROM vis_fn
     ) THEN
       RAISE EXCEPTION 'Unexpected schema creation or privileged routine access for %', expected.name;
     END IF;
@@ -58,13 +68,19 @@ BEGIN
   -- Confirm shipping roles (if provisioned) cannot execute catalog functions
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'mp_shipping_operator') THEN
     IF has_function_privilege('mp_shipping_operator', 'public.mp_catalog_operator(jsonb)', 'EXECUTE')
-       OR has_function_privilege('mp_shipping_operator', 'public.mp_catalog_worker(jsonb)', 'EXECUTE') THEN
+       OR has_function_privilege('mp_shipping_operator', 'public.mp_catalog_worker(jsonb)', 'EXECUTE')
+       OR (to_regprocedure('public.mp_catalog_visibility(jsonb)') IS NOT NULL
+           AND (has_function_privilege('mp_shipping_operator', 'public.mp_catalog_visibility(jsonb)', 'EXECUTE')
+                OR has_function_privilege('mp_shipping_operator', 'public.mp_catalog_visibility_worker(jsonb)', 'EXECUTE'))) THEN
       RAISE EXCEPTION 'Shipping operator must not have catalog privileges';
     END IF;
   END IF;
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'mp_shipping_worker') THEN
     IF has_function_privilege('mp_shipping_worker', 'public.mp_catalog_operator(jsonb)', 'EXECUTE')
-       OR has_function_privilege('mp_shipping_worker', 'public.mp_catalog_worker(jsonb)', 'EXECUTE') THEN
+       OR has_function_privilege('mp_shipping_worker', 'public.mp_catalog_worker(jsonb)', 'EXECUTE')
+       OR (to_regprocedure('public.mp_catalog_visibility(jsonb)') IS NOT NULL
+           AND (has_function_privilege('mp_shipping_worker', 'public.mp_catalog_visibility(jsonb)', 'EXECUTE')
+                OR has_function_privilege('mp_shipping_worker', 'public.mp_catalog_visibility_worker(jsonb)', 'EXECUTE'))) THEN
       RAISE EXCEPTION 'Shipping worker must not have catalog privileges';
     END IF;
   END IF;

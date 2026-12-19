@@ -26,6 +26,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             'Inventory - Commerce Mapping_qCatalogDrilldown',
             'Inventory - Commerce Mapping_qCatalogAction',
             'Inventory - Commerce Mapping_qCatalogTaxStatus',
+            'Inventory - Commerce Mapping_qCatalogVisibility',
         })
         for a in actions:
             for state in ('unpublishedAction', 'publishedAction'):
@@ -34,8 +35,12 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
                 self.assertEqual(defn['datasource']['id'], 'mushroomprocess-catalog')
                 self.assertEqual(defn['actionConfiguration']['pluginSpecifiedTemplates'], [{'value': True}])
                 body = defn['actionConfiguration']['body']
-                self.assertIn('public.mp_catalog_tax_status' if a['id'].endswith('_qCatalogTaxStatus')
-                              else 'public.mp_catalog_operator', body)
+                expected_rpc = {
+                    '_qCatalogTaxStatus': 'public.mp_catalog_tax_status',
+                    '_qCatalogVisibility': 'public.mp_catalog_visibility(',
+                }.get(a['id'][a['id'].rindex('_'):], 'public.mp_catalog_operator')
+                self.assertIn(expected_rpc, body)
+                self.assertNotIn('mp_catalog_visibility_worker', body)
                 if a['id'].endswith('_qCatalogList'):
                     self.assertIn('AS boolean)', body)
                 self.assertNotIn('mp_shipping_', body)
@@ -110,14 +115,14 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
 
     def test_no_reactive_dependency_misuse_and_manual_queries(self):
         import re
-        for name in ('qCatalogList', 'qCatalogDrilldown', 'qCatalogTaxStatus', 'qCatalogAction'):
+        for name in ('qCatalogList', 'qCatalogDrilldown', 'qCatalogTaxStatus', 'qCatalogAction', 'qCatalogVisibility'):
             action = next(a for a in self.app['actionList'] if a['id'] == f'Inventory - Commerce Mapping_{name}')
             for state in ('unpublishedAction', 'publishedAction'):
                 self.assertEqual(action[state]['runBehaviour'], 'MANUAL', name)
         collection = next(c for c in self.app['actionCollectionList']
                           if c['id'] == 'Inventory - Commerce Mapping_CatalogMapping')
         body = collection['publishedCollection']['body']
-        for name in ('qCatalogList', 'qCatalogDrilldown', 'qCatalogTaxStatus', 'qCatalogAction'):
+        for name in ('qCatalogList', 'qCatalogDrilldown', 'qCatalogTaxStatus', 'qCatalogAction', 'qCatalogVisibility'):
             has_run = bool(re.search(rf'\b{name}\.run\b', body))
             has_data = bool(re.search(rf'\b{name}\.data\b', body))
             has_loading = bool(re.search(rf'\b{name}\.isLoading\b', body))
@@ -125,6 +130,32 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         page = next(p for p in self.app['pageList'] if p['publishedPage']['name'] == 'Inventory - Commerce Mapping')
         load_names = [a['name'] for grp in page['publishedPage']['layouts'][0]['layoutOnLoadActions'] for a in grp]
         self.assertEqual(load_names, ['CatalogMapping.loadCatalog'])
+
+    def test_storefront_visibility_controls(self):
+        page = next(p for p in self.app['pageList'] if p['publishedPage']['name'] == 'Inventory - Commerce Mapping')
+        for state in ('publishedPage', 'unpublishedPage'):
+            widgets = {w['widgetName']: w for w in page[state]['layouts'][0]['dsl']['children']}
+            select = widgets['selEditVisibility']
+            options = json.loads(select['sourceData'])
+            self.assertEqual([o['value'] for o in options], ['', 'visible', 'catalog', 'search', 'hidden'])
+            self.assertIn('intended_visibility', select['defaultOptionValue'])
+            for name, call in (('btnCatSaveVisibility', 'runVisibility("set")'),
+                               ('btnCatApplyVisibility', 'runVisibility("request_apply")'),
+                               ('btnCatCopyPurchaseLink', 'copyPurchaseLink()')):
+                self.assertIn(call, widgets[name]['onClick'])
+                self.assertIn({'key': 'isDisabled'}, widgets[name]['dynamicPropertyPathList'])
+            self.assertIn('purchase_url', widgets['btnCatCopyPurchaseLink']['isDisabled'])
+            self.assertIn('visibilityText()', widgets['txtCatalogVisibility']['text'])
+            self.assertIn('chkConfirmVisibility', widgets)
+            columns = widgets['tblCatalogMappings']['primaryColumns']
+            self.assertIn('visibility_display', columns)
+            # Visibility controls sit inside the editor without overlapping their neighbours.
+            row = [widgets[n] for n in ('selEditVisibility', 'chkConfirmVisibility', 'btnCatSaveVisibility',
+                                        'btnCatApplyVisibility', 'btnCatCopyPurchaseLink')]
+            for a, b in zip(row, row[1:]):
+                self.assertLessEqual(a['rightColumn'], b['leftColumn'])
+            self.assertLessEqual(widgets['txtCatalogVisibility']['bottomRow'], widgets['selEditVisibility']['topRow'])
+            self.assertLessEqual(widgets['btnCatCopyPurchaseLink']['bottomRow'], widgets['inpEditSourceKey']['topRow'])
 
 
 if __name__ == '__main__':

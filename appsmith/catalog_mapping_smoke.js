@@ -10,6 +10,23 @@ const store = {};
 const alerts = [];
 const navigated = [];
 const actionCalls = [];
+const visibilityCalls = [];
+const copied = [];
+const visibilityRows = [
+  {
+    ecommerce_id: 62, woo_product_id: '2000', woo_variation_id: '2025', visibility_scope: 'parent_product',
+    parent_scope_ecommerce_ids: [63], intended_visibility: 'hidden', visibility_revision: 2,
+    remote_visibility: 'hidden', visibility_status: 'in_sync',
+    purchase_url: 'https://dankmushrooms.net/?add-to-cart=2025&quantity=1', purchase_url_issue: null,
+    purchase_url_warning: null,
+  },
+  {
+    ecommerce_id: 99, woo_product_id: '2099', woo_variation_id: null, visibility_scope: 'product',
+    parent_scope_ecommerce_ids: [], intended_visibility: null, visibility_revision: 0,
+    remote_visibility: null, visibility_status: 'undeclared', purchase_url: null,
+    purchase_url_issue: 'Activate the reviewed mapping before sharing a purchase link.', purchase_url_warning: null,
+  },
+];
 
 const ctx = {
   appsmith: { store, user: { email: 'op@example.test' } },
@@ -18,6 +35,17 @@ const ctx = {
   showAlert: (msg, level) => { alerts.push({ msg, level }); },
   navigateTo: (url, params, target) => { navigated.push({ url, target }); },
   resetWidget: async () => {},
+  copyToClipboard: async (value) => { copied.push(value); },
+  qCatalogVisibility: {
+    run: async (params) => {
+      const packet = JSON.parse(params.payload);
+      visibilityCalls.push(packet);
+      if (packet.action === 'list') return [{ result: { visibility: visibilityRows, requests: [] } }];
+      return [{ result: { ok: true } }];
+    },
+  },
+  selEditVisibility: { selectedOptionValue: 'hidden' },
+  chkConfirmVisibility: { isChecked: false },
   qCatalogList: {
     run: async () => [{
       result: {
@@ -135,7 +163,33 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
   assert.strictEqual(actionCalls[0].expected_revision, 3);
   assert.strictEqual(actionCalls[0].confirmed_live_impact, true);
 
-  // 5. Prefill from unmapped spec
+  // 5. Storefront visibility: display, explicit review, revision guard and copyable link
+  assert.strictEqual(rows[0].visibility_display, 'Hidden · verified on Woo');
+  assert.strictEqual(rows[1].visibility_display, 'Undeclared · not declared');
+  assert(CatalogMapping.visibilityText().includes('Applies to Woo parent #2000 and mapping(s) 63'));
+  assert(CatalogMapping.visibilityText().includes('https://dankmushrooms.net/?add-to-cart=2025&quantity=1'));
+  ctx.inpCatReason.text = 'Direct link only';
+  assert.strictEqual(CatalogMapping.visibilityIssue('set'), 'Confirm the storefront visibility review first.');
+  ctx.chkConfirmVisibility.isChecked = true;
+  assert.strictEqual(CatalogMapping.visibilityIssue('set'), 'This visibility is already saved.');
+  ctx.selEditVisibility.selectedOptionValue = 'search';
+  assert.strictEqual(CatalogMapping.visibilityIssue('set'), '');
+  await CatalogMapping.runVisibility('set');
+  const setCall = visibilityCalls.find(c => c.action === 'set');
+  assert.deepStrictEqual(
+    { v: setCall.visibility, rev: setCall.expected_visibility_revision, id: setCall.ecommerce_id, scope: setCall.confirm_parent_scope },
+    { v: 'search', rev: 2, id: 62, scope: true });
+  assert.strictEqual(await CatalogMapping.copyPurchaseLink(), 'https://dankmushrooms.net/?add-to-cart=2025&quantity=1');
+  assert.deepStrictEqual(copied, ['https://dankmushrooms.net/?add-to-cart=2025&quantity=1']);
+  ctx.tblCatalogMappings.selectedRow = { ecommerce_id: 99 };
+  ctx.chkConfirmVisibility.isChecked = true;
+  ctx.inpCatReason.text = 'Apply';
+  assert.strictEqual(CatalogMapping.visibilityIssue('request_apply'), 'Save an intended visibility first.');
+  assert.strictEqual(await CatalogMapping.copyPurchaseLink(), undefined);
+  assert(alerts.some(a => a.msg.startsWith('Activate the reviewed mapping')));
+  ctx.tblCatalogMappings.selectedRow = { ecommerce_id: 62 };
+
+  // 6. Prefill from unmapped spec
   await CatalogMapping.prefillFromUnmapped();
   assert.strictEqual(store.catalog_draft_prefill.item_id, 12);
   assert.strictEqual(store.catalog_view, 'mappings');

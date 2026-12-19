@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Declare WooCommerce catalog visibility (visible, catalog only, search only or hidden) per mapping with migration 094. Apply it through a reviewed, read-back catalog worker request, report unintended Woo changes and copy a verified direct add-to-cart link for simple products and fully specified variations. Visibility does not affect stock, the reviewed cohort, admission or fulfillment.
+
 - Discover reviewed forward PostgreSQL migrations and matching isolated tests; verify installed state before applying, including manually applied migration 092.
 
 - Enlarge the order number and recipient address on newly generated local delivery labels with migration 092. Existing print receipts stay unchanged.
