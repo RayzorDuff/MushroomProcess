@@ -109,6 +109,9 @@ BEGIN
   END IF;
 
   -- Mixed-case/whitespace input must be stored and reported as Pasteurize.
+  -- Since 095 the legacy signature refuses a treatment that differs from the
+  -- configured default, so configure this rollback-only fixture recipe first.
+  UPDATE public.recipes SET heat_treatment_default = 'Pasteurize' WHERE nocopk = v_recipe_id;
   v_start := timestamp '2026-07-15 10:00:00';
   v_end := timestamp '2026-07-15 11:00:00';
 
