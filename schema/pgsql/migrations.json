@@ -652,9 +652,20 @@
       "kind": "migration",
       "path": "schema/pgsql/095_heat_treatment.sql",
       "sha256": "62e5d0277127794b8b78297d22c2697742eb34e072ae3d26a7908040eca7f42f",
-      "released": false,
+      "released": true,
       "requires": [
         "086_production_carrier_pickup"
+      ]
+    },
+    {
+      "id": "096_catalog_product_workflow",
+      "kind": "migration",
+      "path": "schema/pgsql/096_catalog_product_workflow.sql",
+      "sha256": "26fada3ccd4b8146747784bdc761167927ae4e816fc61d0dcb521811dbeefc47",
+      "released": false,
+      "requires": [
+        "094_catalog_visibility",
+        "095_heat_treatment"
       ]
     },
     {
