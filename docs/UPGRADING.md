@@ -24,13 +24,23 @@ bash scripts/deploy_latest_migrations.sh --dry-run
 bash scripts/deploy_latest_migrations.sh
 ```
 
-The helper discovers numbered root SQL files starting at 088 (087 is reserved),
-excluding the historical 100 data loader and 124 backfill. Each must have a
-same-name state query in `schema/pgsql/operations/upgrade_checks/` and
-a same-name SQL regression under `schema/pgsql/tests/`. A reviewed auxiliary
-operations migration is discovered only if it has a same-name state query.
-Roots precede auxiliary operations at the same number. Do not add a second root
-migration at the same number unless lexicographic order is intended.
+The ordered registry `schema/pgsql/migrations.json` is the only source of
+upgrade identity and order. The helper validates it with
+`scripts/migration_manifest.py` before connecting, then evaluates the
+registered `migration` and `operation` entries after the 086 deployment
+baseline in registry order. Rebuild-only baselines, the historical 100 data
+loader and the 124 backfill are registered but never deployed; 087 is reserved.
+Each deployable entry needs a same-name state query in
+`schema/pgsql/operations/upgrade_checks/`; each root migration also needs a
+same-name SQL regression under `schema/pgsql/tests/`. An unregistered numbered
+schema file, orphan state query, missing companion, unknown requirement,
+ambiguous order or changed released file stops the helper before database access.
+
+Before applying anything, the helper evaluates every state query read-only. An
+entry reported applied while one of its declared requirements is pending or
+unknown is conflicting installed state: the helper stops instead of applying the
+requirement underneath it. Existing installations are adopted by these verified
+state queries, never by the presence of files or a recorded number.
 
 State queries execute in a read-only transaction and return exactly one of
 `applied`, `pending` or `unknown`. A pending migration must enforce its own
@@ -38,13 +48,17 @@ prerequisites and transaction/locking contract. A missing check/test, dirty or
 untracked input, unknown state or failed postcheck stops the upgrade. A later
 migration that supersedes an earlier definition must update the earlier check
 to recognize the reviewed successor, never simply mark it applied. This is
-catalog-based verification, not a historical migration ledger. Dry-run stops
+catalog-based verification, not a historical migration ledger; the registry
+records reviewed source identity, not installed state. Dry-run stops
 evaluating dependent states after the first missing prerequisite and lists
 remaining checks as deferred.
 
 The helper prints discovered regression tests but does not execute fixture
-mutations on production. `--test-plan` lists their paths without connecting to
-the database. Shipping CI applies the discovered upgrades on isolated PostgreSQL
+mutations on production. `--test-plan` lists their paths in registry order
+without connecting to the database. The commerce clean rebuild applies
+`python3 scripts/migration_manifest.py plan rebuild`, so clean rebuild, upgrade
+and recovery share one sequence. Recovery restores whole database dumps and then
+uses this same helper; it never replays files by number. Shipping CI applies the discovered upgrades on isolated PostgreSQL
 and executes the discovered regressions after all upgrades, then verifies a
 second upgrade is a no-op. The existing restricted-role verifiers still run at
 deployment time.

@@ -2,6 +2,8 @@
 
 Current installation is in [INSTALL](../../INSTALL.md), incremental changes in [Upgrading](../../docs/UPGRADING.md), and invariants in [database specifications](../../docs/engineering/specifications/database.md). Do not run this file list as an upgrade script. Exact filenames, guards and prerequisites matter; baseline/personnel rebuild files can be destructive.
 
+The ordered [migration registry](migrations.json) is authoritative for every numbered file's kind, order, requirements and reviewed hash; the list below is a convenience index. Allocate numbers with the procedure in [Development](../../docs/DEVELOPMENT.md#allocating-a-postgresql-migration).
+
 ## Baseline and migration files
 
 - [001_tables.sql](001_tables.sql)

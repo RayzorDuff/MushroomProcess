@@ -67,15 +67,17 @@ psql_file() {
   fi
 }
 
-# 086 is the established installed baseline, not a version ceiling. Historical
-# data loads/backfills remain explicit operations, not forward upgrades.
-# Every new numbered root migration must ship a same-name state check and test.
-# Auxiliary operator SQL is opt-in by a same-name state check, not by numbering.
+# The ordered registry schema/pgsql/migrations.json is the only source of
+# upgrade identity and order (#186). The validator refuses unregistered numbered
+# files, orphan checks, missing companions, unknown requirements, ambiguous order
+# and changed released files. Loaders, backfills and rebuild-only baselines are
+# never deployed. Never infer order or identity from the largest filename.
 CHECK_DIR="$SCHEMA_DIR/operations/upgrade_checks"
-shopt -s nullglob
+REGISTRY="$SCHEMA_DIR/migrations.json"
+VALIDATOR="$ROOT/scripts/migration_manifest.py"
 MIGRATIONS=()
 TESTS=()
-declare -A SEEN=()
+declare -A SEEN=() REQUIRES=()
 reviewed_file() {
   local path="$1"
   [[ -f "$path" && -s "$path" && ! -L "$path" ]] || {
@@ -85,59 +87,35 @@ reviewed_file() {
     echo "Untracked upgrade input: $path" >&2; exit 1;
   }
 }
-add_migration() {
-  local path="$1" stem="${1##*/}" check test
-  [[ "$stem" =~ ^[0-9]{3}_[a-zA-Z0-9_]+\.sql$ ]] || {
-    echo "Invalid migration name: $stem" >&2; exit 1;
-  }
+# Refuse changed tracked inputs and unreviewed new files. Never run a glob of
+# historical tables, seeds, rollback scripts or arbitrary operational grants.
+git -C "$ROOT" diff --quiet HEAD -- schema/pgsql scripts/deploy_latest_migrations.sh scripts/migration_manifest.py || {
+  echo "Tracked upgrade inputs differ from HEAD; use a reviewed clean checkout." >&2; exit 1;
+}
+reviewed_file "$REGISTRY"
+reviewed_file "$VALIDATOR"
+python3 "$VALIDATOR" --root "$ROOT" check >/dev/null || {
+  echo "Migration registry validation failed; see errors above." >&2; exit 1;
+}
+plan="$(python3 "$VALIDATOR" --root "$ROOT" plan deploy)" || exit 1
+while IFS='|' read -r stem rel kind requires; do
+  [[ -n "$stem" ]] || continue
   if [[ -n "${SEEN[$stem]:-}" ]]; then
     echo "Ambiguous migration name: $stem" >&2; exit 1
   fi
   SEEN[$stem]=1
-  check="$CHECK_DIR/$stem"
-  reviewed_file "$path"
-  reviewed_file "$check"
-  MIGRATIONS+=("$stem|${path#"$SCHEMA_DIR/"}")
-  if [[ "$path" == "$SCHEMA_DIR/$stem" ]]; then
-    test="$SCHEMA_DIR/tests/$stem"
-    reviewed_file "$test"
-    TESTS+=("${test#"$ROOT/"}")
+  REQUIRES[$stem]="$requires"
+  reviewed_file "$SCHEMA_DIR/$rel"
+  reviewed_file "$CHECK_DIR/$stem.sql"
+  if [[ "$kind" == migration ]]; then
+    reviewed_file "$SCHEMA_DIR/tests/$stem.sql"
+    TESTS+=("schema/pgsql/tests/$stem.sql")
   fi
-}
-# Refuse changed tracked inputs and unreviewed new files. Never run a glob of
-# historical tables, seeds, rollback scripts or arbitrary operational grants.
-git -C "$ROOT" diff --quiet HEAD -- schema/pgsql scripts/deploy_latest_migrations.sh || {
-  echo "Tracked upgrade inputs differ from HEAD; use a reviewed clean checkout." >&2; exit 1;
-}
-for path in "$SCHEMA_DIR"/[0-9][0-9][0-9]_*.sql; do
-  stem="${path##*/}"
-  number="${stem:0:3}"
-  (( 10#$number >= 88 )) || continue
-  case "$stem" in
-    100_load.sql|124_operator_identity_backfill_and_review_integration.sql) continue ;;
-  esac
-  add_migration "$path"
-done
-for check in "$CHECK_DIR"/*.sql; do
-  stem="${check##*/}"
-  if [[ -f "$SCHEMA_DIR/operations/$stem" ]]; then
-    add_migration "$SCHEMA_DIR/operations/$stem"
-  elif [[ -z "${SEEN[$stem]:-}" ]]; then
-    echo "Orphan or historical upgrade state check: $stem" >&2; exit 1
-  fi
-done
+  MIGRATIONS+=("$stem|$rel")
+done <<< "$plan"
 (( ${#MIGRATIONS[@]} > 0 )) || { echo "No reviewed upgrades found" >&2; exit 1; }
-# Numeric prefix, root before auxiliary grants for the same number, then filename.
-mapfile -t MIGRATIONS < <(
-  for entry in "${MIGRATIONS[@]}"; do
-    stem="${entry%%|*}"
-    rel="${entry#*|}"
-    rank=0; [[ "$rel" != operations/* ]] || rank=1
-    printf '%s|%s|%s\n' "${stem:0:3}" "$rank" "$entry"
-  done | sort | cut -d '|' -f3-
-)
 if (( TEST_PLAN )); then
-  printf '%s\n' "${TESTS[@]}" | sort
+  printf '%s\n' "${TESTS[@]}"
   exit 0
 fi
 
@@ -183,6 +161,27 @@ state() {
   esac
 }
 
+# Read-only pre-pass: an applied upgrade whose declared requirement is still
+# pending means the installed state was produced out of order. Refuse it rather
+# than applying the requirement underneath. A check that cannot be evaluated yet
+# is left to the ordered pass below, which stops on unknown state.
+declare -A PRESTATE=()
+for entry in "${MIGRATIONS[@]}"; do
+  stem="${entry%%|*}"
+  PRESTATE[$stem]="$(state "$CHECK_DIR/$stem.sql" 2>/dev/null || echo unevaluated)"
+done
+for entry in "${MIGRATIONS[@]}"; do
+  stem="${entry%%|*}"
+  [[ "${PRESTATE[$stem]}" == applied ]] || continue
+  IFS=',' read -r -a needs <<< "${REQUIRES[$stem]}"
+  for need in "${needs[@]}"; do
+    if [[ "${PRESTATE[$need]:-}" == pending || "${PRESTATE[$need]:-}" == unknown ]]; then
+      echo "CONFLICTING MIGRATION STATE: $stem is applied but its requirement $need is ${PRESTATE[$need]}; investigate installed schema" >&2
+      exit 1
+    fi
+  done
+done
+
 echo "==> [3/4] Checking and applying reviewed forward migrations"
 applied_count=0
 skipped_count=0
@@ -191,7 +190,7 @@ for entry in "${MIGRATIONS[@]}"; do
   stem="${entry%%|*}"
   rel="${entry#*|}"
   path="$SCHEMA_DIR/$rel"
-  check="$CHECK_DIR/$stem"
+  check="$CHECK_DIR/$stem.sql"
   if (( DRY_RUN && pending_count )); then
     echo "  DEFERRED_CHECK (earlier pending prerequisite): $rel"
     continue

@@ -1,9 +1,9 @@
 name: Commerce PostgreSQL clean rebuild
 on:
   push:
-    paths: ['schema/pgsql/**', 'integrations/commerce/**', 'appsmith/MushroomProcess.json', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Inventory Sync - PGSQL.json', '.github/workflows/commerce-postgres.yml']
+    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'integrations/commerce/**', 'appsmith/MushroomProcess.json', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Inventory Sync - PGSQL.json', '.github/workflows/commerce-postgres.yml']
   pull_request:
-    paths: ['schema/pgsql/**', 'integrations/commerce/**', 'appsmith/MushroomProcess.json', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', '.github/workflows/commerce-postgres.yml']
+    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'integrations/commerce/**', 'appsmith/MushroomProcess.json', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', '.github/workflows/commerce-postgres.yml']
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for file in schema/pgsql/0*.sql; do
+          python3 scripts/migration_manifest.py check
+          for file in $(python3 scripts/migration_manifest.py plan rebuild); do
             if [[ "$file" == *031_remove_legacy_public_links.sql ]]; then
               psql -Atc "SELECT c.relname, md5(trim(regexp_replace(pg_get_viewdef(c.oid, true), '[[:space:]]+', ' ', 'g'))) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('vc_lots','vc_products','vc_print_queue') ORDER BY c.relname"
             fi

@@ -24,7 +24,18 @@ Use `scripts/pretty-json.mjs` for intentional export normalization and `scripts/
 
 ## Migrations and source review
 
-Use additive exact-named changes with rollback/forward-correction scope and tests. Inspect actual installed definitions before deployment. Do not rename applied files, conflate two numeric prefixes or regenerate baseline Airtable views onto live native data. Preserve unknown-signature refusal and invoker/role boundaries. Current source and reviewed contracts override archived plans. Production and main must be compared before work; patch-equivalent commits need not be reimported merely because SHAs differ.
+Use additive exact-named changes with rollback/forward-correction scope and tests.
+
+### Allocating a PostgreSQL migration
+
+Every numbered file in `schema/pgsql/` and every operations upgrade belongs in the ordered registry `schema/pgsql/migrations.json`. Its list order is execution order; never infer the next number from the largest filename.
+
+1. Start from current `main` and run `python3 scripts/migration_manifest.py next-id`. It skips allocated, loader, backfill and reserved numbers. Record the number in the issue or draft PR so concurrent work can see it.
+2. Add the migration file, its same-name upgrade state query in `schema/pgsql/operations/upgrade_checks/` and (for a root migration) its same-name regression in `schema/pgsql/tests/`. Append one registry entry with its `kind`, `path`, `sha256`, `released: false` and `requires` naming the earlier entries whose objects it guards. Use kind `operation` only for an auxiliary grant/provision upgrade under `schema/pgsql/operations/`; manual operator scripts stay unregistered and unnumbered by the helper.
+3. Run `python3 scripts/migration_manifest.py check --base origin/main`. The registry workflow runs the same comparison on every pull request.
+4. When the merge commit is reviewed, set `released: true`. A released file is immutable: correct it with a new migration.
+
+If another branch merged the same number first, the base comparison reports that the number is already allocated. Rename your unreleased files and entry to the next free number, update their requirements and hashes, and rebase; never renumber a released entry. Two root files share a number only through a documented `legacy_exceptions` entry (051, and 089 with its grants). A released revision installed before review (093) is listed in `superseded_sha256` with a `revision_note`; its state query must report the earlier revision as pending. Inspect actual installed definitions before deployment. Do not rename applied files, conflate two numeric prefixes or regenerate baseline Airtable views onto live native data. Preserve unknown-signature refusal and invoker/role boundaries. Current source and reviewed contracts override archived plans. Production and main must be compared before work; patch-equivalent commits need not be reimported merely because SHAs differ.
 
 ## Documentation maintenance
 
