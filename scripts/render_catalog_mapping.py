@@ -427,6 +427,17 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         ], five_spans)
         row += 6
 
+        # A mapping that never reached WooCommerce cannot have its shutdown
+        # confirmed by the stock readback; clear it with evidence instead.
+        chk_local = mk('checkbox', 'chkConfirmLocalOnly', row, 5, 0, 40,
+                       label='I confirm this mapping never reached ERPNext or WooCommerce (evidence above)',
+                       defaultCheckedState=False, onCheckChange='')
+        widgets.append(chk_local)
+        action_buttons([
+            ('btnCatClearShutdown', 'Clear Stale Shutdown', 'reconcile_local_disable'),
+        ], [(40, 64)])
+        row += 6
+
         # Steps 1-4: specification, preview and local draft.
         spec_title = mk('text', 'txtCatalogSpecTitle', row, 4, 0, 64,
                         text='Inventory specification and local draft (steps 1-4)')
@@ -488,12 +499,26 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
 
         inp_title = mk('input', 'inpNewTitle', row, 6, 0, 20, label='Public Title (ERP)', labelText='Public Title (ERP)', onTextChanged='', onSubmit='')
         bind_js(inp_title, 'defaultText', 'CatalogMapping.suggestedTitle()')
-        inp_cat = mk('input', 'inpNewCategory', row, 6, 20, 34, label='ERPNext Item Group', labelText='ERPNext Item Group', defaultText='', onTextChanged='', onSubmit='')
+        # Authoritative ERPNext leaf Item Groups, read by the catalog worker
+        # (no ERP credentials in Appsmith); the operator confirms the choice.
+        inp_cat = mk('select', 'selNewItemGroup', row, 6, 20, 34, label='ERPNext Item Group', labelText='ERPNext Item Group',
+                     onOptionChange='')
+        bind_js(inp_cat, 'sourceData', 'CatalogMapping.itemGroupOptions()')
+        bind_js(inp_cat, 'defaultOptionValue', 'CatalogMapping.suggestedItemGroup()')
         inp_price = mk('input', 'inpNewPrice', row, 6, 34, 44, label='Reviewed Price', labelText='Reviewed Price', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
         inp_cur = mk('input', 'inpNewCurrency', row, 6, 44, 52, label='Currency', labelText='Currency', defaultText='USD', onTextChanged='', onSubmit='')
         inp_uom = mk('input', 'inpNewUom', row, 6, 52, 64, label='UoM', labelText='UoM', defaultText='Nos', onTextChanged='', onSubmit='')
         widgets.extend([inp_title, inp_cat, inp_price, inp_cur, inp_uom])
         row += 7
+
+        txt_groups = mk('text', 'txtCatItemGroups', row, 5, 0, 36)
+        bind_js(txt_groups, 'text', 'CatalogMapping.itemGroupText()')
+        chk_group = mk('checkbox', 'chkConfirmItemGroup', row, 5, 36, 54,
+                       label='I confirm this ERPNext Item Group', defaultCheckedState=False, onCheckChange='')
+        btn_groups = mk('button', 'btnCatReloadItemGroups', row, 5, 54, 64, text='Reload Item Groups')
+        bind_js(btn_groups, 'onClick', 'CatalogMapping.loadItemGroups()', 'dynamicTriggerPathList')
+        widgets.extend([txt_groups, chk_group, btn_groups])
+        row += 6
 
         inp_nsku = mk('input', 'inpNewSku', row, 6, 0, 22, label='SKU override (optional)', labelText='SKU override (optional)', defaultText='', onTextChanged='', onSubmit='')
         bind_js(inp_nsku, 'placeholderText', 'CatalogMapping.readiness()?.identity?.suggested_sku || "Generated from item, strain and mapping"')
@@ -512,6 +537,12 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                         defaultCheckedState=False, onCheckChange='')
         widgets.append(chk_remote)
         row += 6
+
+        # Persistent request feedback: last submission and live request status.
+        txt_feedback = mk('text', 'txtCatRequestFeedback', row, 6, 0, 64)
+        bind_js(txt_feedback, 'text', 'CatalogMapping.requestFeedbackText()')
+        widgets.append(txt_feedback)
+        row += 7
 
         # Separate workflow: link products that already exist, then verify them remotely.
         txt_link = mk('text', 'txtCatLinkStatus', row, 5, 0, 64)

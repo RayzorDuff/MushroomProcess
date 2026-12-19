@@ -21,6 +21,9 @@ const readinessById = {
         warnings: [], identity: { sku: 'SKU-99' } },
 };
 let failNextCreate = false;
+let failNextRequest = null;
+let itemGroupState = { available: false, groups: [], stale: true,
+  message: 'ERPNext Item Groups have not been loaded. Run the catalog request worker with --refresh-item-groups.' };
 let previewResult = { eligible_products: 4, eligible_lots: 0, gross_eligible: 4, overlapping_active_ids: [], overlapping_draft_ids: [],
   evaluated_at: '2026-12-19T10:00:00Z', specification: { item_id: 12, item_code: 'DRIED-2OZ', strain_name: 'Lions Mane', status: '', semantics: 'Products only (no lots)' } };
 const listMappings = [];
@@ -112,6 +115,7 @@ const ctx = {
     run: async (params) => {
       const packet = JSON.parse(params.payload);
       actionCalls.push(packet);
+      if (failNextRequest && packet.action === failNextRequest) { failNextRequest = null; throw new Error('Stale mapping revision: expected 1, current 2. Refresh and review the mapping.'); }
       if (packet.action === 'readiness') return [{ result: { ecommerce_id: packet.ecommerce_id, ...(readinessById[packet.ecommerce_id] || {}) } }];
       if (packet.action === 'preview') return [{ result: previewResult }];
       if (packet.action === 'create_draft') {
@@ -127,6 +131,8 @@ const ctx = {
       if (packet.action === 'request_creation') return [{ result: { ok: true, request_id: 'r-1', sku: 'MP-DRIED-2OZ-LM-100', duplicate: false } }];
       if (packet.action === 'request_link_verification') return [{ result: { ok: true, request_id: 'r-2', saved_locally: true, verified: false, status: 'pending' } }];
       if (packet.action === 'retry_request') return [{ result: { ok: true, request_id: 'r-3', attempt: 2 } }];
+      if (packet.action === 'item_groups') return [{ result: itemGroupState }];
+      if (packet.action === 'reconcile_local_disable') return [{ result: { ok: true, ecommerce_id: packet.ecommerce_id, revision: 3, disable_pending: false, cancelled_requests: ['sd-1'] } }];
       if (packet.action === 'abandon_draft') return [{ result: { ok: true, ecommerce_id: packet.ecommerce_id, abandoned: true } }];
       return [{ result: { ok: true, revision: 4 } }];
     },
@@ -149,7 +155,9 @@ const ctx = {
   inpEditErpItem: { text: 'ERP-NEW' },
   inpEditSourceKey: { text: 'src:new' },
   inpNewTitle: { text: 'New Dried Bag' },
-  inpNewCategory: { text: 'Dried' },
+  selNewItemGroup: { selectedOptionValue: '' },
+  chkConfirmItemGroup: { isChecked: false },
+  chkConfirmLocalOnly: { isChecked: false },
   inpNewUom: { text: 'Nos' },
   inpNewCurrency: { text: 'USD' },
   inpNewPrice: { text: '24.00' },
@@ -364,23 +372,90 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.workflowStep(), 5);
   assert(CatalogMapping.stageText().includes('Stage: Local draft'));
   ctx.inpNewTitle.text = '';
-  ctx.inpNewPrice.text = '';
-  ctx.inpNewCategory.text = '';
+  ctx.inpNewPrice.text = undefined; // an empty Appsmith Number input
   const checklist = CatalogMapping.createChecklist();
   assert(checklist.includes('SKU MP-DRIED-2OZ-LM-100'));
   assert(checklist.includes('mushroomprocess:danks.store:ecommerce:100'));
   assert(checklist.includes('Title "Dried Lion Mane — Lions Mane"'));
-  assert(checklist.includes('Still needed: positive price with at most 2 decimals, ERPNext Item Group (category).'));
+  assert(checklist.includes('Still needed: reviewed price, ERPNext Item Groups (not loaded).'), checklist);
   assert(CatalogMapping.issue('request_creation').startsWith('Still needed'));
-  ctx.inpNewPrice.text = '24.00';
-  ctx.inpNewCategory.text = 'Dried Mushrooms';
+
+  // 12a. ERPNext Item Groups: unavailable, loading, stale and suggested states; confirmation required.
+  assert(CatalogMapping.itemGroupText().includes('unavailable') && CatalogMapping.itemGroupText().includes('--refresh-item-groups'));
+  assert.deepStrictEqual(CatalogMapping.itemGroupOptions(), [{ label: 'No ERPNext Item Groups loaded', value: '' }]);
+  store.catalog_item_groups_loading = true;
+  assert.strictEqual(CatalogMapping.itemGroupText(), 'ERPNext Item Groups: loading…');
+  delete store.catalog_item_groups_loading;
+  itemGroupState = { available: true, snapshot_id: 4, observed_at: '2026-12-17T09:00:00Z', observed_by: 'catalog-request-worker',
+    age_hours: 49, stale: true, stale_after_hours: 24, suggested: 'Gourmet Mushrooms', suggestion_source: 'products of the same inventory item',
+    groups: [{ name: 'Consumable' }, { name: 'Gourmet Mushrooms', parent: 'Products' }, { name: 'Raw Material' }] };
+  await CatalogMapping.loadItemGroups();
+  assert(CatalogMapping.itemGroupText().includes('3 leaf groups read from ERPNext 2026-12-17 09:00 UTC'));
+  assert(CatalogMapping.itemGroupText().includes('STALE'));
+  assert.strictEqual(CatalogMapping.suggestedItemGroup(), 'Gourmet Mushrooms');
+  assert.deepStrictEqual(CatalogMapping.itemGroupOptions()[2], { label: 'Gourmet Mushrooms (in Products)', value: 'Gourmet Mushrooms' });
+  assert.strictEqual(CatalogMapping.itemGroupOptions()[0].value, '');
+  assert(!actionCalls.some(c => c.action === 'item_groups' && 'erp_authorization' in c));
+  ctx.inpNewPrice.text = 24; // Appsmith Number inputs return numbers
+  assert(CatalogMapping.createMissing().includes('ERPNext Item Group'));
+  ctx.selNewItemGroup.selectedOptionValue = 'Retired Group';
+  assert(CatalogMapping.createMissing().includes('an ERPNext Item Group from the current list'));
+  ctx.selNewItemGroup.selectedOptionValue = 'Gourmet Mushrooms';
+  assert(CatalogMapping.createMissing().includes('confirmation of the ERPNext Item Group'));
+  ctx.chkConfirmItemGroup.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('request_creation'), '');
+
+  // 12b. Numeric widget values: missing, zero, negative, invalid, excessive precision and positive are distinct.
+  const priceMissing = (value) => { ctx.inpNewPrice.text = value; return CatalogMapping.createMissing().filter(x => /price/.test(x)); };
+  for (const v of [undefined, null, '', '   ']) assert.deepStrictEqual(priceMissing(v), ['reviewed price'], `price ${JSON.stringify(v)}`);
+  for (const v of [0, '0', '0.00', -3, '-3']) assert.deepStrictEqual(priceMissing(v), ['price greater than 0'], `price ${JSON.stringify(v)}`);
+  for (const v of [NaN, Infinity, 'abc', '24,00', '1e3', '$24']) assert.deepStrictEqual(priceMissing(v), ['price as a plain number (for example 24.00)'], `price ${String(v)}`);
+  for (const v of [24.005, '24.005', 0.001]) assert.deepStrictEqual(priceMissing(v), ['price with at most 2 decimals'], `price ${v}`);
+  for (const v of [24, 24.5, 19.99, '24', ' 24.00 ', 0.5]) assert.deepStrictEqual(priceMissing(v), [], `price ${JSON.stringify(v)}`);
+  const weightIssues = (value) => { ctx.inpNewWeightOz.text = value; return CatalogMapping.createMissing().filter(x => /weight/.test(x)); };
+  for (const v of [undefined, null, '', '  ']) assert.deepStrictEqual(weightIssues(v), [], `weight ${JSON.stringify(v)}`);
+  for (const v of [0, -1, '0', '-0.5']) assert.deepStrictEqual(weightIssues(v), ['positive weight'], `weight ${JSON.stringify(v)}`);
+  for (const v of [NaN, 'abc', '2oz']) assert.deepStrictEqual(weightIssues(v), ['weight as a plain number of ounces'], `weight ${String(v)}`);
+  for (const v of [2, 0.5, '16']) assert.deepStrictEqual(weightIssues(v), [], `weight ${JSON.stringify(v)}`);
+  ctx.inpNewWeightOz.text = 48;
+  ctx.inpNewPrice.text = 24;
+  assert.deepStrictEqual(
+    (({ price, weight_oz, category, category_confirmed }) => ({ price, weight_oz, category, category_confirmed }))(CatalogMapping.productInput()),
+    { price: '24', weight_oz: '48', category: 'Gourmet Mushrooms', category_confirmed: true });
+  ctx.inpNewPrice.text = 24.0;
+
+  // 12c. Unexpected widget state is reported, not thrown into bindings or the handler.
+  const throwing = { get selectedOptionValue() { throw new Error('widget not ready'); } };
+  ctx.selNewItemGroup = throwing;
+  const brokenIn = Function(...Object.keys(ctx), 'return (' + source + ')')(...Object.values(ctx));
+  assert.strictEqual(brokenIn.issue('request_creation'), 'Could not check prerequisites: widget not ready');
+  assert(brokenIn.createChecklist().includes('could not check prerequisites (widget not ready)'));
+  ctx.selNewItemGroup = { selectedOptionValue: 'Gourmet Mushrooms' };
+
+  // 12d. A failed submission is reported persistently and keeps the selection.
+  failNextRequest = 'request_creation';
+  const callsBefore = actionCalls.length;
+  await CatalogMapping.run('request_creation');
+  assert.strictEqual(store.catalog_selected_id, 100);
+  assert(CatalogMapping.requestFeedbackText().includes('Submission failed: Stale mapping revision'));
+  assert(alerts[alerts.length - 1].level === 'error');
+  assert(actionCalls.length > callsBefore);
+  // A validation failure is recorded too.
+  ctx.chkConfirmItemGroup.isChecked = false;
+  await CatalogMapping.run('request_creation');
+  assert(CatalogMapping.requestFeedbackText().includes('Not submitted: Still needed: confirmation of the ERPNext Item Group.'));
+  ctx.chkConfirmItemGroup.isChecked = true;
   assert.strictEqual(CatalogMapping.issue('request_creation'), '');
   await CatalogMapping.run('request_creation');
   const creation = actionCalls.filter(c => c.action === 'request_creation').pop();
   assert.deepStrictEqual(
     { id: creation.ecommerce_id, rev: creation.expected_revision, sku: creation.product.sku, title: creation.product.public_title, price: creation.product.price },
-    { id: 100, rev: 1, sku: null, title: 'Dried Lion Mane — Lions Mane', price: '24.00' });
-  assert(alerts[alerts.length - 1].msg.includes('not yet created remotely'));
+    { id: 100, rev: 1, sku: null, title: 'Dried Lion Mane — Lions Mane', price: '24' });
+  assert.strictEqual(creation.product.category, 'Gourmet Mushrooms');
+  assert(alerts[alerts.length - 1].msg.includes('Queued creation request r-1'));
+  assert(alerts[alerts.length - 1].msg.includes('Nothing is created remotely until the catalog request worker runs'));
+  assert(CatalogMapping.requestFeedbackText().includes('Submitted: Queued creation request r-1'));
+  assert.strictEqual(store.catalog_selected_id, 100, 'selection kept after submission');
 
   // 13. While the request is open, activation and abandonment stay unavailable.
   readinessById[100] = { ...readinessById[100], stage: 'request_queued', can_request_creation: false, can_abandon: false,
@@ -393,7 +468,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   ctx.chkConfirmLiveImpact.isChecked = true;
   ctx.inpCatReason.text = 'Too early';
   assert(CatalogMapping.issue('activate').startsWith('Not ready: The create new product request is pending'));
-  assert(CatalogMapping.issue('abandon_draft').startsWith('Only an unlinked draft'));
+  assert(CatalogMapping.issue('abandon_draft').startsWith('Only a draft (or a disabled mapping) that never reached'));
   assert.strictEqual(CatalogMapping.issue('retry_request'), 'Only a failed or cancelled request can be retried.');
   assert.strictEqual(CatalogMapping.issue('cancel_request'), '');
   assert(CatalogMapping.createChecklist().includes('A request is already in progress.'));
@@ -453,7 +528,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(defaultIndex(), CatalogMapping.filteredMappings().findIndex(r => r.ecommerce_id === 100));
 
   // 15c. Product weight: blank is optional; zero, negative, non-numeric and infinite are refused.
-  const weightRefused = (text) => { ctx.inpNewWeightOz.text = text; return CatalogMapping.createMissing().includes('positive weight'); };
+  const weightRefused = (text) => { ctx.inpNewWeightOz.text = text; return CatalogMapping.createMissing().some(x => /weight/.test(x)); };
   readinessById[100] = { ...readinessById[100], stage: 'local_draft', can_request_creation: true, latest_request: null };
   await CatalogMapping.loadReadiness();
   for (const ok of ['', '   ', '2', '0.5', '16']) assert.strictEqual(weightRefused(ok), false, `weight ${JSON.stringify(ok)}`);
@@ -471,6 +546,49 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   await CatalogMapping.run('abandon_draft');
   const abandon = actionCalls.filter(c => c.action === 'abandon_draft').pop();
   assert.deepStrictEqual({ id: abandon.ecommerce_id, c: abandon.confirm_abandon }, { id: 100, c: true });
+
+  // 16b. Request status is explicit for every state, with identity and error.
+  const statusFor = (q) => CatalogMapping.requestStatusText({ request_id: 'r-9', request_kind: 'create_new_product', attempt: 2,
+    created_at: '2026-12-19T10:00:00Z', requested_by: 'op@example.test', ...q });
+  assert(statusFor({ status: 'pending' }).startsWith('Queued: create new product r-9 (attempt 2), requested 2026-12-19 10:00 UTC by op@example.test.'));
+  assert(statusFor({ status: 'claimed', claimed_at: '2026-12-19T10:05:00Z' }).startsWith('Processing: create new product r-9 (attempt 2), claimed by the catalog worker 2026-12-19 10:05 UTC'));
+  assert(statusFor({ status: 'completed', completed_at: '2026-12-19T10:06:00Z' }).startsWith('Completed: create new product r-9 (attempt 2) 2026-12-19 10:06 UTC'));
+  assert(statusFor({ status: 'uncertain', error: 'Woo response lost', reconcile_attempts: 2 }).includes('Remote outcome uncertain: create new product r-9 (attempt 2) · Woo response lost'));
+  assert(statusFor({ status: 'uncertain', reconcile_attempts: 2 }).includes('(2 of 5 attempts); do not resubmit'));
+  assert(statusFor({ status: 'failed', error: 'product_invalid_sku' }).startsWith('Failed: create new product r-9 (attempt 2) · product_invalid_sku. Correct'));
+  assert(statusFor({ status: 'cancelled' }).startsWith('Cancelled: create new product r-9'));
+  readinessById[100] = { ...readinessById[100], can_request_creation: false, latest_request: { request_id: 'r-9', request_kind: 'create_new_product', status: 'claimed', attempt: 1, claimed_at: '2026-12-19T10:05:00Z' } };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.requestFeedbackText().includes('Request status: Processing: create new product r-9'));
+  assert(CatalogMapping.createChecklist().includes('A request is already in progress.'));
+
+  // 16c. A stale shutdown of a never-linked mapping is cleared with evidence, reason and confirmation.
+  readinessById[100] = { ...readinessById[100], stage: 'disable_pending_local', can_reconcile_local_disable: true, can_abandon: false,
+    next_action: 'This mapping never reached WooCommerce, so no remote shutdown can ever be confirmed.',
+    blockers: [{ code: 'stale_shutdown', message: 'A remote shutdown is pending for a mapping that never had a WooCommerce product.' }],
+    latest_request: null, shutdown_request: { request_id: 'sd-1', status: 'pending', created_at: '2026-12-19T19:38:03Z' },
+    local_only: { local_only: true, checks: [{ code: 'no_remote_product', ok: true, detail: 'No WooCommerce product, variation or public URL.' }] } };
+  listMappings.find(x => x.ecommerce_id === 100).lifecycle_state = 'disabled';
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.stageText().includes('Stage: Stale shutdown: never reached WooCommerce'));
+  assert(CatalogMapping.stageText().includes('Local-only evidence: ✓ No WooCommerce product, variation or public URL.'));
+  assert(CatalogMapping.requestFeedbackText().includes('Remote shutdown request sd-1: pending since 2026-12-19 19:38 UTC'));
+  ctx.inpCatReason.text = 'short';
+  ctx.chkConfirmLocalOnly.isChecked = false;
+  assert.strictEqual(CatalogMapping.issue('reconcile_local_disable'), 'Enter a reason of at least 10 characters.');
+  ctx.inpCatReason.text = 'Never linked; stale shutdown';
+  assert.strictEqual(CatalogMapping.issue('reconcile_local_disable'), 'Confirm that this mapping never reached ERPNext or WooCommerce.');
+  ctx.chkConfirmLocalOnly.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('reconcile_local_disable'), '');
+  await CatalogMapping.run('reconcile_local_disable');
+  const rec = actionCalls.filter(c => c.action === 'reconcile_local_disable').pop();
+  assert.deepStrictEqual({ id: rec.ecommerce_id, c: rec.confirm_local_only, reason: rec.reason }, { id: 100, c: true, reason: 'Never linked; stale shutdown' });
+  assert(alerts[alerts.length - 1].msg.includes('Cleared the stale shutdown of mapping #100; cancelled 1 never-claimed shutdown request(s).'));
+  assert.strictEqual(store.catalog_selected_id, 100);
+  readinessById[100] = { ...readinessById[100], stage: 'disable_pending', can_reconcile_local_disable: false };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.issue('reconcile_local_disable').includes('the stock worker must confirm its shutdown'));
+  listMappings.find(x => x.ecommerce_id === 100).lifecycle_state = 'draft';
 
   // 17. A stored selection whose mapping no longer exists is harmless.
   store.catalog_selected_id = 4242;

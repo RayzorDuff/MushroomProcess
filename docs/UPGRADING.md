@@ -102,6 +102,32 @@ existing drafts in **Inventory & Commerce Mapping** before abandoning any duplic
 migration is forward-only: rolling back the Appsmith export restores the old page, and
 the new tables and columns remain.
 
+### Catalog local-only lifecycle and Item Groups (097)
+
+`097_catalog_local_lifecycle.sql` requires 096. It keeps the `mp_catalog_operator(jsonb)`
+and `mp_catalog_worker(jsonb)` signatures and grants; the 096 functions are renamed to
+`*_096` and reached only through the new ones. It adds:
+
+- immediate local disable, with recorded evidence, for a mapping that never reached
+  ERPNext or WooCommerce; other mappings keep the remote shutdown;
+- a reviewed **Clear Stale Shutdown** action for mappings disabled before 097 that are
+  provably local only, and abandonment of such disabled mappings;
+- immutable snapshots of ERPNext leaf Item Groups written by the catalog request worker,
+  and refusal of a creation request whose Item Group is not in the latest snapshot;
+- a worker claim without a request kind that takes only creation and link requests.
+
+Apply it with the routine helper, then:
+
+1. Install the matching RootedOps catalog request worker and run it once with
+   `--refresh-item-groups`. Until then, creation requests are refused because no Item
+   Group list exists.
+2. Import the matching Appsmith export.
+3. Review any mapping shown as *Stale shutdown: never reached WooCommerce* using
+   [Disable a mapping that never reached WooCommerce](operations/commerce.md#disable-a-mapping-that-never-reached-woocommerce-097).
+
+The migration changes no existing mapping or request. It is forward-only: snapshots and
+functions remain if the previous Appsmith export is restored.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

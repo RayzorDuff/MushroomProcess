@@ -284,5 +284,39 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertIn('packet.confirm_remote_reviewed = Boolean(chkConfirmRemoteReviewed.isChecked)', js)
 
 
+    def test_numeric_inputs_are_normalised_not_trimmed_directly(self):
+        # Appsmith Number inputs return numbers; widget text is read only through fieldText().
+        js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        import re
+        self.assertEqual(re.findall(r"\b(?:inp|sel)\w+\.text\s*\|\|", js), [])
+        self.assertNotRegex(js, r"\.text\)?\.trim\(")
+        self.assertIn('fieldText(widget, fallback', js)
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            self.assertEqual(w['inpNewPrice']['inputType'], 'NUMBER')
+            self.assertEqual(w['inpNewWeightOz']['inputType'], 'NUMBER')
+
+    def test_item_group_is_an_authoritative_confirmed_dropdown(self):
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            self.assertNotIn('inpNewCategory', w)
+            sel = w['selNewItemGroup']
+            self.assertEqual(sel['type'], 'SELECT_WIDGET')
+            self.assertIn('CatalogMapping.itemGroupOptions()', sel['sourceData'])
+            self.assertIn('CatalogMapping.suggestedItemGroup()', sel['defaultOptionValue'])
+            self.assertNotIn('selNewItemGroup', sel['defaultOptionValue'])
+            self.assertEqual(w['chkConfirmItemGroup']['type'], 'CHECKBOX_WIDGET')
+            self.assertIn('itemGroupText()', w['txtCatItemGroups']['text'])
+            self.assertIn('loadItemGroups()', w['btnCatReloadItemGroups']['onClick'])
+            self.assertIn('requestFeedbackText()', w['txtCatRequestFeedback']['text'])
+            self.assertIn('run("reconcile_local_disable")', w['btnCatClearShutdown']['onClick'])
+            self.assertIn('CatalogMapping.issue("reconcile_local_disable")', w['btnCatClearShutdown']['isDisabled'])
+            self.assertEqual(w['chkConfirmLocalOnly']['type'], 'CHECKBOX_WIDGET')
+        js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        # Item groups come through the restricted catalog RPC; no ERP endpoint or credential in the browser.
+        self.assertIn("action: 'item_groups'", js)
+        self.assertNotRegex(js.lower(), r"api/resource|authorization|api_key|api_secret")
+        self.assertIn('packet.confirm_local_only = Boolean(chkConfirmLocalOnly.isChecked)', js)
+
 if __name__ == '__main__':
     unittest.main()
