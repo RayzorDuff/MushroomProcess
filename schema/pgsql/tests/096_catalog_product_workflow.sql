@@ -3,6 +3,15 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
+-- From 097 a new product's Item Group must be a recorded ERPNext leaf group.
+DO $$
+BEGIN
+  IF to_regclass('public.mp_catalog_erp_item_group_snapshots') IS NOT NULL THEN
+    INSERT INTO public.mp_catalog_erp_item_group_snapshots (provider, site_key, item_groups, observed_by)
+    VALUES ('woocommerce', 'danks.store', '[{"name": "Grain Spawn", "parent": "Products"}]'::jsonb, 'wf-test');
+  END IF;
+END $$;
+
 CREATE FUNCTION pg_temp.expect_operator_error(p jsonb, pattern text) RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN

@@ -25,8 +25,11 @@ SELECT CASE
          THEN 'pending'
     WHEN draft_requests IS NOT NULL AND operator_074 IS NOT NULL AND worker_074 IS NOT NULL
          AND readiness IS NOT NULL AND list_096 IS NOT NULL AND abandon_column AND reconcile_column
-         AND pg_get_functiondef('public.mp_catalog_operator(jsonb)'::regprocedure) LIKE '%mp_catalog_operator_074%'
-         AND pg_get_functiondef('public.mp_catalog_worker(jsonb)'::regprocedure) LIKE '%mp_catalog_worker_074%'
+         -- 097 renames the 096 wrappers to *_096 behind new wrappers.
+         AND pg_get_functiondef(coalesce(to_regprocedure('public.mp_catalog_operator_096(jsonb)'),
+                                         'public.mp_catalog_operator(jsonb)'::regprocedure)) LIKE '%mp_catalog_operator_074%'
+         AND pg_get_functiondef(coalesce(to_regprocedure('public.mp_catalog_worker_096(jsonb)'),
+                                         'public.mp_catalog_worker(jsonb)'::regprocedure)) LIKE '%mp_catalog_worker_074%'
          AND pg_get_functiondef('public.mp_catalog_spec_units(bigint,bigint,text,text,numeric,text[],text)'::regprocedure)
              LIKE '%products_only_specification%'
          THEN 'applied'
