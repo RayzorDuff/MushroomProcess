@@ -32,6 +32,7 @@ export default {
       await removeValue('catalog_list_error');
       await this.loadVisibility(token);
       await this.loadReadiness();
+      await this.loadItemGroups();
       return parsed;
     } catch (error) {
       if (appsmith.store.catalog_list_loading?.token === token) {
@@ -72,6 +73,7 @@ export default {
     }
     await this.loadDrilldown(false);
     await this.loadReadiness();
+    await this.loadItemGroups();
     return chosen;
   },
   selectedRowIndex() {
@@ -124,6 +126,7 @@ export default {
       paused: 'Active, sync paused',
       active: 'Active and synchronizing stock',
       disable_pending: 'Disable pending stock confirmation',
+      disable_pending_local: 'Stale shutdown: never reached WooCommerce',
       request_queued: 'Request queued for the catalog worker',
       request_processing: 'Catalog worker processing',
       request_uncertain: 'Outcome uncertain; worker will reconcile',
@@ -146,7 +149,7 @@ export default {
     return {
       local_draft: 5, request_failed: 6, request_queued: 7, request_processing: 7, request_uncertain: 7, request_needs_review: 7,
       identities_unverified: 8, remote_review: 9, ready_to_activate: 11, ready_to_reenable: 11,
-      active: 12, paused: 12, disable_pending: 12, abandoned: 4
+      active: 12, paused: 12, disable_pending: 12, disable_pending_local: 4, abandoned: 4
     }[r.stage] || 4;
   },
   workflowText() {
@@ -177,6 +180,9 @@ export default {
       lines.push('All activation safeguards pass.');
     }
     if ((r.warnings || []).length) lines.push('Warnings: ' + r.warnings.map(w => w.message).join(' | '));
+    if (r.local_only && (r.stage === 'disable_pending_local' || r.stage === 'disable_pending' || m.lifecycle_state === 'disabled')) {
+      lines.push('Local-only evidence: ' + (r.local_only.checks || []).map(c => `${c.ok ? '✓' : '✗'} ${c.detail}`).join(' '));
+    }
     return lines.join('\n');
   },
 
@@ -244,7 +250,7 @@ export default {
     if (!m) return 'Select an existing mapping row first.';
     const v = this.visibilityFor(m.ecommerce_id);
     if (!v) return 'Storefront visibility applies to WooCommerce mappings.';
-    if (!(inpCatReason.text || '').trim()) return 'Enter an operator review reason.';
+    if (!this.fieldText(inpCatReason)) return 'Enter an operator review reason.';
     if (!chkConfirmVisibility.isChecked) return 'Confirm the storefront visibility review first.';
     if (action === 'set') {
       const chosen = selEditVisibility.selectedOptionValue || '';
@@ -267,7 +273,7 @@ export default {
       action,
       ecommerce_id: m.ecommerce_id,
       expected_visibility_revision: Number(v.visibility_revision || 0),
-      reason: (inpCatReason.text || '').trim(),
+      reason: this.fieldText(inpCatReason),
       confirm_parent_scope: Boolean(chkConfirmVisibility.isChecked),
       confirmed_remote_change: Boolean(chkConfirmVisibility.isChecked)
     };
@@ -326,7 +332,7 @@ export default {
     return `${status} lots + matching Products`;
   },
   filteredMappings() {
-    const q = (inpCatSearch.text || '').trim().toLowerCase();
+    const q = this.fieldText(inpCatSearch).toLowerCase();
     const status = selCatStatusFilter.selectedOptionValue || 'ALL';
     const provider = selCatProviderFilter.selectedOptionValue || 'ALL';
     const drift = selCatDriftFilter.selectedOptionValue || 'ALL';
@@ -382,7 +388,7 @@ export default {
     }));
   },
   filteredUnmapped() {
-    const q = (inpCatSearch.text || '').trim().toLowerCase();
+    const q = this.fieldText(inpCatSearch).toLowerCase();
     return (this.data().unmapped || []).filter(row => {
       if (!q) return true;
       return [row.item_name, row.item_code, row.strain_name, row.lot_status, row.discovery_status]
@@ -464,7 +470,7 @@ export default {
       recipe_id: selEditRecipe.selectedOptionValue || null,
       status: selEditStatus.selectedOptionValue || '',
       provider: selEditProvider.selectedOptionValue || 'woocommerce',
-      site_key: (inpEditSiteKey.text || 'danks.store').trim()
+      site_key: this.fieldText(inpEditSiteKey, 'danks.store')
     };
   },
   specKey(spec) {
@@ -590,22 +596,104 @@ export default {
     if (!m) return '';
     return m.erp_public_title || [m.item_name, m.strain_name].filter(Boolean).join(' — ');
   },
-  productInput() {
+  // Appsmith Number inputs return numbers (or undefined/'' when empty); text
+  // inputs return strings. Normalise every widget value to trimmed text.
+  fieldText(widget, fallback = '') {
+    const v = widget ? widget.text : undefined;
+    if (v === undefined || v === null) return fallback;
+    if (typeof v === 'number') return Number.isFinite(v) ? String(v) : 'NaN';
+    const t = String(v).trim();
+    return t === '' ? fallback : t;
+  },
+  // missing | invalid | zero | negative | too_precise | positive
+  numberState(text, maxDecimals) {
+    if (text === '' || text === null || text === undefined) return 'missing';
+    if (!/^-?[0-9]+(\.[0-9]+)?$/.test(text)) return 'invalid';
+    const n = Number(text);
+    if (!Number.isFinite(n)) return 'invalid';
+    if (n === 0) return 'zero';
+    if (n < 0) return 'negative';
+    if (maxDecimals !== undefined && (text.split('.')[1] || '').length > maxDecimals) return 'too_precise';
+    return 'positive';
+  },
+  priceProblem(text) {
     return {
-      public_title: (inpNewTitle.text || '').trim() || this.suggestedTitle(),
-      sku: (inpNewSku.text || '').trim() || null,
-      erp_item_code: (inpNewErpItem.text || '').trim() || null,
-      uom: (inpNewUom.text || 'Nos').trim(),
-      category: (inpNewCategory.text || '').trim(),
-      price: (inpNewPrice.text || '').trim(),
-      currency: (inpNewCurrency.text || 'USD').trim().toUpperCase(),
-      weight_oz: (inpNewWeightOz.text || '').trim() || null,
+      missing: 'reviewed price',
+      invalid: 'price as a plain number (for example 24.00)',
+      zero: 'price greater than 0',
+      negative: 'price greater than 0',
+      too_precise: 'price with at most 2 decimals'
+    }[this.numberState(text, 2)] || '';
+  },
+  weightProblem(text) {
+    const state = this.numberState(text);
+    if (state === 'missing' || state === 'positive') return '';
+    return state === 'invalid' ? 'weight as a plain number of ounces' : 'positive weight';
+  },
+  productInput() {
+    const weight = this.fieldText(inpNewWeightOz);
+    return {
+      public_title: this.fieldText(inpNewTitle) || this.suggestedTitle(),
+      sku: this.fieldText(inpNewSku) || null,
+      erp_item_code: this.fieldText(inpNewErpItem) || null,
+      uom: this.fieldText(inpNewUom, 'Nos'),
+      category: String(selNewItemGroup.selectedOptionValue || '').trim(),
+      category_confirmed: Boolean(chkConfirmItemGroup.isChecked),
+      price: this.fieldText(inpNewPrice),
+      currency: this.fieldText(inpNewCurrency, 'USD').toUpperCase(),
+      weight_oz: weight === '' ? null : weight,
       product_type: 'simple'
     };
   },
   isPositiveNumber(value) {
     const n = Number(value);
     return Number.isFinite(n) && n > 0;
+  },
+
+  // ---- ERPNext Item Groups: read from the worker's latest read-only snapshot.
+  async loadItemGroups() {
+    const id = this.selectedMapping()?.ecommerce_id ?? null;
+    await storeValue('catalog_item_groups_loading', true, false);
+    try {
+      const state = this.parse(await qCatalogAction.run({payload: JSON.stringify({action: 'item_groups', ecommerce_id: id})}));
+      await storeValue('catalog_item_groups', {...state, ecommerce_id: id, loaded_at: new Date().toISOString()}, false);
+      await removeValue('catalog_item_groups_error');
+      return state;
+    } catch (error) {
+      await storeValue('catalog_item_groups_error', 'ERPNext Item Groups are unavailable: ' + (error?.message || String(error)), false);
+      return null;
+    } finally {
+      await removeValue('catalog_item_groups_loading');
+    }
+  },
+  itemGroups() {
+    const g = appsmith.store.catalog_item_groups;
+    return g && g.available ? g : null;
+  },
+  itemGroupOptions() {
+    const groups = (this.itemGroups()?.groups || []).map(x => ({
+      label: x.parent ? `${x.name} (in ${x.parent})` : x.name,
+      value: x.name
+    }));
+    return [{label: groups.length ? 'Choose an ERPNext Item Group' : 'No ERPNext Item Groups loaded', value: ''}].concat(groups);
+  },
+  suggestedItemGroup() {
+    const g = this.itemGroups();
+    const m = this.selectedMapping();
+    return g && m && g.ecommerce_id === m.ecommerce_id ? (g.suggested || '') : '';
+  },
+  itemGroupText() {
+    if (appsmith.store.catalog_item_groups_loading) return 'ERPNext Item Groups: loading…';
+    if (appsmith.store.catalog_item_groups_error) return appsmith.store.catalog_item_groups_error;
+    const g = appsmith.store.catalog_item_groups;
+    if (!g) return 'ERPNext Item Groups: not loaded yet. Select a draft or click Reload Item Groups.';
+    if (!g.available) return 'ERPNext Item Groups: unavailable. ' + (g.message || '');
+    const when = this.formatTime(g.observed_at);
+    const parts = [`ERPNext Item Groups: ${(g.groups || []).length} leaf groups read from ERPNext ${when}` + (g.observed_by ? ` by ${g.observed_by}` : '') + '.'];
+    if (g.stale) parts.push(`STALE (older than ${g.stale_after_hours || 24} h): run the catalog request worker with --refresh-item-groups, then Reload Item Groups.`);
+    if (g.suggested) parts.push(`Suggested: ${g.suggested} (${g.suggestion_source}).`);
+    parts.push('Confirm the selection before requesting new products.');
+    return parts.join(' ');
   },
   createMissing() {
     const r = this.readiness();
@@ -621,20 +709,32 @@ export default {
     }
     const p = this.productInput();
     if (!p.public_title) missing.push('public title');
-    if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(p.price) || Number(p.price) <= 0) missing.push('positive price with at most 2 decimals');
-    if (!p.category) missing.push('ERPNext Item Group (category)');
+    const price = this.priceProblem(p.price);
+    if (price) missing.push(price);
+    if (!this.itemGroups()) missing.push('ERPNext Item Groups (not loaded)');
+    else if (!p.category) missing.push('ERPNext Item Group');
+    else if (!(this.itemGroups().groups || []).some(g => g.name === p.category)) missing.push('an ERPNext Item Group from the current list');
+    else if (!p.category_confirmed) missing.push('confirmation of the ERPNext Item Group');
     if (!/^[A-Z]{3}$/.test(p.currency)) missing.push('3-letter currency');
-    if (p.weight_oz !== null && !this.isPositiveNumber(p.weight_oz)) missing.push('positive weight');
+    const weight = this.weightProblem(p.weight_oz === null ? '' : p.weight_oz);
+    if (weight) missing.push(weight);
     return missing;
   },
   createChecklist() {
+    try {
+      return this.createChecklistText();
+    } catch (error) {
+      return 'Create New ERPNext + WooCommerce Products: could not check prerequisites (' + (error?.message || String(error)) + '). Refresh the page; if this persists, report it.';
+    }
+  },
+  createChecklistText() {
     const m = this.selectedMapping();
     if (!m) return 'Create New ERPNext + WooCommerce Products: select or create a draft first.';
     const r = this.readiness();
     const id = r?.identity || {};
     const missing = this.createMissing();
     const head = 'Create New ERPNext + WooCommerce Products · ' +
-      `SKU ${(inpNewSku.text || '').trim() || id.suggested_sku || '(generated)'} · ERP Item ${(inpNewErpItem.text || '').trim() || 'same as SKU'} · ` +
+      `SKU ${this.fieldText(inpNewSku) || id.suggested_sku || '(generated)'} · ERP Item ${this.fieldText(inpNewErpItem) || 'same as SKU'} · ` +
       `Source key ${id.suggested_source_key || id.source_key || '(generated)'} · Title "${this.productInput().public_title || '—'}"`;
     return head + '\n' + (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Ready to request. A simple product is created as a draft; nothing is published or sold.') +
       ' For a variation, create it in WooCommerce and use Link Existing.';
@@ -643,9 +743,9 @@ export default {
     const m = this.selectedMapping();
     if (!m) return 'Link Existing Products (separate workflow): select a draft mapping first.';
     const missing = [];
-    if (!/^[1-9][0-9]*$/.test((inpEditWooProductId.text || '').trim())) missing.push('numeric Woo product ID');
-    if (!(inpEditSku.text || '').trim()) missing.push('SKU');
-    if (!(inpEditErpItem.text || '').trim()) missing.push('ERP Item code');
+    if (!/^[1-9][0-9]*$/.test(this.fieldText(inpEditWooProductId))) missing.push('numeric Woo product ID');
+    if (!this.fieldText(inpEditSku)) missing.push('SKU');
+    if (!this.fieldText(inpEditErpItem)) missing.push('ERP Item code');
     const r = this.readiness();
     if (r && !r.can_request_link) missing.push(m.display_status === 'active' ? 'disable the active mapping first' : 'wait for the open request');
     return 'Link Existing Products (separate workflow): entered identities are saved locally, then verified remotely by the catalog worker. ' +
@@ -658,10 +758,17 @@ export default {
 
   // ---- Action guards: buttons stay unavailable until their prerequisites pass.
   issue(action) {
+    try {
+      return this.issueText(action);
+    } catch (error) {
+      return 'Could not check prerequisites: ' + (error?.message || String(error));
+    }
+  },
+  issueText(action) {
     if (this.loading()) return 'Wait for the active catalog request to complete.';
     const m = this.selectedMapping();
     const r = this.readiness();
-    const reason = (inpCatReason.text || '').trim();
+    const reason = this.fieldText(inpCatReason);
     if (action === 'preview') {
       return selEditItem.selectedOptionValue ? '' : 'Select an inventory item.';
     }
@@ -692,9 +799,19 @@ export default {
     }
     if (action === 'abandon_draft') {
       if (!r) return 'Wait for readiness to load.';
-      if (!r.can_abandon) return 'Only an unlinked draft without open requests, created products or order history can be abandoned.';
+      if (!r.can_abandon) return 'Only a draft (or a disabled mapping) that never reached ERPNext or WooCommerce, without open requests, a pending shutdown or order history, can be abandoned.';
       if (reason.length < 10) return 'Enter a reason of at least 10 characters (for example, "Duplicate of mapping #87").';
       return chkConfirmAbandon.isChecked ? '' : 'Confirm that this draft should be abandoned.';
+    }
+    if (action === 'reconcile_local_disable') {
+      if (!r) return 'Wait for readiness to load.';
+      if (!r.can_reconcile_local_disable) {
+        return r.stage === 'disable_pending'
+          ? 'This mapping may exist in WooCommerce; the stock worker must confirm its shutdown.'
+          : 'Only a disabled mapping with a stale shutdown that never reached WooCommerce can be cleared.';
+      }
+      if (reason.length < 10) return 'Enter a reason of at least 10 characters.';
+      return chkConfirmLocalOnly.isChecked ? '' : 'Confirm that this mapping never reached ERPNext or WooCommerce.';
     }
     if (action === 'retry_request' || action === 'cancel_request') {
       const q = r?.latest_request;
@@ -741,7 +858,7 @@ export default {
     if (action === 'request_creation') {
       return result.duplicate
         ? 'A creation request is already open for this draft; nothing new was queued.'
-        : `Saved locally and queued the creation request (SKU ${result.sku}). It is not yet created remotely: run the catalog request worker, then Refresh.`;
+        : `Queued creation request ${result.request_id} (SKU ${result.sku}, Item Group ${result.item_group || 'as entered'}). Nothing is created remotely until the catalog request worker runs; then Refresh.`;
     }
     if (action === 'request_link_verification') {
       return result.duplicate
@@ -751,18 +868,20 @@ export default {
     if (action === 'retry_request') return `Queued attempt ${result.attempt} with the same reserved identities. Run the catalog request worker, then Refresh.`;
     if (action === 'cancel_request') return 'Cancelled the pending request.';
     if (action === 'abandon_draft') return `Abandoned draft #${result.ecommerce_id}; its history is retained.`;
+    if (action === 'reconcile_local_disable') {
+      return `Cleared the stale shutdown of mapping #${result.ecommerce_id}; cancelled ${(result.cancelled_requests || []).length} never-claimed shutdown request(s). The change and its evidence are in the mapping history.`;
+    }
+    if (action === 'disable' && result.local_only) return 'Disabled locally. This mapping never reached WooCommerce, so no remote shutdown is needed.';
     if (action === 'update_draft') return 'Saved the draft locally. Changed identities must be verified again before activation.';
     if (action === 'activate' || action === 'reenable') return 'Activated. Stock now synchronizes through the existing publication.';
     return `Saved ${action.replace(/_/g, ' ')}.`;
   },
-  async run(action) {
-    const problem = this.issue(action);
-    if (problem) return showAlert(problem, 'warning');
+  buildPacket(action) {
     const m = this.selectedMapping();
     const r = this.readiness();
     const packet = {
       action,
-      reason: (inpCatReason.text || '').trim(),
+      reason: this.fieldText(inpCatReason),
       confirmed_live_impact: Boolean(chkConfirmLiveImpact.isChecked)
     };
     if (action === 'preview' || action === 'create_draft' || action === 'update_draft') {
@@ -775,11 +894,11 @@ export default {
     }
     if (action === 'update_draft' || action === 'request_link_verification') {
       Object.assign(packet, {
-        external_sku: (inpEditSku.text || '').trim() || null,
-        external_product_id: (inpEditWooProductId.text || '').trim() || null,
-        external_variation_id: (inpEditWooVariationId.text || '').trim() || null,
-        erp_item_code: (inpEditErpItem.text || '').trim() || null,
-        source_key: (inpEditSourceKey.text || '').trim() || null
+        external_sku: this.fieldText(inpEditSku) || null,
+        external_product_id: this.fieldText(inpEditWooProductId) || null,
+        external_variation_id: this.fieldText(inpEditWooVariationId) || null,
+        erp_item_code: this.fieldText(inpEditErpItem) || null,
+        source_key: this.fieldText(inpEditSourceKey) || null
       });
     }
     if (m && !['preview', 'create_draft', 'retry_request', 'cancel_request'].includes(action)) {
@@ -793,7 +912,68 @@ export default {
     if (action === 'abandon_draft') packet.confirm_abandon = Boolean(chkConfirmAbandon.isChecked);
     if (action === 'cancel_request') packet.confirm_remote_reviewed = Boolean(chkConfirmRemoteReviewed.isChecked);
     if (action === 'request_link_verification') packet.confirm_source_key_write = Boolean(chkConfirmSourceKeyWrite.isChecked);
+    if (action === 'reconcile_local_disable') packet.confirm_local_only = Boolean(chkConfirmLocalOnly.isChecked);
     if (action === 'request_creation') packet.product = this.productInput();
+    return packet;
+  },
+
+  // ---- Request feedback: kept per mapping until the next submission.
+  async recordFeedback(action, kind, message, extra = {}) {
+    const id = extra.ecommerce_id ?? this.selectedMapping()?.ecommerce_id ?? null;
+    await storeValue('catalog_request_feedback', {
+      action, kind, message, ecommerce_id: id, at: new Date().toISOString(), ...extra
+    });
+  },
+  requestStatusText(q) {
+    if (!q) return '';
+    const id = `${String(q.request_kind || 'request').replace(/_/g, ' ')} ${q.request_id} (attempt ${q.attempt || 1})`;
+    const when = t => (t ? this.formatTime(t) : '');
+    const text = {
+      pending: `Queued: ${id}, requested ${when(q.created_at)}${q.requested_by ? ' by ' + q.requested_by : ''}. Waiting for the catalog request worker (it does not run automatically).`,
+      claimed: `Processing: ${id}, claimed by the catalog worker ${when(q.claimed_at)}. Refresh shortly.`,
+      completed: `Completed: ${id} ${when(q.completed_at)}. Review the remote identities and readiness below.`,
+      uncertain: `Remote outcome uncertain: ${id}${q.error ? ' · ' + q.error : ''}. The worker reconciles by SKU and source key (${q.reconcile_attempts || 0} of 5 attempts); do not resubmit.`,
+      failed: `Failed: ${id}${q.error ? ' · ' + q.error : ''}. Correct the product information, then Retry Failed Request or Abandon Draft.`,
+      cancelled: `Cancelled: ${id}${q.error ? ' · ' + q.error : ''}.`
+    }[q.status];
+    return text || `${id}: ${q.status}`;
+  },
+  requestFeedbackText() {
+    const m = this.selectedMapping();
+    if (!m) return 'Request status: select a draft mapping.';
+    const lines = [];
+    const f = appsmith.store.catalog_request_feedback;
+    if (f && f.ecommerce_id === m.ecommerce_id && ['request_creation', 'request_link_verification', 'retry_request', 'cancel_request'].includes(f.action)) {
+      const label = {validation: 'Not submitted', submission_failed: 'Submission failed', submitted: 'Submitted', duplicate: 'Already open'}[f.kind] || f.kind;
+      lines.push(`Last submission (${this.formatTime(f.at)}): ${label}: ${f.message}`);
+    }
+    const r = this.readiness();
+    if (r?.latest_request) lines.push('Request status: ' + this.requestStatusText(r.latest_request));
+    else if (r) lines.push('Request status: no creation or link request for this mapping yet.');
+    if (r?.shutdown_request && r.shutdown_request.status === 'pending') {
+      lines.push(`Remote shutdown request ${r.shutdown_request.request_id}: pending since ${this.formatTime(r.shutdown_request.created_at)}.`);
+    }
+    return lines.join('\n');
+  },
+
+  async run(action) {
+    // Validation and payload construction are inside the handler's error
+    // handling, so an unexpected value is reported instead of failing silently.
+    let packet;
+    try {
+      const problem = this.issue(action);
+      if (problem) {
+        await this.recordFeedback(action, 'validation', problem);
+        showAlert(problem, 'warning');
+        return undefined;
+      }
+      packet = this.buildPacket(action);
+    } catch (error) {
+      const message = 'Could not prepare the request: ' + (error?.message || String(error));
+      await this.recordFeedback(action, 'submission_failed', message);
+      showAlert(message, 'error');
+      return undefined;
+    }
     await storeValue('catalog_busy', true, false);
     if (action === 'preview') await storeValue('catalog_preview_loading', true, false);
     try {
@@ -803,7 +983,11 @@ export default {
         await storeValue('catalog_preview', {...result, spec_key: this.specKey(), request_key: key});
         return result;
       }
-      showAlert(this.outcomeMessage(action, result), result.duplicate ? 'info' : 'success');
+      const message = this.outcomeMessage(action, result);
+      await this.recordFeedback(action, result.duplicate ? 'duplicate' : 'submitted', message,
+        {request_id: result.request_id || null, status: result.status || null,
+         ecommerce_id: result.ecommerce_id ?? packet.ecommerce_id ?? null});
+      showAlert(message, result.duplicate ? 'info' : 'success');
       if (action === 'create_draft') {
         await storeValue('catalog_selected_id', Number(result.ecommerce_id));
         await removeValue('catalog_preview');
@@ -816,10 +1000,17 @@ export default {
       await resetWidget('chkConfirmAbandon', true);
       await resetWidget('chkConfirmRemoteReviewed', true);
       await resetWidget('chkConfirmSourceKeyWrite', true);
+      await resetWidget('chkConfirmLocalOnly', true);
+      await resetWidget('chkConfirmItemGroup', true);
       await resetWidget('inpCatReason', true);
       return result;
     } catch (error) {
-      showAlert(error?.message || String(error), 'error');
+      const message = error?.message || String(error);
+      await this.recordFeedback(action, 'submission_failed', message, {ecommerce_id: packet.ecommerce_id ?? null});
+      showAlert(message, 'error');
+      // The mapping may have changed (for example, a stale revision); reload it, keeping the selection.
+      try { await this.refresh(true); } catch (_) { /* the list error is shown separately */ }
+      return undefined;
     } finally {
       await removeValue('catalog_busy');
       await removeValue('catalog_preview_loading');
