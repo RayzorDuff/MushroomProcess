@@ -709,6 +709,53 @@ or altering the `058`/`059` shared-pool inventory functions.
   activation; `editorial_sync_mode` defaults to `staging_draft_only` and reports
   observed canonical-versus-channel drift read-only.
 
+#### Storefront visibility and direct purchase links (`094_catalog_visibility.sql`)
+
+Each WooCommerce mapping can declare its intended catalog visibility. It is separate
+from the mapping lifecycle, stock and the reviewed active cohort. Changing it never
+changes the mapping revision, stock, holds or which listings orders can claim.
+
+| Visibility | Storefront effect |
+| --- | --- |
+| Visible | Shown in the shop and in search |
+| Catalog only | Shown in the shop, not in search |
+| Search only | Shown in search, not in the shop |
+| Hidden | Not shown in the shop or search; purchasable through a direct link |
+
+A hidden product is still an ordinary published Woo product. Checkout, order
+admission, reservation, ERP accounting and fulfillment work exactly as for a
+visible product. Woo stores visibility on the parent product, so every variation
+of one parent shares it. The editor lists the affected mappings and requires
+confirmation.
+
+To create a hidden product sold only through a direct link:
+
+1. Create and preview the draft mapping for the exact inventory specification.
+2. Link the reviewed ERP Item, SKU, numeric Woo product (or variation) ID and
+   source key, or request a new draft product. A new product request carries the
+   saved visibility; without one it remains a hidden draft.
+3. In **Storefront Visibility**, choose **Hidden: direct link only**, enter a
+   reason, confirm the review and choose **Save Visibility**.
+4. Publish the Woo product in Woo admin. Leave its catalog visibility as Hidden.
+5. Choose **Apply to Woo**. The catalog worker writes only the catalog visibility
+   and records Woo's readback. The status shows *verified on Woo* when it matches.
+6. Activate the mapping as usual. Activation is refused while a declared
+   visibility is unverified, pending, failed or different on Woo.
+7. After the next stock publication, choose **Copy Purchase Link**. The link uses
+   the configured storefront origin and the verified Woo ID:
+   `https://<storefront>/?add-to-cart=<id>&quantity=1`.
+
+No link is produced for a draft, disabled or unpublished listing, an unverified or
+failed readback, a variable parent product, or a variation with an unspecified
+("Any") attribute. The reason is shown instead. A zero-stock or paused listing
+produces a link with a warning, because checkout refuses it until stock publishes.
+
+Stock and editorial publication never change visibility. When a Woo readback
+reports a visibility other than the saved intent, the status shows **WOO DIFFERS**
+and the activity view records the change once. Correct it with **Apply to Woo**
+or save the new intent; nothing is changed back automatically. Mappings without a
+declared visibility are reported but not enforced.
+
 ### Publication and order handoff
 
 Apply `074_inventory_commerce_mapping.sql` and `077_preserve_disabled_order_holds.sql` in the coordinated sequence in [Upgrading](../UPGRADING.md#commerce-migration-order). A mismatch with the recorded 059 ingestion definition stops migration 077 for review. Provision and verify the restricted 074 roles separately. Before enabling any writer, verify the 24 identities, remote quantities and current reservations. Do not grant direct table writes to catalog roles.

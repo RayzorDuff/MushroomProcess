@@ -30,6 +30,7 @@ export default {
       const parsed = this.parse(rows);
       await storeValue('catalog_list_snapshot', parsed, false);
       await removeValue('catalog_list_error');
+      await this.loadVisibility(token);
       return parsed;
     } catch (error) {
       if (appsmith.store.catalog_list_loading?.token === token) {
@@ -43,6 +44,110 @@ export default {
         await removeValue('catalog_list_loading');
       }
     }
+  },
+  async loadVisibility(token) {
+    try {
+      const parsed = this.parse(await qCatalogVisibility.run({payload: JSON.stringify({action: 'list'})}));
+      if (token && appsmith.store.catalog_list_loading?.token !== token) return;
+      await storeValue('catalog_visibility_snapshot', parsed, false);
+      await removeValue('catalog_visibility_error');
+    } catch (error) {
+      await storeValue('catalog_visibility_error', 'Storefront visibility is unavailable: ' + (error?.message || String(error)), false);
+    }
+  },
+  visibilityFor(id) {
+    return (appsmith.store.catalog_visibility_snapshot?.visibility || []).find(row => row.ecommerce_id === id) || null;
+  },
+  selectedVisibility() {
+    const m = this.selectedMapping();
+    return m ? this.visibilityFor(m.ecommerce_id) : null;
+  },
+  visibilityLabel(value) {
+    return {visible: 'Visible', catalog: 'Catalog only', search: 'Search only', hidden: 'Hidden'}[value] || 'Undeclared';
+  },
+  visibilityStatusLabel(status) {
+    return {
+      undeclared: 'not declared',
+      unverified: 'awaiting Woo readback',
+      in_sync: 'verified on Woo',
+      drift_detected: 'WOO DIFFERS',
+      readback_error: 'readback failed',
+      apply_pending: 'change queued',
+      apply_claimed: 'change in progress',
+      apply_uncertain: 'change uncertain; reconcile',
+      not_applicable: 'not applicable'
+    }[status] || status || 'unknown';
+  },
+  visibilityText() {
+    if (appsmith.store.catalog_visibility_error) return appsmith.store.catalog_visibility_error;
+    const m = this.selectedMapping();
+    if (!m) return 'Select a mapping to review storefront visibility and its direct purchase link.';
+    const v = this.visibilityFor(m.ecommerce_id);
+    if (!v) return 'Storefront visibility applies to WooCommerce mappings.';
+    const parts = [
+      `Intended: ${this.visibilityLabel(v.intended_visibility)} · Woo: ${v.remote_visibility ? this.visibilityLabel(v.remote_visibility) : 'unverified'} · ${this.visibilityStatusLabel(v.visibility_status)}` +
+        (v.visibility_scope === 'parent_product' ? ` · Applies to Woo parent #${v.woo_product_id}` +
+          ((v.parent_scope_ecommerce_ids || []).length ? ` and mapping(s) ${v.parent_scope_ecommerce_ids.join(', ')}` : '') : ''),
+      v.purchase_url ? `Direct purchase link: ${v.purchase_url}` : `No purchase link: ${v.purchase_url_issue}`
+    ];
+    if (v.purchase_url_warning) parts.push(v.purchase_url_warning);
+    if (v.open_request?.error) parts.push(`Last change: ${v.open_request.error}`);
+    return parts.join('\n');
+  },
+  visibilityIssue(action) {
+    if (this.loading()) return 'Wait for the active catalog request to complete.';
+    const m = this.selectedMapping();
+    if (!m) return 'Select an existing mapping row first.';
+    const v = this.visibilityFor(m.ecommerce_id);
+    if (!v) return 'Storefront visibility applies to WooCommerce mappings.';
+    if (!(inpCatReason.text || '').trim()) return 'Enter an operator review reason.';
+    if (!chkConfirmVisibility.isChecked) return 'Confirm the storefront visibility review first.';
+    if (action === 'set') {
+      const chosen = selEditVisibility.selectedOptionValue || '';
+      if (!chosen) return 'Choose a catalog visibility.';
+      return chosen === v.intended_visibility ? 'This visibility is already saved.' : '';
+    }
+    if (!v.intended_visibility) return 'Save an intended visibility first.';
+    if (!v.woo_product_id) return 'Link a numeric WooCommerce product ID first.';
+    if (['apply_pending', 'apply_claimed', 'apply_uncertain'].includes(v.visibility_status)) {
+      return 'A storefront visibility change is already in progress.';
+    }
+    return '';
+  },
+  async runVisibility(action) {
+    const problem = this.visibilityIssue(action);
+    if (problem) return showAlert(problem, 'warning');
+    const m = this.selectedMapping();
+    const v = this.visibilityFor(m.ecommerce_id);
+    const packet = {
+      action,
+      ecommerce_id: m.ecommerce_id,
+      expected_visibility_revision: Number(v.visibility_revision || 0),
+      reason: (inpCatReason.text || '').trim(),
+      confirm_parent_scope: Boolean(chkConfirmVisibility.isChecked),
+      confirmed_remote_change: Boolean(chkConfirmVisibility.isChecked)
+    };
+    if (action === 'set') packet.visibility = selEditVisibility.selectedOptionValue;
+    await storeValue('catalog_busy', true, false);
+    try {
+      const result = this.parse(await qCatalogVisibility.run({payload: JSON.stringify(packet)}));
+      showAlert(action === 'set' ? 'Saved intended storefront visibility.' : 'Queued the reviewed Woo visibility change.', 'success');
+      await this.loadVisibility();
+      await resetWidget('chkConfirmVisibility', true);
+      await resetWidget('inpCatReason', true);
+      return result;
+    } catch (error) {
+      showAlert(error?.message || String(error), 'error');
+    } finally {
+      await removeValue('catalog_busy');
+    }
+  },
+  async copyPurchaseLink() {
+    const v = this.selectedVisibility();
+    if (!v?.purchase_url) return showAlert(v?.purchase_url_issue || 'No verified purchase link is available.', 'warning');
+    await copyToClipboard(v.purchase_url);
+    showAlert('Copied the direct purchase link.' + (v.purchase_url_warning ? ' ' + v.purchase_url_warning : ''), v.purchase_url_warning ? 'warning' : 'success');
+    return v.purchase_url;
   },
   formatTime(value) {
     if (!value) return '—';
@@ -82,7 +187,9 @@ export default {
       const hay = [
         row.item_name, row.item_code, row.strain_name, row.size_display, row.lot_status,
         row.recipe_spec, row.erp_public_title, row.woo_title, row.external_sku,
-        row.external_product_id, row.external_variation_id, row.erp_item_code, row.display_status
+        row.external_product_id, row.external_variation_id, row.erp_item_code, row.display_status,
+        this.visibilityLabel(this.visibilityFor(row.ecommerce_id)?.intended_visibility),
+        this.visibilityFor(row.ecommerce_id)?.visibility_status
       ].join(' ').toLowerCase();
       return hay.includes(q);
     }).map(row => ({
@@ -100,6 +207,10 @@ export default {
         : (row.external_product_id ? `#${row.external_product_id}` : '—'),
       erp_item_code: row.erp_item_code || '—',
       display_status: row.display_status,
+      visibility_display: (() => {
+        const v = this.visibilityFor(row.ecommerce_id);
+        return v ? `${this.visibilityLabel(v.intended_visibility)} · ${this.visibilityStatusLabel(v.visibility_status)}` : '—';
+      })(),
       eligible_products: row.eligible_products || 0,
       eligible_lots: row.eligible_lots || 0,
       holds_total: Number(row.reserved_qty || 0) + Number(row.legacy_hold_qty || 0),
