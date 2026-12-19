@@ -48,19 +48,24 @@ export default {
   },
 
   // ---- Selection: retained by mapping ID across refresh, pagination and filters.
+  // Data flows one way: the table's onRowSelected event writes the store, and the
+  // table's defaultSelectedRowIndex reads it. Nothing evaluated here may read the
+  // table's own selection (selectedRow/selectedRowIndex) — that would make
+  // tblCatalogMappings.defaultSelectedRowIndex depend on itself, a cyclic
+  // dependency that stops Appsmith from initialising the page.
   selectedId() {
     // 0 means "deliberately nothing selected" (a new draft is being prepared).
     const stored = appsmith.store.catalog_selected_id;
-    if (stored === 0) return null;
-    if (stored !== undefined && stored !== null && stored !== '') return Number(stored);
-    const id = tblCatalogMappings.selectedRow?.ecommerce_id;
-    return id ? Number(id) : null;
+    if (stored === undefined || stored === null || stored === '' || Number(stored) === 0) return null;
+    const id = Number(stored);
+    return Number.isFinite(id) && id > 0 ? id : null;
   },
   async selectMapping(id) {
-    const chosen = id ?? tblCatalogMappings.selectedRow?.ecommerce_id;
-    if (!chosen) return null;
-    if (Number(chosen) !== Number(appsmith.store.catalog_selected_id)) {
-      await storeValue('catalog_selected_id', Number(chosen));
+    // Event handler only: the table passes the clicked row's ecommerce_id.
+    const chosen = Number(id);
+    if (!Number.isFinite(chosen) || chosen <= 0) return null;
+    if (chosen !== Number(appsmith.store.catalog_selected_id)) {
+      await storeValue('catalog_selected_id', chosen);
       await removeValue('catalog_readiness');
       await removeValue('catalog_tax_readback');
       await removeValue('catalog_draft_prefill');
@@ -598,6 +603,10 @@ export default {
       product_type: 'simple'
     };
   },
+  isPositiveNumber(value) {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0;
+  },
   createMissing() {
     const r = this.readiness();
     const m = this.selectedMapping();
@@ -615,7 +624,7 @@ export default {
     if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(p.price) || Number(p.price) <= 0) missing.push('positive price with at most 2 decimals');
     if (!p.category) missing.push('ERPNext Item Group (category)');
     if (!/^[A-Z]{3}$/.test(p.currency)) missing.push('3-letter currency');
-    if (p.weight_oz && !(Number(p.weight_oz) > 0)) missing.push('positive weight');
+    if (p.weight_oz !== null && !this.isPositiveNumber(p.weight_oz)) missing.push('positive weight');
     return missing;
   },
   createChecklist() {

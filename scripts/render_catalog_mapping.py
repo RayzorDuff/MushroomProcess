@@ -308,10 +308,13 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         tables(tbl_map, MAPPING_COLUMNS, hidden=('revision',))
         bind_js(tbl_map, 'tableData', 'CatalogMapping.filteredMappings()')
         # Selection is kept by mapping ID in the store, so refresh, pagination,
-        # filters and a newly created draft never move it to another row.
+        # filters and a newly created draft never move it to another row. The
+        # row event writes the store and the default index only reads it; the
+        # JSObject never reads this table's selection (no reactive cycle).
         bind_js(tbl_map, 'defaultSelectedRowIndex', 'CatalogMapping.selectedRowIndex()')
         bind_js(tbl_map, 'isVisible', 'CatalogMapping.view() === "mappings"')
-        bind_js(tbl_map, 'onRowSelected', 'CatalogMapping.selectMapping()', 'dynamicTriggerPathList')
+        bind_js(tbl_map, 'onRowSelected', 'CatalogMapping.selectMapping(tblCatalogMappings.selectedRow.ecommerce_id)',
+                'dynamicTriggerPathList')
         widgets.append(tbl_map)
 
         row += 29
