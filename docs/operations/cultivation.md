@@ -4,11 +4,43 @@ Use the current Appsmith pages with reviewed Items, Recipes, Strains and Locatio
 
 ## Prepare and complete runs
 
-On **Sterilizer – In**, select the planned Item, recipe/component plan, process type and quantities. Check the size and component set before **Create Run**. Single-recipe Items use one selected recipe; multi-recipe Items require an active compatible component plan. A new run is a plan, not evidence that material has been processed.
+The navigation still lists these pages as **Sterilizer In** and **Sterilizer Out**; the pages are titled **Heat Treatment – In** and **Heat Treatment – Out** and handle both sterilization and pasteurization.
 
-After the actual process, open **Sterilizer – Out**, refresh runs and select the correct run. Confirm output count, completion information and destination, then use **Complete Run + Create Lots**. Inspect created Lot identifiers and queued labels/sheet. Do not create a second run merely to correct a missed notification.
+On **Heat Treatment – In**, select the planned Item, recipe/component plan and quantities. Check the size and component set. The page then shows the configured treatment and where it comes from, and selects it:
 
-**Cancel / Archive Run** requires the appropriate run and reason. A completed run with downstream Lots is not an empty draft that can be silently removed. Stop when a guard refuses cancellation; retain downstream history and seek an audited correction.
+- A recipe's treatment applies first. A multi-recipe Item uses its component recipes when they all agree.
+- Otherwise the Item's treatment applies. This also settles component recipes that disagree, such as an all-in-one bag that is sterilized as a whole.
+- Otherwise heat-treatable materials default to **Sterilize**.
+
+Coco coir/CVG substrate and peat moss casing are configured to **Pasteurize**; grain, hardwood and Masters Mix to **Sterilize**. Materials configured as needing no treatment are not offered.
+
+If the physical process differs, choose the other treatment, enter the reason and tick the confirmation before **Create Run**. When component recipes disagree and nothing settles them, the page selects nothing until you choose and explain. A new run is a plan, not evidence that material has been processed. Repeated clicks on **Create Run** create one run.
+
+After the actual process, open **Heat Treatment – Out**, refresh runs and select the correct run. The table shows the recorded treatment, the configured treatment and any override reason. Confirm the good and destroyed counts, completion time and destination, then use **Complete Run + Create Lots**. Good units become **Sterilized** or **Pasteurized** Lots according to the recorded treatment; destroyed units create no Lots. Inspect created Lot identifiers and queued labels/sheet. A run completes once; do not create a second run merely to correct a missed notification.
+
+**Cancel / Archive Run** requires the appropriate run and reason and creates no Lots. A completed run with downstream Lots is not an empty draft that can be silently removed. Stop when a guard refuses cancellation; retain downstream history and seek an audited correction.
+
+### Change a configured treatment
+
+Configured treatments belong to the database owner. Change one with `public.mp_heat_treatment_set_default`, naming the Item or recipe code, the new value (`Sterilize`, `Pasteurize`, `None` or null), the value you expect it to have now, your identity and a reason:
+
+```sql
+SELECT public.mp_heat_treatment_set_default(jsonb_build_object(
+  'kind', 'recipe', 'code', 'REC-SUB-CVG-V2', 'treatment', 'Pasteurize',
+  'expected_current', NULL, 'operator', 'reviewer@example.com', 'reason', 'Coir substrate is pasteurized'));
+```
+
+Every change is kept in `mp_heat_treatment_default_changes`. Runs that already exist keep the treatment they recorded.
+
+### Correct historical treatment status
+
+Use **Correct historical status** on **Heat Treatment – Out** only for a reviewed record of material that was processed differently from its recorded status. Only authorized reviewers can apply a correction; the database owner maintains them in `mp_lot_treatment_correction_reviewers`.
+
+1. Enter the exact Lot IDs, one per line, and choose the recorded status. The corrected status is the other treatment.
+2. Use **Preview correction**. Every listed Lot must be eligible. Lots that are reserved, assigned or dispatched for an order, already inoculated, spawned, cased or used by another Lot, retired, or not bulk heat-treated material are refused, and the whole batch is refused with them.
+3. Record the reason and type the confirmation shown, then use **Apply correction**. If anything about the listed Lots changed after the preview, the correction is refused; preview again.
+
+A correction changes only the Lot's status and recorded process type. Identity, quantity, recipe, size, location, run and order relationships stay as they were, and the original run keeps the treatment it recorded. Each Lot receives a **HeatTreatmentCorrected** event; `mp_heat_treatment_lot_provenance` shows the run, configured and recorded treatment, override reason and latest correction for every Lot. A corrected Lot moves between the sterilized and pasteurized inventory pools at the next inventory read; publishing stock changes to WooCommerce is still a separate, reviewed publication step. A correction never creates Woo products, activates mappings, publishes listings or changes ERPNext.
 
 ## Receive and prepare cultures
 
