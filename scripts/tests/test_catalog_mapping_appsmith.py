@@ -155,7 +155,64 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             for a, b in zip(row, row[1:]):
                 self.assertLessEqual(a['rightColumn'], b['leftColumn'])
             self.assertLessEqual(widgets['txtCatalogVisibility']['bottomRow'], widgets['selEditVisibility']['topRow'])
-            self.assertLessEqual(widgets['btnCatCopyPurchaseLink']['bottomRow'], widgets['inpEditSourceKey']['topRow'])
+            self.assertIn('not access control', (ROOT / 'appsmith/catalog_mapping.js').read_text())
+
+    def _widgets(self, state='publishedPage'):
+        page = next(p for p in self.app['pageList'] if p['publishedPage']['name'] == 'Inventory - Commerce Mapping')
+        return {w['widgetName']: w for w in page[state]['layouts'][0]['dsl']['children']}
+
+    def test_no_two_widgets_overlap(self):
+        for state in ('publishedPage', 'unpublishedPage'):
+            widgets = list(self._widgets(state).values())
+            for i, a in enumerate(widgets):
+                for b in widgets[i + 1:]:
+                    apart = (a['bottomRow'] <= b['topRow'] or b['bottomRow'] <= a['topRow']
+                             or a['rightColumn'] <= b['leftColumn'] or b['rightColumn'] <= a['leftColumn'])
+                    self.assertTrue(apart, f"{a['widgetName']} overlaps {b['widgetName']}")
+
+    def test_selection_retained_by_mapping_id(self):
+        for state in ('publishedPage', 'unpublishedPage'):
+            table = self._widgets(state)['tblCatalogMappings']
+            self.assertEqual(table['primaryKeyColumn'], 'ecommerce_id')
+            self.assertIn('CatalogMapping.selectedRowIndex()', table['defaultSelectedRowIndex'])
+            self.assertIn({'key': 'defaultSelectedRowIndex'}, table['dynamicBindingPathList'])
+            self.assertIn('CatalogMapping.selectMapping()', table['onRowSelected'])
+
+    def test_new_product_and_link_workflows_are_separate_and_gated(self):
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            calls = {
+                'btnCatRequestNew': 'run("request_creation")',
+                'btnCatRetryRequest': 'run("retry_request")',
+                'btnCatCancelRequest': 'run("cancel_request")',
+                'btnCatLinkExisting': 'run("request_link_verification")',
+                'btnCatAbandon': 'run("abandon_draft")',
+                'btnCatActivate': 'run("activate")',
+                'btnCatCreateDraft': 'run("create_draft")',
+            }
+            for name, call in calls.items():
+                self.assertIn(call, w[name]['onClick'], name)
+                self.assertIn('CatalogMapping.issue(', w[name]['isDisabled'], name)
+                self.assertIn({'key': 'isDisabled'}, w[name]['dynamicPropertyPathList'], name)
+            # Prerequisites and stage are visible text, not only tooltips.
+            self.assertIn('stageText()', w['txtCatalogStage']['text'])
+            self.assertIn('workflowText()', w['txtCatalogWorkflow']['text'])
+            self.assertIn('createChecklist()', w['txtCatCreateStatus']['text'])
+            self.assertIn('linkChecklist()', w['txtCatLinkStatus']['text'])
+            # The create section (with its own SKU override) precedes the separate link section.
+            self.assertLessEqual(w['btnCatRequestNew']['bottomRow'], w['txtCatLinkStatus']['topRow'])
+            self.assertLessEqual(w['txtCatLinkStatus']['bottomRow'], w['inpEditSku']['topRow'])
+            self.assertIn('suggested_sku', w['inpNewSku']['placeholderText'])
+            self.assertIn('suggestedTitle()', w['inpNewTitle']['defaultText'])
+            options = json.loads(w['selEditStatus']['sourceData'])
+            self.assertEqual(options[0], {'label': 'Products only (no lots)', 'value': ''})
+            self.assertTrue(all('lots + matching Products' in o['label'] for o in options[1:]))
+            self.assertIn('Abandoned', w['selCatStatusFilter']['sourceData'])
+            for name in ('chkConfirmRemoteReviewed', 'chkConfirmSourceKeyWrite', 'chkConfirmAbandon', 'chkAllowDuplicateDraft'):
+                self.assertEqual(w[name]['type'], 'CHECKBOX_WIDGET', name)
+        js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        self.assertIn('packet.confirm_source_key_write = Boolean(chkConfirmSourceKeyWrite.isChecked)', js)
+        self.assertIn('packet.confirm_remote_reviewed = Boolean(chkConfirmRemoteReviewed.isChecked)', js)
 
 
 if __name__ == '__main__':

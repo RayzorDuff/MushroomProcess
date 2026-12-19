@@ -102,6 +102,32 @@ class HeatTreatmentAppsmithTests(unittest.TestCase):
         self.assertIn('!SterilizerIn.canCreateRun()', w['btnCreateRun']['isDisabled'])
         self.assertIn('SterilizerIn.onRecipeChanged()', w['selPlannedRecipe']['onOptionChange'])
 
+    def test_treatment_explanation_never_overlaps_form_controls(self):
+        # #148: the explanation sat on top of the Start Time label and input.
+        for state in STATES:
+            form = self.page_widgets(PAGES[0], state)['SterilizeForm']
+            children = form['children'][0]['children']
+            for i, a in enumerate(children):
+                for b in children[i + 1:]:
+                    apart = (a['bottomRow'] <= b['topRow'] or b['bottomRow'] <= a['topRow']
+                             or a['rightColumn'] <= b['leftColumn'] or b['rightColumn'] <= a['leftColumn'])
+                    self.assertTrue(apart, f"{state}: {a['widgetName']} overlaps {b['widgetName']}")
+            w = {c['widgetName']: c for c in children}
+            info = w['txtTreatmentDefault']
+            # Its own full-width row below Recipe / Start Time, fixed height with
+            # scrolling, so longer resolved text cannot grow over neighbours at
+            # narrow widths (mobile positions match the desktop grid).
+            self.assertGreaterEqual(info['topRow'], w['dpStartTime']['bottomRow'])
+            self.assertGreaterEqual(info['topRow'], w['selPlannedRecipe']['bottomRow'])
+            self.assertEqual((info['leftColumn'], info['rightColumn']), (0, 64))
+            self.assertEqual(info['dynamicHeight'], 'FIXED')
+            self.assertEqual(info['overflow'], 'SCROLL')
+            self.assertEqual((info['mobileTopRow'], info['mobileLeftColumn'], info['mobileRightColumn']),
+                             (info['topRow'], 0, 64))
+            self.assertLessEqual(info['bottomRow'], w['txtTargetTempDesc']['topRow'])
+            self.assertLessEqual(max(c['bottomRow'] for c in children) - 2,
+                                 form['bottomRow'] - form['topRow'])
+
     def test_correction_modal_requires_preview_and_confirmation(self):
         w = self.page_widgets(PAGES[1])
         self.assertEqual(w['modalTreatmentCorrection']['type'], 'MODAL_WIDGET')

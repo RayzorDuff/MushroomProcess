@@ -12,6 +12,18 @@ const navigated = [];
 const actionCalls = [];
 const visibilityCalls = [];
 const copied = [];
+const readinessById = {
+  62: { stage: 'active', next_action: 'Monitor stock publication and storefront visibility.', ready_to_activate: false,
+        can_request_creation: false, can_request_link: false, can_abandon: false, blockers: [], warnings: [], identity: { sku: 'SKU-62' } },
+  99: { stage: 'remote_review', next_action: 'Resolve the outstanding requirements listed below.', ready_to_activate: false,
+        can_request_creation: false, can_request_link: true, can_abandon: false,
+        blockers: [{ code: 'tax_readback_required', message: 'Commerce tax readiness: no ERP/Woo tax readback yet.' }],
+        warnings: [], identity: { sku: 'SKU-99' } },
+};
+let failNextCreate = false;
+let previewResult = { eligible_products: 4, eligible_lots: 0, gross_eligible: 4, overlapping_active_ids: [], overlapping_draft_ids: [],
+  evaluated_at: '2026-12-19T10:00:00Z', specification: { item_id: 12, item_code: 'DRIED-2OZ', strain_name: 'Lions Mane', status: '', semantics: 'Products only (no lots)' } };
+const listMappings = [];
 const visibilityRows = [
   {
     ecommerce_id: 62, woo_product_id: '2000', woo_variation_id: '2025', visibility_scope: 'parent_product',
@@ -47,10 +59,11 @@ const ctx = {
   selEditVisibility: { selectedOptionValue: 'hidden' },
   chkConfirmVisibility: { isChecked: false },
   qCatalogList: {
-    run: async () => [{
+    run: async () => JSON.parse(JSON.stringify([{
       result: {
         summary: { total_mappings: 2, active_mappings: 1, paused_mappings: 0, disabled_mappings: 1, draft_or_incomplete: 0, unmapped_specs: 1, editorial_drift_count: 1 },
         mappings: [
+          ...listMappings,
           {
             ecommerce_id: 62, item_id: 10, item_name: 'Grain Bag', item_code: 'GRN-3LB',
             strain_name: 'Lions Mane', size_display: '3 lb', lot_status: 'Sterilized', recipe_spec: 'REC-A',
@@ -91,12 +104,32 @@ const ctx = {
         activity: [{ id: 1, created_at: '2026-12-11T18:35:00Z', mapping_name: 'Grain Bag', revision: 3, action: 'activate', actor: 'op@example.test', reason: 'Reviewed', receipt_id: null }],
         requests: [],
       },
-    }],
+    }])),
   },
   qCatalogDrilldown: { run: async () => [{ result: { units: [{ kind: 'lot', code: 'LOT-1', eligible: true, exclusion_reason: 'eligible', location: 'Cooler' }] } }] },
   qCatalogTaxStatus: { run: async () => [{ result: {} }] },
   qCatalogAction: {
-    run: async (params) => { actionCalls.push(JSON.parse(params.payload)); return [{ result: { ok: true, revision: 4 } }]; },
+    run: async (params) => {
+      const packet = JSON.parse(params.payload);
+      actionCalls.push(packet);
+      if (packet.action === 'readiness') return [{ result: { ecommerce_id: packet.ecommerce_id, ...(readinessById[packet.ecommerce_id] || {}) } }];
+      if (packet.action === 'preview') return [{ result: previewResult }];
+      if (packet.action === 'create_draft') {
+        const exists = listMappings.some(m => m.ecommerce_id === 100);
+        if (!exists) listMappings.push({
+          ecommerce_id: 100, item_id: 12, item_name: 'Dried Lion Mane', item_code: 'DRIED-2OZ', strain_name: 'Lions Mane',
+          lot_status: '', provider: 'woocommerce', site_key: 'danks.store', display_status: 'draft', lifecycle_state: 'draft',
+          revision: 1, external_sku: '', external_product_id: '', erp_item_code: '', links: {}, identity_verified: false,
+        });
+        if (failNextCreate) { failNextCreate = false; throw new Error('Network timeout (response lost)'); }
+        return [{ result: { ok: true, ecommerce_id: 100, revision: 1, duplicate: exists } }];
+      }
+      if (packet.action === 'request_creation') return [{ result: { ok: true, request_id: 'r-1', sku: 'MP-DRIED-2OZ-LM-100', duplicate: false } }];
+      if (packet.action === 'request_link_verification') return [{ result: { ok: true, request_id: 'r-2', saved_locally: true, verified: false, status: 'pending' } }];
+      if (packet.action === 'retry_request') return [{ result: { ok: true, request_id: 'r-3', attempt: 2 } }];
+      if (packet.action === 'abandon_draft') return [{ result: { ok: true, ecommerce_id: packet.ecommerce_id, abandoned: true } }];
+      return [{ result: { ok: true, revision: 4 } }];
+    },
   },
   inpCatSearch: { text: '' },
   selCatStatusFilter: { selectedOptionValue: 'ALL' },
@@ -122,6 +155,13 @@ const ctx = {
   inpNewCurrency: { text: 'USD' },
   inpNewPrice: { text: '24.00' },
   inpNewWeightOz: { text: '2' },
+  inpNewSku: { text: '' },
+  inpNewErpItem: { text: '' },
+  inpNewParentWooId: { text: '' },
+  chkAllowDuplicateDraft: { isChecked: false },
+  chkConfirmAbandon: { isChecked: false },
+  chkConfirmRemoteReviewed: { isChecked: false },
+  chkConfirmSourceKeyWrite: { isChecked: false },
   selNewProductType: { selectedOptionValue: 'simple' },
   inpCatReason: { text: '' },
   chkConfirmLiveImpact: { isChecked: false },
@@ -158,13 +198,15 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
   ctx.inpCatReason.text = 'Out of season';
   assert.strictEqual(CatalogMapping.issue('disable'), '');
   await CatalogMapping.run('disable');
-  assert.strictEqual(actionCalls[0].action, 'disable');
-  assert.strictEqual(actionCalls[0].ecommerce_id, 62);
-  assert.strictEqual(actionCalls[0].expected_revision, 3);
-  assert.strictEqual(actionCalls[0].confirmed_live_impact, true);
+  const disableCall = actionCalls.find(c => c.action === 'disable');
+  assert.strictEqual(disableCall.ecommerce_id, 62);
+  assert.strictEqual(disableCall.expected_revision, 3);
+  assert.strictEqual(disableCall.confirmed_live_impact, true);
 
   // 5. Storefront visibility: display, explicit review, revision guard and copyable link
   assert.strictEqual(rows[0].visibility_display, 'Hidden · verified on Woo');
+  assert(CatalogMapping.visibilityText().startsWith('Observed = intended'));
+  assert(CatalogMapping.visibilityText().includes('not access control'));
   assert.strictEqual(rows[1].visibility_display, 'Undeclared · not declared');
   assert(CatalogMapping.visibilityText().includes('Applies to Woo parent #2000 and mapping(s) 63'));
   assert(CatalogMapping.visibilityText().includes('https://dankmushrooms.net/?add-to-cart=2025&quantity=1'));
@@ -189,10 +231,183 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
   assert(alerts.some(a => a.msg.startsWith('Activate the reviewed mapping')));
   ctx.tblCatalogMappings.selectedRow = { ecommerce_id: 62 };
 
-  // 6. Prefill from unmapped spec
+  // 6. Selection is retained by mapping ID across refresh and filters.
+  await CatalogMapping.selectMapping(62);
+  ctx.tblCatalogMappings.selectedRow = { ecommerce_id: 99 };
+  await CatalogMapping.refresh(true);
+  assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 62);
+  assert.strictEqual(CatalogMapping.readiness().stage, 'active');
+  ctx.selCatStatusFilter.selectedOptionValue = 'disabled';
+  assert.strictEqual(CatalogMapping.selectedRowIndex(), -1);
+  assert(CatalogMapping.selectedDetail().includes('stays selected but is hidden'));
+  ctx.selCatStatusFilter.selectedOptionValue = 'ALL';
+  assert.strictEqual(CatalogMapping.selectedRowIndex(), 0);
+
+  // 7. Activation is unavailable until readiness passes, listing what is outstanding.
+  await CatalogMapping.selectMapping(99);
+  ctx.chkConfirmLiveImpact.isChecked = true;
+  ctx.inpCatReason.text = 'Go live';
+  assert(CatalogMapping.issue('reenable').startsWith('Not ready: Commerce tax readiness'));
+  assert(CatalogMapping.stageText().includes('Outstanding before activation: Commerce tax readiness'));
+  readinessById[99] = { ...readinessById[99], stage: 'ready_to_reenable', ready_to_activate: true, blockers: [] };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(CatalogMapping.issue('reenable'), '');
+  assert(CatalogMapping.stageText().includes('All activation safeguards pass'));
+
+  // 8. Specification semantics are labelled the same everywhere.
+  assert.strictEqual(CatalogMapping.statusLabel(''), 'Products only (no lots)');
+  assert.strictEqual(CatalogMapping.statusLabel('Sterilized'), 'Sterilized lots + matching Products');
+  assert.strictEqual(CatalogMapping.filteredUnmapped()[0].lot_status, 'Products only (no lots)');
+  assert.strictEqual(CatalogMapping.filteredUnmapped()[0].status_value, '');
+  ctx.tblUnmappedSpecs.selectedRow = { item_id: 13, discovery_status: 'unsupported_lot_status', status_value: 'Unsupported: (blank)' };
+  await CatalogMapping.prefillFromUnmapped();
+  assert(alerts[alerts.length - 1].msg.includes('no supported lot status'));
+  ctx.tblUnmappedSpecs.selectedRow = { item_id: 12, strain_id: 2, item_name: 'Dried Lion Mane', strain_name: 'Lions Mane', status_value: '' };
+
+  // 9. Start a draft, preview with progress/specification echo, and invalidate a stale preview.
   await CatalogMapping.prefillFromUnmapped();
   assert.strictEqual(store.catalog_draft_prefill.item_id, 12);
+  assert.strictEqual(store.catalog_draft_prefill.status, '');
   assert.strictEqual(store.catalog_view, 'mappings');
+  assert.strictEqual(CatalogMapping.selectedMapping(), null);
+  assert.strictEqual(CatalogMapping.workflowStep(), 2);
+  ctx.inpCatReason.text = '';
+  assert.strictEqual(CatalogMapping.issue('create_draft'), 'Preview Inventory first.');
+  await CatalogMapping.run('preview');
+  assert(store.catalog_preview.request_key.startsWith('draft-'));
+  assert(CatalogMapping.previewSummary().includes('DRIED-2OZ / Lions Mane · Products only (no lots)'));
+  assert(CatalogMapping.previewSummary().includes('evaluated 2026-12-19 10:00 UTC'));
+  assert.strictEqual(CatalogMapping.workflowStep(), 3);
+  ctx.selEditStatus.selectedOptionValue = 'Sterilized';
+  assert(CatalogMapping.previewStale());
+  assert(CatalogMapping.issue('create_draft').includes('Preview Inventory again'));
+  ctx.selEditStatus.selectedOptionValue = '';
+  assert.strictEqual(CatalogMapping.issue('create_draft'), '');
+
+  // 10. A lost create response is retried with the same request key: no duplicate draft.
+  const key = store.catalog_preview.request_key;
+  failNextCreate = true;
+  await CatalogMapping.run('create_draft');
+  assert(alerts[alerts.length - 1].msg.includes('response lost'));
+  assert.strictEqual(store.catalog_preview.request_key, key);
+  await CatalogMapping.run('create_draft');
+  const creates = actionCalls.filter(c => c.action === 'create_draft');
+  assert.strictEqual(creates.length, 2);
+  assert(creates.every(c => c.request_key === key));
+  assert(alerts[alerts.length - 1].msg.includes('already existed'));
+  assert.strictEqual(listMappings.length, 1);
+  assert.strictEqual(store.catalog_selected_id, 100);
+  assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 100);
+  assert.strictEqual(store.catalog_preview, undefined);
+
+  // 11. Duplicate-specification drafts need an explicit override and reason.
+  await CatalogMapping.prefillFromUnmapped();
+  previewResult = { ...previewResult, overlapping_draft_ids: [100] };
+  await CatalogMapping.run('preview');
+  assert(CatalogMapping.previewSummary().includes('Draft mapping(s) already cover this specification: 100'));
+  assert(CatalogMapping.issue('create_draft').includes('Draft mapping(s) 100 already cover'));
+  ctx.chkAllowDuplicateDraft.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('create_draft'), 'Enter a reason for creating another draft.');
+  ctx.chkAllowDuplicateDraft.isChecked = false;
+  previewResult = { ...previewResult, overlapping_draft_ids: [] };
+  await CatalogMapping.selectMapping(100);
+
+  // 12. Product information: visible missing prerequisites, defaults and generated identities.
+  readinessById[100] = { stage: 'local_draft', next_action: 'Create new ERPNext + WooCommerce products, or link existing ones for verification.',
+    ready_to_activate: false, can_request_creation: true, can_request_link: true, can_abandon: true,
+    blockers: [{ code: 'woo_product', message: 'Numeric WooCommerce product ID is missing.' }], warnings: [],
+    identity: { suggested_sku: 'MP-DRIED-2OZ-LM-100', suggested_source_key: 'mushroomprocess:danks.store:ecommerce:100' } };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(CatalogMapping.workflowStep(), 5);
+  assert(CatalogMapping.stageText().includes('Stage: Local draft'));
+  ctx.inpNewTitle.text = '';
+  ctx.inpNewPrice.text = '';
+  ctx.inpNewCategory.text = '';
+  const checklist = CatalogMapping.createChecklist();
+  assert(checklist.includes('SKU MP-DRIED-2OZ-LM-100'));
+  assert(checklist.includes('mushroomprocess:danks.store:ecommerce:100'));
+  assert(checklist.includes('Title "Dried Lion Mane — Lions Mane"'));
+  assert(checklist.includes('Still needed: positive price with at most 2 decimals, ERPNext Item Group (category).'));
+  assert(CatalogMapping.issue('request_creation').startsWith('Still needed'));
+  ctx.inpNewPrice.text = '24.00';
+  ctx.inpNewCategory.text = 'Dried Mushrooms';
+  assert.strictEqual(CatalogMapping.issue('request_creation'), '');
+  await CatalogMapping.run('request_creation');
+  const creation = actionCalls.filter(c => c.action === 'request_creation').pop();
+  assert.deepStrictEqual(
+    { id: creation.ecommerce_id, rev: creation.expected_revision, sku: creation.product.sku, title: creation.product.public_title, price: creation.product.price },
+    { id: 100, rev: 1, sku: null, title: 'Dried Lion Mane — Lions Mane', price: '24.00' });
+  assert(alerts[alerts.length - 1].msg.includes('not yet created remotely'));
+
+  // 13. While the request is open, activation and abandonment stay unavailable.
+  readinessById[100] = { ...readinessById[100], stage: 'request_queued', can_request_creation: false, can_abandon: false,
+    next_action: 'Run the catalog request worker (it is not automatic), then refresh.',
+    latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'pending', attempt: 1 },
+    blockers: [{ code: 'request_open', message: 'The create new product request is pending; wait for the catalog request worker.' }] };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(CatalogMapping.workflowStep(), 7);
+  assert(CatalogMapping.stageText().includes('Latest request: create new product attempt 1 · pending'));
+  ctx.chkConfirmLiveImpact.isChecked = true;
+  ctx.inpCatReason.text = 'Too early';
+  assert(CatalogMapping.issue('activate').startsWith('Not ready: The create new product request is pending'));
+  assert(CatalogMapping.issue('abandon_draft').startsWith('Only an unlinked draft'));
+  assert.strictEqual(CatalogMapping.issue('retry_request'), 'Only a failed or cancelled request can be retried.');
+  assert.strictEqual(CatalogMapping.issue('cancel_request'), '');
+  assert(CatalogMapping.createChecklist().includes('A request is already in progress.'));
+
+  // 13b. An uncertain request is reconciled by the worker; once it stops, cancel needs review.
+  readinessById[100] = { ...readinessById[100], stage: 'request_uncertain',
+    latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'uncertain', attempt: 1, reconcile_only: true } };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.issue('cancel_request').includes('still reconciling'));
+  readinessById[100] = { ...readinessById[100], stage: 'request_needs_review' };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.stageText().includes('Reconciliation stopped'));
+  assert(CatalogMapping.issue('cancel_request').includes('then confirm'));
+  ctx.chkConfirmRemoteReviewed.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('cancel_request'), '');
+  await CatalogMapping.run('cancel_request');
+  const cancel = actionCalls.filter(c => c.action === 'cancel_request').pop();
+  assert.deepStrictEqual({ id: cancel.request_id, c: cancel.confirm_remote_reviewed }, { id: 'r-1', c: true });
+
+  // 14. A failed request can be retried with a reason.
+  readinessById[100] = { ...readinessById[100], stage: 'request_failed',
+    latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'failed', attempt: 1, error: 'product_invalid_sku' } };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(CatalogMapping.workflowStep(), 6);
+  ctx.inpCatReason.text = 'SKU conflict resolved';
+  assert.strictEqual(CatalogMapping.issue('retry_request'), '');
+  await CatalogMapping.run('retry_request');
+  const retry = actionCalls.filter(c => c.action === 'retry_request').pop();
+  assert.strictEqual(retry.request_id, 'r-1');
+  assert(alerts[alerts.length - 1].msg.includes('attempt 2'));
+
+  // 15. Link Existing saves locally and reports that remote verification is still pending.
+  ctx.inpEditSku.text = 'SKU-EXIST';
+  ctx.inpEditWooProductId.text = '';
+  ctx.inpEditErpItem.text = 'ERP-EXIST';
+  assert(CatalogMapping.issue('request_link_verification').includes('numeric Woo product ID'));
+  ctx.inpEditWooProductId.text = '4200';
+  ctx.chkConfirmSourceKeyWrite.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('request_link_verification'), '');
+  await CatalogMapping.run('request_link_verification');
+  const link = actionCalls.filter(c => c.action === 'request_link_verification').pop();
+  assert.deepStrictEqual({ p: link.external_product_id, s: link.external_sku, e: link.erp_item_code, w: link.confirm_source_key_write },
+    { p: '4200', s: 'SKU-EXIST', e: 'ERP-EXIST', w: true });
+  assert(alerts[alerts.length - 1].msg.includes('NOT yet complete'));
+  assert(!alerts.some(a => /Saved (link_existing|request_link_verification) successfully/.test(a.msg)));
+
+  // 16. Reviewed abandonment of an unlinked draft.
+  readinessById[100] = { ...readinessById[100], stage: 'local_draft', can_abandon: true, latest_request: null, blockers: [] };
+  await CatalogMapping.loadReadiness();
+  ctx.inpCatReason.text = 'dup';
+  assert(CatalogMapping.issue('abandon_draft').includes('at least 10 characters'));
+  ctx.inpCatReason.text = 'Duplicate of mapping #62';
+  assert.strictEqual(CatalogMapping.issue('abandon_draft'), 'Confirm that this draft should be abandoned.');
+  ctx.chkConfirmAbandon.isChecked = true;
+  await CatalogMapping.run('abandon_draft');
+  const abandon = actionCalls.filter(c => c.action === 'abandon_draft').pop();
+  assert.deepStrictEqual({ id: abandon.ecommerce_id, c: abandon.confirm_abandon }, { id: 100, c: true });
 
   console.log('CatalogMapping Appsmith smoke tests passed.');
 })();
