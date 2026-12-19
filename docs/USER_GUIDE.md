@@ -8,7 +8,8 @@ Sign in through your assigned Appsmith account. The custom navigation groups sta
 
 | Task | Interface | Instructions |
 | --- | --- | --- |
-| Prepare and complete a sterilization run | Sterilizer – In / Sterilizer – Out | [Cultivation](operations/cultivation.md#prepare-and-complete-runs) |
+| Prepare and complete a sterilization or pasteurization run | Heat Treatment – In / Out (navigation: Sterilizer In / Out) | [Cultivation](operations/cultivation.md#prepare-and-complete-runs) |
+| Correct a reviewed historical treatment status | Heat Treatment – Out | [Cultivation](operations/cultivation.md#correct-historical-treatment-status) |
 | Receive purchased syringes or pour agar | Lab - Receive / Lab - Agar | [Cultivation](operations/cultivation.md#receive-and-prepare-cultures) |
 | Inoculate, draw syringes or spawn to bulk | Dedicated Lab pages | [Cultivation](operations/cultivation.md#inoculate-and-propagate) |
 | Inspect or transition material | Lots | [Cultivation](operations/cultivation.md#manage-lots) |

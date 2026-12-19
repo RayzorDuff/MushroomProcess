@@ -63,6 +63,23 @@ and executes the discovered regressions after all upgrades, then verifies a
 second upgrade is a no-op. The existing restricted-role verifiers still run at
 deployment time.
 
+### Heat treatment (095)
+
+`095_heat_treatment.sql` is applied by the routine helper. It adds configured treatments, run provenance and reviewed lot correction. Its initial configuration fills only unset Item/recipe treatments and records each value in `mp_heat_treatment_default_changes`. Before relying on it, review the result:
+
+```sql
+SELECT entity, entity_code, treatment FROM public.mp_heat_treatment_default_changes ORDER BY entity, entity_code;
+```
+
+Corrections stay unavailable until the database owner adds reviewers:
+
+```sql
+INSERT INTO public.mp_lot_treatment_correction_reviewers(operator, granted_by, note)
+VALUES ('reviewer@example.com', 'owner@example.com', 'Reviewed historical treatment corrections');
+```
+
+From 095, the legacy `mp_sterilizer_start_run` signature refuses a process type that differs from the configured treatment. Import the matching Appsmith export (Heat Treatment pages) right after the migration so operators can record override reasons. Rollback of the pages restores the old UI, which can then only create runs that match the configured treatment.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

@@ -4,6 +4,9 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Configure the intended heat treatment per Item and recipe with migration 095 (#148). Coco coir/CVG and peat casing pasteurize; grain, hardwood and Masters Mix sterilize. The Sterilizer pages become Heat Treatment – In/Out: they show the configured treatment, require a reason and confirmation to override it, never preselect Sterilize, and complete runs once with the recorded treatment. Each run records the configured treatment, its source, any override reason and the confirming operator.
+- Correct reviewed historical Lot treatment status (Sterilized ↔ Pasteurized) for exact Lot IDs. A correction requires an authorized reviewer, a preview, a reason and typed confirmation, and is protected against stale or duplicate submissions. It refuses reserved, assigned, dispatched or consumed Lots, keeps Lot identity, quantities and relationships, and records history without touching Woo products, mappings or ERPNext.
+
 - Register every numbered PostgreSQL schema file in the ordered `schema/pgsql/migrations.json` (#186). The deploy helper, clean rebuild and test plan derive their sequence from it; validation refuses duplicate or reserved numbers, ambiguous order, missing state queries or tests, unregistered files, unknown or later requirements, edits to released migrations and collisions with the base branch, and the helper refuses installed state that is applied out of order.
 
 - Declare WooCommerce catalog visibility (visible, catalog only, search only or hidden) per mapping with migration 094. Apply it through a reviewed, read-back catalog worker request, report unintended Woo changes and copy a verified direct add-to-cart link for simple products and fully specified variations. Visibility does not affect stock, the reviewed cohort, admission or fulfillment.
