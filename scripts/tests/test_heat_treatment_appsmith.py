@@ -8,6 +8,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import render_heat_treatment as renderer
+sys.path.insert(0, str(ROOT / 'scripts/tests'))
+import appsmith_graph as graph_model
 
 PAGES = ('Sterilizer – In', 'Sterilizer – Out')
 STATES = ('unpublishedPage', 'publishedPage')
@@ -153,6 +155,72 @@ class HeatTreatmentAppsmithTests(unittest.TestCase):
                         if isinstance(value, str):
                             for ref in re.findall(r'\b((?:q|sel|inp|chk|txt|tbl|btn|dp|modal)[A-Z]\w*)\b', value):
                                 self.assertIn(ref, names, f'{w["widgetName"]}.{entry["key"]} references {ref}')
+
+    def test_refresh_lists_and_create_run_share_one_row(self):
+        for state in STATES:
+            w = self.page_widgets('Sterilizer – In', state)
+            refresh, create = w['btnRefreshIn'], w['btnCreateRun']
+            self.assertEqual((refresh['topRow'], refresh['bottomRow']), (create['topRow'], create['bottomRow']))
+            self.assertEqual((refresh['mobileTopRow'], refresh['mobileBottomRow']),
+                             (create['mobileTopRow'], create['mobileBottomRow']))
+            self.assertLessEqual(refresh['rightColumn'], create['leftColumn'])
+            for name in ('inpOverrideReason', 'chkConfirmOverride', 'txtTreatmentDefault', 'txtErrIn'):
+                self.assertLessEqual(w[name]['bottomRow'], refresh['topRow'], name)
+            self.assertEqual(refresh['parentId'], create['parentId'])
+
+    def test_event_handlers_are_never_data_bindings(self):
+        # A handler registered only as a data binding is evaluated: "Found a
+        # Promise() during evaluation. Data fields cannot execute asynchronous code."
+        for name in PAGES:
+            for state in STATES:
+                for widget in self.page_widgets(name, state).values():
+                    bound = {e['key'] for e in widget.get('dynamicBindingPathList', [])}
+                    triggers = {e['key'] for e in widget.get('dynamicTriggerPathList', [])}
+                    handlers = {k for k in bound if k.split('.')[-1] in renderer.TRIGGERS}
+                    self.assertEqual(handlers - triggers, set(), (name, widget['widgetName']))
+        for state in STATES:
+            refresh = self.page_widgets('Sterilizer – In', state)['btnRefreshIn']
+            self.assertIn({'key': 'onClick'}, refresh['dynamicTriggerPathList'])
+            self.assertIn('SterilizerIn.refresh()', refresh['onClick'])
+
+    def test_data_bindings_never_call_async_functions_and_no_cycles(self):
+        for name, collection, source in (('Sterilizer – In', 'SterilizerIn', 'heat_treatment_in.js'),
+                                         ('Sterilizer – Out', 'SterilizerOut', 'heat_treatment_out.js')):
+            asynchronous = graph_model.async_methods((ROOT / 'appsmith' / source).read_text())
+            self.assertIn('refresh', asynchronous) if collection == 'SterilizerIn' else None
+            for state in STATES:
+                graph, _, _ = graph_model.build_graph(self.app, name, collection, state)
+                self.assertIsNone(graph_model.find_cycle(graph))
+                for node, deps in graph.items():
+                    if node.startswith(collection + '.') or node.endswith('.*') or '.' not in node:
+                        continue
+                    reached, todo = set(), list(deps)
+                    while todo:
+                        current = todo.pop()
+                        if current not in reached:
+                            reached.add(current)
+                            if current.startswith(collection + '.'):
+                                todo.extend(graph.get(current, ()))
+                    called = {r.split('.', 1)[1] for r in reached if r.startswith(collection + '.')}
+                    self.assertFalse(called & asynchronous, f'{name} {node}: {sorted(called & asynchronous)}')
+
+    def test_recipe_selector_keys_match_source_shape(self):
+        # Appsmith validates optionValue against the keys of the current source
+        # rows. The mapped source always has label/value; while no item is chosen
+        # the manual qRecipes query has no rows, so Appsmith shows "Value key
+        # should be present in the source data" until rows load. That editor
+        # notice is expected for an empty select and does not affect behaviour.
+        for state in STATES:
+            recipe = self.page_widgets('Sterilizer – In', state)['selPlannedRecipe']
+            self.assertEqual((recipe['optionLabel'], recipe['optionValue']), ('label', 'value'))
+            self.assertIn('(qRecipes.data || [])', recipe['sourceData'])
+            self.assertIn('label: o.option_label', recipe['sourceData'])
+            self.assertIn('value: o.option_value', recipe['sourceData'])
+            self.assertIn({'key': 'onOptionChange'}, recipe['dynamicTriggerPathList'])
+
+    def test_heat_treatment_js_has_no_confusing_negation(self):
+        for source in ('heat_treatment_in.js', 'heat_treatment_out.js'):
+            self.assertEqual(graph_model.confusing_negations((ROOT / 'appsmith' / source).read_text()), [], source)
 
     def test_widget_ids_unique_per_page(self):
         for name in PAGES:

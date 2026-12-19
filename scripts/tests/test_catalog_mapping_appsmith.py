@@ -7,6 +7,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import render_catalog_mapping as renderer
+sys.path.insert(0, str(ROOT / 'scripts/tests'))
+import appsmith_graph as graph_model
+
+CATALOG_PAGE = 'Inventory - Commerce Mapping'
 
 
 class CatalogMappingAppsmithTests(unittest.TestCase):
@@ -176,7 +180,72 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             self.assertEqual(table['primaryKeyColumn'], 'ecommerce_id')
             self.assertIn('CatalogMapping.selectedRowIndex()', table['defaultSelectedRowIndex'])
             self.assertIn({'key': 'defaultSelectedRowIndex'}, table['dynamicBindingPathList'])
-            self.assertIn('CatalogMapping.selectMapping()', table['onRowSelected'])
+            # The row event hands the clicked ID to the JSObject (event-driven).
+            self.assertIn('CatalogMapping.selectMapping(tblCatalogMappings.selectedRow.ecommerce_id)',
+                          table['onRowSelected'])
+            self.assertIn({'key': 'onRowSelected'}, table['dynamicTriggerPathList'])
+            self.assertNotIn({'key': 'onRowSelected'}, table['dynamicBindingPathList'])
+
+    def test_catalog_js_never_reads_mapping_table_selection(self):
+        # Reading the table's own selection from the JSObject feeds
+        # defaultSelectedRowIndex back into itself (Appsmith: "Cyclic dependency,
+        # node was: CatalogMapping.selectedId"). Selection lives in the store only.
+        source = graph_model.strip_js((ROOT / 'appsmith/catalog_mapping.js').read_text())
+        self.assertNotIn('tblCatalogMappings', source)
+        methods = graph_model.js_methods((ROOT / 'appsmith/catalog_mapping.js').read_text())
+        self.assertIn('appsmith.store.catalog_selected_id', methods['selectedId'])
+
+    def test_no_cyclic_dependency_on_any_page(self):
+        for collection in self.app['actionCollectionList']:
+            definition = collection['unpublishedCollection']
+            for state in ('unpublishedPage', 'publishedPage'):
+                with self.subTest(page=definition['pageId'], state=state):
+                    graph, _, _ = graph_model.build_graph(self.app, definition['pageId'], definition['name'], state)
+                    self.assertIsNone(graph_model.find_cycle(graph))
+
+    def test_cycle_detector_catches_table_selection_feedback(self):
+        # Re-introduce the deployed defect in a copy: the detector must report it.
+        app = json.loads(json.dumps(self.app))
+        collection = next(c for c in app['actionCollectionList']
+                          if c['id'] == f'{CATALOG_PAGE}_CatalogMapping')
+        body = collection['unpublishedCollection']['body']
+        broken = body.replace(
+            "const stored = appsmith.store.catalog_selected_id;",
+            "const stored = appsmith.store.catalog_selected_id ?? tblCatalogMappings.selectedRow?.ecommerce_id;", 1)
+        self.assertNotEqual(body, broken)
+        collection['unpublishedCollection']['body'] = broken
+        graph, _, _ = graph_model.build_graph(app, CATALOG_PAGE, 'CatalogMapping')
+        cycle = graph_model.find_cycle(graph)
+        self.assertIsNotNone(cycle)
+        self.assertIn('CatalogMapping.selectedId', cycle)
+        self.assertIn('tblCatalogMappings.defaultSelectedRowIndex', cycle)
+
+    def test_data_bindings_never_call_async_functions(self):
+        # Appsmith refuses Promises in data fields; async work belongs in events.
+        body = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        asynchronous = graph_model.async_methods(body)
+        self.assertIn('selectMapping', asynchronous)
+        for state in ('publishedPage', 'unpublishedPage'):
+            graph, _, methods = graph_model.build_graph(self.app, CATALOG_PAGE, 'CatalogMapping', state)
+            for node, deps in graph.items():
+                if node.startswith('CatalogMapping.') or '.' not in node or node.endswith('.*'):
+                    continue
+                reached, todo = set(), list(deps)
+                while todo:
+                    current = todo.pop()
+                    if current in reached:
+                        continue
+                    reached.add(current)
+                    if current.startswith('CatalogMapping.'):
+                        todo.extend(graph.get(current, ()))
+                called = {r.split('.', 1)[1] for r in reached if r.startswith('CatalogMapping.')}
+                self.assertFalse(called & asynchronous, f'{node} evaluates {sorted(called & asynchronous)}')
+
+    def test_catalog_js_has_no_confusing_negation(self):
+        # Appsmith lint: "Confusing use of '!'" (JSHint W018).
+        self.assertEqual(graph_model.confusing_negations((ROOT / 'appsmith/catalog_mapping.js').read_text()), [])
+        self.assertEqual(graph_model.confusing_negations('if (w && !(Number(w) > 0)) bad();'),
+                         ['!(Number(w) > 0)'])
 
     def test_new_product_and_link_workflows_are_separate_and_gated(self):
         for state in ('publishedPage', 'unpublishedPage'):

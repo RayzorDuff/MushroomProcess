@@ -136,7 +136,6 @@ const ctx = {
   selCatProviderFilter: { selectedOptionValue: 'ALL' },
   selCatDriftFilter: { selectedOptionValue: 'ALL' },
   selCatStockFilter: { selectedOptionValue: 'ALL' },
-  tblCatalogMappings: { selectedRow: { ecommerce_id: 62 } },
   tblUnmappedSpecs: { selectedRow: { item_id: 12, strain_id: 2, item_name: 'Dried Lion Mane', strain_name: 'Lions Mane', lot_status: '—' } },
   selEditItem: { selectedOptionValue: 12 },
   selEditStrain: { selectedOptionValue: 2 },
@@ -167,10 +166,42 @@ const ctx = {
   chkConfirmLiveImpact: { isChecked: false },
 };
 
+// The JSObject must not read tblCatalogMappings: it is deliberately absent from
+// ctx, so any such read throws. Row selection is simulated by evaluating the
+// table's exported onRowSelected handler, exactly as Appsmith fires it.
 const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(...Object.values(ctx));
+const exported = JSON.parse(fs.readFileSync(path.join(__dirname, 'MushroomProcess.json'), 'utf8'));
+const walk = (w) => [w, ...(w.children || []).flatMap(walk)];
+const catalogPage = exported.pageList.find(p => p.unpublishedPage.name === 'Inventory - Commerce Mapping');
+const tableWidget = walk(catalogPage.unpublishedPage.layouts[0].dsl).find(w => w.widgetName === 'tblCatalogMappings');
+const onRowSelected = tableWidget.onRowSelected.replace(/^\{\{|\}\}$/g, '');
+const rowSelected = (id) => Function('CatalogMapping', 'tblCatalogMappings', 'return (' + onRowSelected + ')')(
+  CatalogMapping, { selectedRow: { ecommerce_id: id } });
+// Appsmith derives the table's selection from defaultSelectedRowIndex; the
+// binding must read only the store-backed selection.
+const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.defaultSelectedRowIndex.replace(/^\{\{|\}\}$/g, '') + ')')(CatalogMapping);
 
 (async () => {
+  // 0. The page initialises with nothing selected (fresh session, no store).
   await CatalogMapping.loadCatalog();
+  assert.strictEqual(CatalogMapping.selectedId(), null);
+  assert.strictEqual(CatalogMapping.selectedMapping(), null);
+  assert.strictEqual(defaultIndex(), -1);
+  assert.strictEqual(CatalogMapping.readiness(), null);
+  assert.strictEqual(CatalogMapping.selectionNote(), '');
+  assert.strictEqual(CatalogMapping.issue('activate'), 'Select an existing mapping row first.');
+  assert(CatalogMapping.createChecklist().includes('select or create a draft first'));
+  assert.strictEqual(actionCalls.filter(c => c.action === 'readiness').length, 0);
+  for (const bad of [0, '0', '', null, undefined, 'abc', -5]) {
+    store.catalog_selected_id = bad;
+    assert.strictEqual(CatalogMapping.selectedId(), null, String(bad));
+    assert.strictEqual(defaultIndex(), -1, String(bad));
+  }
+  delete store.catalog_selected_id;
+  await rowSelected(62);
+  assert.strictEqual(store.catalog_selected_id, 62);
+  assert.strictEqual(defaultIndex(), 0);
+
   // 1. Summary & ownership messaging
   assert(CatalogMapping.summaryBanner().includes('ERPNext owns canonical title/descriptions/SEO'));
   assert(CatalogMapping.summaryBanner().includes('1 active'));
@@ -223,17 +254,16 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
     { v: 'search', rev: 2, id: 62, scope: true });
   assert.strictEqual(await CatalogMapping.copyPurchaseLink(), 'https://dankmushrooms.net/?add-to-cart=2025&quantity=1');
   assert.deepStrictEqual(copied, ['https://dankmushrooms.net/?add-to-cart=2025&quantity=1']);
-  ctx.tblCatalogMappings.selectedRow = { ecommerce_id: 99 };
+  await rowSelected(99);
   ctx.chkConfirmVisibility.isChecked = true;
   ctx.inpCatReason.text = 'Apply';
   assert.strictEqual(CatalogMapping.visibilityIssue('request_apply'), 'Save an intended visibility first.');
   assert.strictEqual(await CatalogMapping.copyPurchaseLink(), undefined);
   assert(alerts.some(a => a.msg.startsWith('Activate the reviewed mapping')));
-  ctx.tblCatalogMappings.selectedRow = { ecommerce_id: 62 };
+  await rowSelected(62);
 
   // 6. Selection is retained by mapping ID across refresh and filters.
-  await CatalogMapping.selectMapping(62);
-  ctx.tblCatalogMappings.selectedRow = { ecommerce_id: 99 };
+  await rowSelected(62);
   await CatalogMapping.refresh(true);
   assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 62);
   assert.strictEqual(CatalogMapping.readiness().stage, 'active');
@@ -242,6 +272,19 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
   assert(CatalogMapping.selectedDetail().includes('stays selected but is hidden'));
   ctx.selCatStatusFilter.selectedOptionValue = 'ALL';
   assert.strictEqual(CatalogMapping.selectedRowIndex(), 0);
+  // Searching narrows the rows; the default index follows the same mapping.
+  ctx.inpCatSearch.text = 'no such mapping';
+  assert.strictEqual(defaultIndex(), -1);
+  assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 62);
+  ctx.inpCatSearch.text = '';
+  assert.strictEqual(defaultIndex(), 0);
+  // Leaving the view and returning keeps the selection (the store persists).
+  await CatalogMapping.switchView('unmapped');
+  await CatalogMapping.switchView('mappings');
+  assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 62);
+  // Re-selecting the same row does not clear its readiness.
+  await rowSelected(62);
+  assert.strictEqual(CatalogMapping.readiness().stage, 'active');
 
   // 7. Activation is unavailable until readiness passes, listing what is outstanding.
   await CatalogMapping.selectMapping(99);
@@ -396,6 +439,26 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
     { p: '4200', s: 'SKU-EXIST', e: 'ERP-EXIST', w: true });
   assert(alerts[alerts.length - 1].msg.includes('NOT yet complete'));
   assert(!alerts.some(a => /Saved (link_existing|request_link_verification) successfully/.test(a.msg)));
+  assert.strictEqual(store.catalog_selected_id, 100, 'selection kept after linking');
+  assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 100);
+
+  // 15b. Updating a draft keeps it selected; a page refresh too.
+  ctx.inpCatReason.text = 'Corrected SKU';
+  assert.strictEqual(CatalogMapping.issue('update_draft'), '');
+  await CatalogMapping.run('update_draft');
+  assert(actionCalls.some(c => c.action === 'update_draft' && c.ecommerce_id === 100));
+  assert.strictEqual(store.catalog_selected_id, 100, 'selection kept after updating');
+  await CatalogMapping.loadCatalog();
+  assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 100, 'selection kept after reload');
+  assert.strictEqual(defaultIndex(), CatalogMapping.filteredMappings().findIndex(r => r.ecommerce_id === 100));
+
+  // 15c. Product weight: blank is optional; zero, negative, non-numeric and infinite are refused.
+  const weightRefused = (text) => { ctx.inpNewWeightOz.text = text; return CatalogMapping.createMissing().includes('positive weight'); };
+  readinessById[100] = { ...readinessById[100], stage: 'local_draft', can_request_creation: true, latest_request: null };
+  await CatalogMapping.loadReadiness();
+  for (const ok of ['', '   ', '2', '0.5', '16']) assert.strictEqual(weightRefused(ok), false, `weight ${JSON.stringify(ok)}`);
+  for (const bad of ['0', '0.0', '-1', '-0.5', 'abc', '2oz', 'Infinity', 'NaN']) assert.strictEqual(weightRefused(bad), true, `weight ${JSON.stringify(bad)}`);
+  ctx.inpNewWeightOz.text = '2';
 
   // 16. Reviewed abandonment of an unlinked draft.
   readinessById[100] = { ...readinessById[100], stage: 'local_draft', can_abandon: true, latest_request: null, blockers: [] };
@@ -409,5 +472,11 @@ const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(
   const abandon = actionCalls.filter(c => c.action === 'abandon_draft').pop();
   assert.deepStrictEqual({ id: abandon.ecommerce_id, c: abandon.confirm_abandon }, { id: 100, c: true });
 
+  // 17. A stored selection whose mapping no longer exists is harmless.
+  store.catalog_selected_id = 4242;
+  assert.strictEqual(CatalogMapping.selectedMapping(), null);
+  assert.strictEqual(defaultIndex(), -1);
+  assert.strictEqual(await CatalogMapping.loadReadiness(), null);
+
   console.log('CatalogMapping Appsmith smoke tests passed.');
-})();
+})().catch((error) => { console.error(error); process.exit(1); });

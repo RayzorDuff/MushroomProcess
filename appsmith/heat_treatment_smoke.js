@@ -198,5 +198,38 @@ ctx.SterilizerIn = In;
   assert.strictEqual(Out.canApplyCorrection(), false);
   assert.match(Out.correctionSummary(), /1 of 1 lots cannot be corrected/);
 
+  // 8. Recipe selector source, as exported: empty until an item is chosen, then
+  //    label/value options with unique non-empty values. An empty source keeps
+  //    Create Run unavailable with an explanation.
+  const exported = JSON.parse(fs.readFileSync(path.join(__dirname, 'MushroomProcess.json'), 'utf8'));
+  const walk = w => [w, ...(w.children || []).flatMap(walk)];
+  const inPage = exported.pageList.find(p => p.unpublishedPage.name === 'Sterilizer – In');
+  const inWidgets = Object.fromEntries(walk(inPage.unpublishedPage.layouts[0].dsl).map(w => [w.widgetName, w]));
+  const recipeSelect = inWidgets.selPlannedRecipe;
+  const sourceOf = data => Function('qRecipes', 'return (' + recipeSelect.sourceData.replace(/^\{\{|\}\}$/g, '') + ')')({ data });
+  assert.deepStrictEqual(sourceOf(undefined), []);
+  assert.deepStrictEqual(sourceOf([]), []);
+  const populated = sourceOf([
+    { option_value: '11', option_label: 'CVG (R-11)', option_kind: 'recipe' },
+    { option_value: '12', option_label: 'Rye (R-12)', option_kind: 'recipe' },
+  ]);
+  assert.deepStrictEqual(populated, [{ label: 'CVG (R-11)', value: '11' }, { label: 'Rye (R-12)', value: '12' }]);
+  assert.ok(populated.every(o => recipeSelect.optionLabel in o && recipeSelect.optionValue in o));
+  assert.strictEqual(new Set(populated.map(o => o.value)).size, populated.length);
+  ctx.selPlannedItem.selectedOptionValue = '1';
+  ctx.selPlannedRecipe.selectedOptionValue = '';
+  ctx.inpPlannedCount.text = '6';
+  ctx.inpPlannedUnitSize.text = '5';
+  assert.ok(In.validate({ show: false }).includes('Select a planned recipe for this single-recipe item.'));
+  assert.strictEqual(In.canCreateRun(), false);
+
+  // 9. Refresh Lists is an event handler: running it reloads lists and the default.
+  const keyBefore = store.ht_request_key;
+  store.ster_in_error = 'stale';
+  const onClick = inWidgets.btnRefreshIn.onClick.replace(/^\{\{|\}\}$/g, '');
+  await Function('SterilizerIn', 'return (' + onClick + ')')(In);
+  assert.strictEqual(store.ster_in_error, '', 'refresh re-runs initialisation');
+  assert.notStrictEqual(store.ht_request_key, keyBefore);
+
   console.log('Heat Treatment Appsmith smoke tests passed.');
 })().catch(error => { console.error(error); process.exit(1); });

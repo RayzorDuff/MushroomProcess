@@ -117,8 +117,9 @@ IN_BELOW_EXPLANATION = {
     'inpPlannedUnitSize': (30, 7),
     'inpRunNotes': (30, 10),
     'txtErrIn': (37, 4),
-    'btnRefreshIn': (40, 5),
 }
+# Refresh Lists and Create Run share one row below the override controls.
+IN_ACTION_ROW = (53, 5)
 ADDED_OUT = ('txtRunTreatment', 'btnOpenTreatmentCorrection', 'modalTreatmentCorrection')
 TRIGGERS = ('onClick', 'onRowSelected', 'onCheckChange', 'onTextChanged', 'onOptionChange', 'onSubmit')
 
@@ -237,10 +238,20 @@ def render_in(app):
         set_trigger(confirm, 'onCheckChange', 'SterilizerIn.markFormChanged()')
         children.extend([info, reason, confirm])
 
+        refresh = named(children, 'btnRefreshIn')
+        place(refresh, *IN_ACTION_ROW, refresh['leftColumn'], refresh['rightColumn'])
+        set_trigger(refresh, 'onClick', 'SterilizerIn.refresh()')
         button = named(children, 'btnCreateRun')
-        place(button, 53, 5, 49, 64)
+        place(button, *IN_ACTION_ROW, 49, 64)
         set_bind(button, 'isDisabled', '!SterilizerIn.canCreateRun()')
         set_bind(button, 'text', 'appsmith.store.ster_in_submitting ? "Creating..." : "Create Run"')
+        # Event handlers must never be data bindings: Appsmith would evaluate
+        # them and report "Found a Promise() during evaluation".
+        for widget in children:
+            handlers = {e['key'] for e in widget.get('dynamicTriggerPathList', [])} | set(TRIGGERS)
+            if 'dynamicBindingPathList' in widget:
+                widget['dynamicBindingPathList'] = [e for e in widget['dynamicBindingPathList']
+                                                    if e['key'] not in handlers]
         place(form, form['topRow'], 56, form['leftColumn'], form['rightColumn'])
         canvas['bottomRow'] = max(canvas['bottomRow'], 600)
         canvas['minHeight'] = max(canvas.get('minHeight', 0), 600)
