@@ -37,7 +37,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
                 self.assertIn('public.mp_catalog_tax_status' if a['id'].endswith('_qCatalogTaxStatus')
                               else 'public.mp_catalog_operator', body)
                 if a['id'].endswith('_qCatalogList'):
-                    self.assertIn('::boolean', body)
+                    self.assertIn('AS boolean)', body)
                 self.assertNotIn('mp_shipping_', body)
                 self.assertNotIn('mp_catalog_worker', body)
 
@@ -75,6 +75,38 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         for w in widgets.values():
             if w['type'] == 'TEXT_WIDGET':
                 self.assertEqual(w.get('dynamicHeight'), 'FIXED', w['widgetName'])
+
+    def test_catalog_selector_and_table_layout(self):
+        page = next(
+            p for p in self.app['pageList']
+            if p['publishedPage']['name']
+            == 'Inventory - Commerce Mapping'
+        )
+        for state in ('publishedPage', 'unpublishedPage'):
+            widgets = {
+                w['widgetName']: w
+                for w in page[state]['layouts'][0]['dsl']['children']
+            }
+            item = widgets['selEditItem']
+            self.assertIn('value: ""', item['sourceData'])
+            self.assertIn('String(x.id)', item['sourceData'])
+            self.assertIn('String(', item['defaultOptionValue'])
+
+            names = (
+                'tblCatalogMappings',
+                'tblUnmappedSpecs',
+                'tblCatalogActivity',
+                'tblCatalogRequests',
+            )
+            for i, name in enumerate(names):
+                a = widgets[name]
+                for other in names[i + 1:]:
+                    b = widgets[other]
+                    self.assertTrue(
+                        a['bottomRow'] <= b['topRow']
+                        or b['bottomRow'] <= a['topRow'],
+                        f'{name} overlaps {other}',
+                    )
 
     def test_no_reactive_dependency_misuse_and_manual_queries(self):
         import re

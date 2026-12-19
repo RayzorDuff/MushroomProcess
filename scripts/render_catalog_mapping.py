@@ -113,16 +113,16 @@ def ensure_queries(app):
     template = next(a for a in app['actionList'] if a['id'] == 'Shipment Preparation_qShippingAction')
     specs = [
         ('qCatalogList',
-         "SELECT public.mp_catalog_operator(jsonb_build_object('action','list','include_zero_stock',{{ Boolean(chkIncludeZeroStock.isChecked) }}::boolean)) AS result;",
+         "SELECT public.mp_catalog_operator(jsonb_build_object('action','list','include_zero_stock',CAST({{ chkIncludeZeroStock.isChecked === true }} AS boolean))) AS result;",
          False),
         ('qCatalogDrilldown',
-         "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb) AS result;",
+         "SELECT public.mp_catalog_operator(CAST({{ this.params.payload }} AS jsonb)) AS result;",
          False),
         ('qCatalogTaxStatus',
          "SELECT public.mp_catalog_tax_status({{ this.params.ecommerce_id }}::bigint) AS result;",
          False),
         ('qCatalogAction',
-         "SELECT public.mp_catalog_operator({{ this.params.payload }}::jsonb || jsonb_build_object('operator', {{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;",
+         "SELECT public.mp_catalog_operator(CAST({{ this.params.payload }} AS jsonb) || jsonb_build_object('operator', CAST({{ String(appsmith.user.email || appsmith.user.name || '') }} AS text))) AS result;",
          False),
     ]
     for name, body, auto_load in specs:
@@ -293,7 +293,9 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(tbl_map, 'onRowSelected', 'CatalogMapping.loadDrilldown(false)', 'dynamicTriggerPathList')
         widgets.append(tbl_map)
 
-        # View 2: Unmapped Inventory specifications (same vertical slot)
+        row += 29
+
+        # View 2: Unmapped Inventory specifications
         tbl_unmap = mk('table', 'tblUnmappedSpecs', row, 28, 0, 64, multiRowSelection=False,
                        defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_unmap, UNMAPPED_COLUMNS, hidden=('item_id', 'strain_id'))
@@ -302,7 +304,9 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(tbl_unmap, 'onRowSelected', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
         widgets.append(tbl_unmap)
 
-        # View 3: Synchronization & Activity (same vertical slot)
+        row += 29
+
+        # View 3: Synchronization & Activity
         tbl_act = mk('table', 'tblCatalogActivity', row, 28, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_act, ACTIVITY_COLUMNS)
@@ -319,6 +323,8 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(btn_unmap_drill, 'onClick', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
         bind_js(btn_unmap_drill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
         widgets.extend([btn_prefill, btn_unmap_drill])
+
+        row += 6
 
         tbl_req = mk('table', 'tblCatalogRequests', row, 16, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=-1, isLoading=False)
@@ -363,8 +369,8 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 5
 
         sel_item = mk('select', 'selEditItem', row, 6, 0, 16, label='Inventory Item', labelText='Inventory Item', onOptionChange='')
-        bind_js(sel_item, 'sourceData', '(CatalogMapping.data().lookups?.items || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id}))')
-        bind_js(sel_item, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || ""')
+        bind_js(sel_item, 'sourceData', '[{label: "Select inventory item", value: ""}].concat((CatalogMapping.data().lookups?.items || []).map(x => ({label: x.name + " (" + x.code + ")", value: String(x.id)})))')
+        bind_js(sel_item, 'defaultOptionValue', 'String(appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || "")')
 
         sel_strain = mk('select', 'selEditStrain', row, 6, 16, 32, label='Strain (optional)', labelText='Strain (optional)', onOptionChange='')
         bind_js(sel_strain, 'sourceData', '[{label: "(None)", value: ""}].concat((CatalogMapping.data().lookups?.strains || []).map(x => ({label: x.name, value: x.id})))')
