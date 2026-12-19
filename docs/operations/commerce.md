@@ -59,7 +59,7 @@ Pause zero-balance processing for investigation and preserve receipt evidence.
 
 ## Maintain catalogs and availability
 
-Maintain reviewed ERP Item/SKU and MP ecommerce mappings before enabling publication. A MushroomProcess Item alone cannot identify every sellable strain/packaging variant. The ecommerce administration navigation destination is disabled; use reviewed administration and native ERP forms, not a promised mapping wizard.
+Maintain reviewed ERP Item/SKU and MP ecommerce mappings before enabling publication. A MushroomProcess Item alone cannot identify every sellable strain/packaging variant. Use **Inventory & Commerce Mapping** to map an inventory specification and then either [create new ERPNext and WooCommerce draft products](#create-a-new-product) or link products that already exist. ERPNext remains the authority for content, price and tax review; MushroomProcess remains the authority for physical inventory.
 
 Shared inventory uses reviewed specification pools and a selected owner. Keep gross physical counts, ledger reservations, legacy holds and published provider stock distinct. The current Ecwid compatibility path uses initialized finite-stock readback and durable delta receipts. Do not reset its baseline after sales, resend uncertain deltas or enable an old absolute-stock writer beside it. Unknown provider outcome requires reconciliation against its existing receipt. Switching a pool owner is a guarded reviewed operation, not an operator stock adjustment.
 
@@ -711,6 +711,106 @@ or altering the `058`/`059` shared-pool inventory functions.
   activation; `editorial_sync_mode` defaults to `staging_draft_only` and reports
   observed canonical-versus-channel drift read-only.
 
+#### What a specification sells
+
+The **Sellable Inventory** choice decides which physical units a mapping can sell. The
+list, preview, unit drill-down, stock pool, reservations, publication and fulfillment
+all use the same rule:
+
+| Choice | Units counted |
+| --- | --- |
+| Products only (no lots) | Eligible Products of the item (and strain). No Lots. |
+| *Stage* lots + matching Products | Eligible Lots in that stage (Sterilized also counts Sealed) plus the item's eligible Products |
+
+Lots without a supported status are listed in **Unmapped Inventory** as
+*unsupported lot status*. They are not counted with Products and cannot be mapped
+until their status is corrected in inventory.
+
+#### Create a new product
+
+The page shows a numbered workflow line and a readiness panel. The panel names the
+current stage, the next action, the latest request and every requirement still
+outstanding before activation. Buttons stay unavailable until their prerequisites
+pass, and the missing items are shown as text beside each section.
+
+1. **Select an unmapped specification.** In **Unmapped Inventory**, select the row and
+   choose **Inspect Physical Units** to see eligible and excluded units with reasons.
+2. Choose **Start New Product Draft from Selected Spec**. Nothing is selected in the
+   mappings table while the new draft is prepared.
+3. Choose **Preview Inventory**. The preview names the specification it evaluated, its
+   eligible Products and Lots, and any active mapping or draft that already covers it.
+   Changing the item, strain, status, recipe or channel makes the preview stale.
+4. Choose **Create Draft**. The new local draft is created and selected. If the
+   response is lost and you choose **Create Draft** again, the same request is
+   recognised and the existing draft is selected instead of creating a second one.
+   When a draft already covers the specification, select that draft instead. To
+   create another deliberately, check **Create another draft** and enter a reason.
+5. **Enter product information** under *Create New ERPNext + WooCommerce Products*:
+   public title (defaults to the ERP title, or item and strain), ERPNext Item Group,
+   reviewed price, currency (USD) and unit of measure (Nos). Weight is optional. For a
+   variation, enter the numeric Woo parent product ID.
+6. Choose **Request New ERP + Woo Drafts**. MushroomProcess reserves the identities
+   below and queues one creation request. Repeating the request while it is open
+   queues nothing new.
+7. **Run the catalog request worker.** It is not automatic. The RootedOps operator runs
+   `scripts/commerce_catalog_requests.py` (see the RootedOps commerce guide). It creates
+   the ERPNext Item and draft WooCommerce product (hidden unless another visibility was
+   saved), then reads both back.
+8. Refresh. When the read-back identities match, the panel reports them as verified.
+9. **Review content, price, tax and geographic restrictions** in ERPNext and the
+   Commercial Compliance section. Run the reviewed tax readiness procedure for the new
+   mapping. Publish the reviewed ERPNext content and the Woo product.
+10. **Verify visibility.** Save the intended visibility and choose **Apply to Woo** (see
+    below) until it reports *verified on Woo*.
+11. **Activate** once the panel reports that all activation safeguards pass. Activation
+    is refused while a request is open, identities are unverified, tax readiness or
+    visibility is outstanding, or another active mapping already sells the pool.
+12. Stock then synchronizes through the existing stock publication.
+
+**Identity strategy.** Unless an operator enters an override, the request uses:
+
+| Identity | Default |
+| --- | --- |
+| SKU | `MP-<ITEM CODE>-<STRAIN CODE>-<mapping ID>`, upper case, letters/digits/hyphens, at most 64 characters |
+| ERPNext Item code | Same as the SKU |
+| Source key | `mushroomprocess:<site key>:ecommerce:<mapping ID>` (stored on the Woo product as `_rootedops_source_key`) |
+
+Overrides are checked for uniqueness before anything is queued. The identities are
+reserved on the draft when the request is queued and stay the same on every retry.
+
+**When a request does not complete:**
+
+| Panel shows | Meaning and action |
+| --- | --- |
+| Request queued | Run the worker. **Cancel Pending Request** withdraws it before the worker claims it. |
+| Worker processing | Refresh shortly. |
+| Outcome uncertain; worker will reconcile | The worker stopped or lost a response. Run the worker again: it only searches by source key and SKU and never creates a second product. Do not resubmit. |
+| Request failed | Read the error, correct the product information, then **Retry Failed Request** (same identities) or abandon the draft. |
+
+**Link existing products** is a separate workflow for products that already exist in
+ERPNext and WooCommerce. Enter the existing SKU, numeric Woo product (and variation) ID,
+ERP Item code and, if known, the source key, then choose **Save Link + Request
+Verification**. The values are saved locally at once but are *not verified*: the
+worker reads the Woo product and ERP Item and confirms they match before the panel
+reports them as verified. Editing linked identities later requires verification again.
+
+#### Abandon a duplicate or mistaken draft
+
+**Abandon Draft** retires an unlinked draft without deleting it. It requires a reason of
+at least ten characters and confirmation, and is refused for a draft with a WooCommerce
+product, a created or open request, or any order history. The draft keeps its record and
+audit history, is listed as *Abandoned (audit only)* and no longer counts as a draft that
+covers its specification.
+
+To clean up duplicate drafts:
+
+1. Filter the mappings by **Draft** and search for the item. Compare the duplicates'
+   specification, identities and activity.
+2. Keep the draft with the most complete reviewed information. Select each other draft
+   and confirm the readiness panel allows abandonment.
+3. Enter a reason that names the kept mapping (for example, *Duplicate of mapping 87*),
+   confirm, and choose **Abandon Draft**. Never delete mapping rows directly.
+
 #### Storefront visibility and direct purchase links (`094_catalog_visibility.sql`)
 
 Each WooCommerce mapping can declare its intended catalog visibility. It is separate
@@ -733,9 +833,9 @@ confirmation.
 To create a hidden product sold only through a direct link:
 
 1. Create and preview the draft mapping for the exact inventory specification.
-2. Link the reviewed ERP Item, SKU, numeric Woo product (or variation) ID and
-   source key, or request a new draft product. A new product request carries the
-   saved visibility; without one it remains a hidden draft.
+2. [Create new draft products](#create-a-new-product) or link the reviewed existing
+   ones. A new product request carries the saved visibility; without one it remains
+   a hidden draft.
 3. In **Storefront Visibility**, choose **Hidden: direct link only**, enter a
    reason, confirm the review and choose **Save Visibility**.
 4. Publish the Woo product in Woo admin. Leave its catalog visibility as Hidden.
@@ -757,6 +857,10 @@ reports a visibility other than the saved intent, the status shows **WOO DIFFERS
 and the activity view records the change once. Correct it with **Apply to Woo**
 or save the new intent; nothing is changed back automatically. Mappings without a
 declared visibility are reported but not enforced.
+
+The panel distinguishes the saved intent, Woo's observed value, a pending change, drift
+and a failed readback. Visibility is a storefront listing setting, not access control:
+anyone with the direct link can buy a hidden product.
 
 ### Publication and order handoff
 

@@ -80,6 +80,28 @@ VALUES ('reviewer@example.com', 'owner@example.com', 'Reviewed historical treatm
 
 From 095, the legacy `mp_sterilizer_start_run` signature refuses a process type that differs from the configured treatment. Import the matching Appsmith export (Heat Treatment pages) right after the migration so operators can record override reasons. Rollback of the pages restores the old UI, which can then only create runs that match the configured treatment.
 
+### Catalog product workflow (096)
+
+`096_catalog_product_workflow.sql` is applied by the routine helper after 094 and 095. It
+keeps the `mp_catalog_operator(jsonb)` and `mp_catalog_worker(jsonb)` signatures and their
+role grants; the 074 implementations are renamed to `*_074` and are reached only through
+the new functions. Existing actions keep their behavior, so the previous Appsmith export
+keeps working until the new one is imported. It adds:
+
+- specification counts that match the stock pool (a blank status is Products only;
+  blank-status Lots are reported as unsupported). Stock quantities do not change;
+- idempotent draft creation, duplicate-draft refusal and reviewed abandonment;
+- creation and link-verification requests with generated identities, retry and cancel;
+- worker recovery of interrupted or uncertain requests;
+- a readiness report used by the page and an activation refusal while a request is open
+  or requested identities are unverified.
+
+After the helper reports `APPLIED_AND_VERIFIED` and the role verification passes, import
+the matching Appsmith export and install the RootedOps catalog request worker. Review
+existing drafts in **Inventory & Commerce Mapping** before abandoning any duplicates. The
+migration is forward-only: rolling back the Appsmith export restores the old page, and
+the new tables and columns remain.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
