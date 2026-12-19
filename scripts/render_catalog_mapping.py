@@ -20,7 +20,7 @@ MAPPING_COLUMNS = {
     'item_name': 'Inventory Item',
     'strain_name': 'Strain',
     'size_display': 'Size / UoM',
-    'lot_status': 'Lot Status',
+    'lot_status': 'Sellable Inventory',
     'recipe_spec': 'Recipe',
     'erp_public_title': 'Canonical ERP Title',
     'woo_title': 'Woo Title',
@@ -28,6 +28,8 @@ MAPPING_COLUMNS = {
     'woo_identity': 'Woo ID / Variation',
     'erp_item_code': 'ERP Item',
     'display_status': 'State',
+    'identity_display': 'Identities',
+    'request_display': 'Latest Request',
     'visibility_display': 'Storefront Visibility',
     'eligible_products': 'Products',
     'eligible_lots': 'Lots',
@@ -45,7 +47,7 @@ UNMAPPED_COLUMNS = {
     'item_name': 'Inventory Item',
     'item_code': 'Item Code',
     'strain_name': 'Strain',
-    'lot_status': 'Lot Status',
+    'lot_status': 'Sellable Inventory',
     'default_size': 'Default Size',
     'elig_products': 'Eligible Products',
     'elig_lots': 'Eligible Lots',
@@ -53,7 +55,18 @@ UNMAPPED_COLUMNS = {
     'discovery_status': 'Classification',
     'item_id': 'Item PK',
     'strain_id': 'Strain PK',
+    'status_value': 'Lot Status Value',
 }
+
+# A blank status means Products only; a lot stage adds that stage's lots to the
+# item's Products (the 058 inventory pool). Labels state that explicitly.
+SPEC_STATUS_OPTIONS = [
+    {'label': 'Products only (no lots)', 'value': ''},
+    {'label': 'Sterilized lots + matching Products', 'value': 'Sterilized'},
+    {'label': 'Pasteurized lots + matching Products', 'value': 'Pasteurized'},
+    {'label': 'Fully Colonized lots + matching Products', 'value': 'Fully Colonized'},
+    {'label': 'Inoculated lots + matching Products', 'value': 'Inoculated'},
+]
 
 DRILLDOWN_COLUMNS = {
     'kind': 'Kind',
@@ -253,6 +266,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                             {'label': 'Incomplete', 'value': 'incomplete'},
                             {'label': 'Review required', 'value': 'review_required'},
                             {'label': 'Shared-pool alias', 'value': 'shared_pool_alias'},
+                            {'label': 'Abandoned (audit only)', 'value': 'abandoned'},
                         ]))
         sel_provider = mk('select', 'selCatProviderFilter', row, 6, 31, 41, label='Channel', labelText='Channel',
                           defaultOptionValue='ALL', onOptionChange='',
@@ -290,11 +304,14 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
 
         # View 1: Inventory Mappings table + detail + trusted admin links + drilldown
         tbl_map = mk('table', 'tblCatalogMappings', row, 28, 0, 64, multiRowSelection=False,
-                     defaultSelectedRowIndex=0, primaryKeyColumn='ecommerce_id', isLoading=False)
-        tables(tbl_map, MAPPING_COLUMNS, hidden=('ecommerce_id', 'revision'))
+                     primaryKeyColumn='ecommerce_id', isLoading=False)
+        tables(tbl_map, MAPPING_COLUMNS, hidden=('revision',))
         bind_js(tbl_map, 'tableData', 'CatalogMapping.filteredMappings()')
+        # Selection is kept by mapping ID in the store, so refresh, pagination,
+        # filters and a newly created draft never move it to another row.
+        bind_js(tbl_map, 'defaultSelectedRowIndex', 'CatalogMapping.selectedRowIndex()')
         bind_js(tbl_map, 'isVisible', 'CatalogMapping.view() === "mappings"')
-        bind_js(tbl_map, 'onRowSelected', 'CatalogMapping.loadDrilldown(false)', 'dynamicTriggerPathList')
+        bind_js(tbl_map, 'onRowSelected', 'CatalogMapping.selectMapping()', 'dynamicTriggerPathList')
         widgets.append(tbl_map)
 
         row += 29
@@ -302,7 +319,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         # View 2: Unmapped Inventory specifications
         tbl_unmap = mk('table', 'tblUnmappedSpecs', row, 28, 0, 64, multiRowSelection=False,
                        defaultSelectedRowIndex=-1, isLoading=False)
-        tables(tbl_unmap, UNMAPPED_COLUMNS, hidden=('item_id', 'strain_id'))
+        tables(tbl_unmap, UNMAPPED_COLUMNS, hidden=('item_id', 'strain_id', 'status_value'))
         bind_js(tbl_unmap, 'tableData', 'CatalogMapping.filteredUnmapped()')
         bind_js(tbl_unmap, 'isVisible', 'CatalogMapping.view() === "unmapped"')
         bind_js(tbl_unmap, 'onRowSelected', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
@@ -320,7 +337,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 29
 
         # Unmapped quick actions / Activity requests table
-        btn_prefill = mk('button', 'btnPrefillDraft', row, 5, 0, 32, text='Start Draft Mapping from Selected Spec')
+        btn_prefill = mk('button', 'btnPrefillDraft', row, 5, 0, 32, text='Start New Product Draft from Selected Spec')
         bind_js(btn_prefill, 'onClick', 'CatalogMapping.prefillFromUnmapped()', 'dynamicTriggerPathList')
         bind_js(btn_prefill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
         btn_unmap_drill = mk('button', 'btnUnmappedDrilldown', row, 5, 32, 64, text='Inspect Physical Units for Selected Spec')
@@ -372,6 +389,47 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.append(hdr_edit)
         row += 5
 
+        # Current stage, next action and outstanding requirements (server readiness).
+        txt_flow = mk('text', 'txtCatalogWorkflow', row, 4, 0, 64)
+        bind_js(txt_flow, 'text', 'CatalogMapping.workflowText()')
+        widgets.append(txt_flow)
+        row += 5
+        txt_stage = mk('text', 'txtCatalogStage', row, 9, 0, 64)
+        bind_js(txt_stage, 'text', 'CatalogMapping.stageText()')
+        widgets.append(txt_stage)
+        row += 10
+
+        inp_reason = mk('input', 'inpCatReason', row, 6, 0, 36, label='Operator Review Reason', labelText='Operator Review Reason',
+                        defaultText='', onTextChanged='', onSubmit='')
+        chk_confirm = mk('checkbox', 'chkConfirmLiveImpact', row, 6, 36, 64,
+                         label='I reviewed affected stock/orders and confirm live availability change',
+                         defaultCheckedState=False, onCheckChange='')
+        widgets.extend([inp_reason, chk_confirm])
+        row += 7
+
+        def action_buttons(specs, spans):
+            for (wname, label, act), (left_c, right_c) in zip(specs, spans):
+                btn = mk('button', wname, row, 5, left_c, right_c, text=label)
+                bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
+                bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
+                bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
+                widgets.append(btn)
+
+        action_buttons([
+            ('btnCatActivate', 'Activate Mapping', 'activate'),
+            ('btnCatPause', 'Pause Sync Only', 'pause_sync'),
+            ('btnCatResume', 'Resume Sync', 'resume_sync'),
+            ('btnCatDisable', 'Disable Sellability', 'disable'),
+            ('btnCatReenable', 'Re-enable Mapping', 'reenable'),
+        ], five_spans)
+        row += 6
+
+        # Steps 1-4: specification, preview and local draft.
+        spec_title = mk('text', 'txtCatalogSpecTitle', row, 4, 0, 64,
+                        text='Inventory specification and local draft (steps 1-4)')
+        widgets.append(spec_title)
+        row += 5
+
         sel_item = mk('select', 'selEditItem', row, 6, 0, 16, label='Inventory Item', labelText='Inventory Item', onOptionChange='')
         bind_js(sel_item, 'sourceData', '[{label: "Select inventory item", value: ""}].concat((CatalogMapping.data().lookups?.items || []).map(x => ({label: x.name + " (" + x.code + ")", value: String(x.id)})))')
         bind_js(sel_item, 'defaultOptionValue', 'String(appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || "")')
@@ -380,14 +438,8 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(sel_strain, 'sourceData', '[{label: "(None)", value: ""}].concat((CatalogMapping.data().lookups?.strains || []).map(x => ({label: x.name, value: x.id})))')
         bind_js(sel_strain, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? ""')
 
-        sel_lstatus = mk('select', 'selEditStatus', row, 6, 32, 48, label='Eligible Lot Status', labelText='Eligible Lot Status', onOptionChange='',
-                         sourceData=json.dumps([
-                             {'label': '(Any / Products only)', 'value': ''},
-                             {'label': 'Sterilized', 'value': 'Sterilized'},
-                             {'label': 'Pasteurized', 'value': 'Pasteurized'},
-                             {'label': 'Fully Colonized', 'value': 'Fully Colonized'},
-                             {'label': 'Inoculated', 'value': 'Inoculated'},
-                         ]))
+        sel_lstatus = mk('select', 'selEditStatus', row, 6, 32, 48, label='Sellable Inventory', labelText='Sellable Inventory', onOptionChange='',
+                         sourceData=json.dumps(SPEC_STATUS_OPTIONS))
         bind_js(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
 
         sel_recipe = mk('select', 'selEditRecipe', row, 6, 48, 64, label='Recipe Spec (optional)', labelText='Recipe Spec (optional)', onOptionChange='')
@@ -403,18 +455,86 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                       ]))
         inp_site = mk('input', 'inpEditSiteKey', row, 6, 12, 24, label='Ledger Site Key', labelText='Ledger Site Key', onTextChanged='', onSubmit='')
         bind_js(inp_site, 'defaultText', 'CatalogMapping.selectedMapping()?.site_key || "danks.store"')
-        inp_sku = mk('input', 'inpEditSku', row, 6, 24, 36, label='SKU', labelText='SKU', onTextChanged='', onSubmit='')
-        bind_js(inp_sku, 'defaultText', 'CatalogMapping.selectedMapping()?.external_sku || ""')
-        inp_woo_p = mk('input', 'inpEditWooProductId', row, 6, 36, 46, label='Woo Product ID', labelText='Woo Product ID', onTextChanged='', onSubmit='')
-        bind_js(inp_woo_p, 'defaultText', 'CatalogMapping.selectedMapping()?.external_product_id || ""')
-        inp_woo_v = mk('input', 'inpEditWooVariationId', row, 6, 46, 55, label='Woo Variation ID', labelText='Woo Variation ID', onTextChanged='', onSubmit='')
-        bind_js(inp_woo_v, 'defaultText', 'CatalogMapping.selectedMapping()?.external_variation_id || ""')
-        inp_erp = mk('input', 'inpEditErpItem', row, 6, 55, 64, label='ERP Item Code', labelText='ERP Item Code', onTextChanged='', onSubmit='')
-        bind_js(inp_erp, 'defaultText', 'CatalogMapping.selectedMapping()?.erp_item_code || ""')
-        widgets.extend([sel_prov, inp_site, inp_sku, inp_woo_p, inp_woo_v, inp_erp])
+        chk_dup = mk('checkbox', 'chkAllowDuplicateDraft', row, 6, 24, 44,
+                     label='Create another draft for a specification that already has one (reason required)',
+                     defaultCheckedState=False, onCheckChange='')
+        chk_abandon = mk('checkbox', 'chkConfirmAbandon', row, 6, 44, 64,
+                         label='Abandon this unlinked draft (history is kept)',
+                         defaultCheckedState=False, onCheckChange='')
+        widgets.extend([sel_prov, inp_site, chk_dup, chk_abandon])
         row += 7
 
-        tax_title = mk('text', 'txtCatalogComplianceTitle', row, 4, 0, 64, text='Commercial Compliance')
+        txt_prev = mk('text', 'txtCatalogPreview', row, 5, 0, 64)
+        bind_js(txt_prev, 'text', 'CatalogMapping.previewSummary()')
+        widgets.append(txt_prev)
+        row += 6
+
+        action_buttons([
+            ('btnCatPreview', 'Preview Inventory', 'preview'),
+            ('btnCatCreateDraft', 'Create Draft', 'create_draft'),
+            ('btnCatUpdateDraft', 'Save Draft Edit', 'update_draft'),
+            ('btnCatAbandon', 'Abandon Draft', 'abandon_draft'),
+        ], five_spans[:4])
+        row += 6
+
+        # Steps 5-7: create new ERPNext + WooCommerce products.
+        txt_create = mk('text', 'txtCatCreateStatus', row, 6, 0, 64)
+        bind_js(txt_create, 'text', 'CatalogMapping.createChecklist()')
+        widgets.append(txt_create)
+        row += 7
+
+        inp_title = mk('input', 'inpNewTitle', row, 6, 0, 20, label='Public Title (ERP)', labelText='Public Title (ERP)', onTextChanged='', onSubmit='')
+        bind_js(inp_title, 'defaultText', 'CatalogMapping.suggestedTitle()')
+        inp_cat = mk('input', 'inpNewCategory', row, 6, 20, 34, label='ERPNext Item Group', labelText='ERPNext Item Group', defaultText='', onTextChanged='', onSubmit='')
+        inp_price = mk('input', 'inpNewPrice', row, 6, 34, 44, label='Reviewed Price', labelText='Reviewed Price', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
+        inp_cur = mk('input', 'inpNewCurrency', row, 6, 44, 52, label='Currency', labelText='Currency', defaultText='USD', onTextChanged='', onSubmit='')
+        inp_uom = mk('input', 'inpNewUom', row, 6, 52, 64, label='UoM', labelText='UoM', defaultText='Nos', onTextChanged='', onSubmit='')
+        widgets.extend([inp_title, inp_cat, inp_price, inp_cur, inp_uom])
+        row += 7
+
+        inp_nsku = mk('input', 'inpNewSku', row, 6, 0, 16, label='SKU override (optional)', labelText='SKU override (optional)', defaultText='', onTextChanged='', onSubmit='')
+        bind_js(inp_nsku, 'placeholderText', 'CatalogMapping.readiness()?.identity?.suggested_sku || "Generated from item, strain and mapping"')
+        inp_nerp = mk('input', 'inpNewErpItem', row, 6, 16, 32, label='ERP Item override (optional)', labelText='ERP Item override (optional)', defaultText='', placeholderText='Same as SKU', onTextChanged='', onSubmit='')
+        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 32, 42, label='Weight (oz)', labelText='Weight (oz)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
+        sel_ptype = mk('select', 'selNewProductType', row, 6, 42, 54, label='Woo Product Type', labelText='Woo Product Type',
+                       defaultOptionValue='simple', onOptionChange='',
+                       sourceData=json.dumps([{'label': 'Simple product', 'value': 'simple'}, {'label': 'Variation', 'value': 'variation'}]))
+        inp_parent = mk('input', 'inpNewParentWooId', row, 6, 54, 64, label='Woo Parent ID', labelText='Woo Parent ID', defaultText='', placeholderText='Variations only', onTextChanged='', onSubmit='')
+        widgets.extend([inp_nsku, inp_nerp, inp_wt, sel_ptype, inp_parent])
+        row += 7
+
+        action_buttons([
+            ('btnCatRequestNew', 'Request New ERP + Woo Drafts', 'request_creation'),
+            ('btnCatRetryRequest', 'Retry Failed Request', 'retry_request'),
+            ('btnCatCancelRequest', 'Cancel Pending Request', 'cancel_request'),
+        ], [(0, 22), (22, 43), (43, 64)])
+        row += 6
+
+        # Separate workflow: link products that already exist, then verify them remotely.
+        txt_link = mk('text', 'txtCatLinkStatus', row, 5, 0, 64)
+        bind_js(txt_link, 'text', 'CatalogMapping.linkChecklist()')
+        widgets.append(txt_link)
+        row += 6
+
+        inp_sku = mk('input', 'inpEditSku', row, 6, 0, 12, label='Existing SKU', labelText='Existing SKU', onTextChanged='', onSubmit='')
+        bind_js(inp_sku, 'defaultText', 'CatalogMapping.selectedMapping()?.external_sku || ""')
+        inp_woo_p = mk('input', 'inpEditWooProductId', row, 6, 12, 22, label='Woo Product ID', labelText='Woo Product ID', onTextChanged='', onSubmit='')
+        bind_js(inp_woo_p, 'defaultText', 'CatalogMapping.selectedMapping()?.external_product_id || ""')
+        inp_woo_v = mk('input', 'inpEditWooVariationId', row, 6, 22, 32, label='Woo Variation ID', labelText='Woo Variation ID', onTextChanged='', onSubmit='')
+        bind_js(inp_woo_v, 'defaultText', 'CatalogMapping.selectedMapping()?.external_variation_id || ""')
+        inp_erp = mk('input', 'inpEditErpItem', row, 6, 32, 44, label='ERP Item Code', labelText='ERP Item Code', onTextChanged='', onSubmit='')
+        bind_js(inp_erp, 'defaultText', 'CatalogMapping.selectedMapping()?.erp_item_code || ""')
+        inp_skey = mk('input', 'inpEditSourceKey', row, 6, 44, 64, label='Canonical Source Key', labelText='Canonical Source Key', onTextChanged='', onSubmit='')
+        bind_js(inp_skey, 'defaultText', 'CatalogMapping.selectedMapping()?.source_key || ""')
+        widgets.extend([inp_sku, inp_woo_p, inp_woo_v, inp_erp, inp_skey])
+        row += 7
+
+        action_buttons([
+            ('btnCatLinkExisting', 'Save Link + Request Verification', 'request_link_verification'),
+        ], [(0, 22)])
+        row += 6
+
+        tax_title = mk('text', 'txtCatalogComplianceTitle', row, 4, 0, 64, text='Commercial Compliance (step 9)')
         widgets.append(tax_title)
         row += 5
         tax_info = mk('text', 'txtCatalogTaxStatus', row, 7, 0, 42)
@@ -432,13 +552,13 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 5
 
         # Storefront visibility: intent is independent of lifecycle and stock.
-        vis_title = mk('text', 'txtCatalogVisibilityTitle', row, 4, 0, 64, text='Storefront Visibility')
+        vis_title = mk('text', 'txtCatalogVisibilityTitle', row, 4, 0, 64, text='Storefront Visibility (step 10)')
         widgets.append(vis_title)
         row += 5
-        vis_info = mk('text', 'txtCatalogVisibility', row, 7, 0, 64)
+        vis_info = mk('text', 'txtCatalogVisibility', row, 8, 0, 64)
         bind_js(vis_info, 'text', 'CatalogMapping.visibilityText()')
         widgets.append(vis_info)
-        row += 8
+        row += 9
         sel_vis = mk('select', 'selEditVisibility', row, 6, 0, 16, label='WooCommerce Catalog Visibility',
                      labelText='WooCommerce Catalog Visibility', onOptionChange='',
                      sourceData=json.dumps([
@@ -468,67 +588,6 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(btn_copy, 'tooltip', 'CatalogMapping.selectedVisibility()?.purchase_url_issue || "Copy the direct add-to-cart link"')
         widgets.append(btn_copy)
         row += 7
-
-        # New product draft review fields + source key
-        inp_skey = mk('input', 'inpEditSourceKey', row, 6, 0, 16, label='Canonical Source Key', labelText='Canonical Source Key', onTextChanged='', onSubmit='')
-        bind_js(inp_skey, 'defaultText', 'CatalogMapping.selectedMapping()?.source_key || ""')
-        inp_title = mk('input', 'inpNewTitle', row, 6, 16, 36, label='New Public Title (ERP)', labelText='New Public Title (ERP)', defaultText='', onTextChanged='', onSubmit='')
-        inp_cat = mk('input', 'inpNewCategory', row, 6, 36, 48, label='Category', labelText='Category', defaultText='', onTextChanged='', onSubmit='')
-        inp_uom = mk('input', 'inpNewUom', row, 6, 48, 56, label='UoM', labelText='UoM', defaultText='Nos', onTextChanged='', onSubmit='')
-        inp_cur = mk('input', 'inpNewCurrency', row, 6, 56, 64, label='Currency', labelText='Currency', defaultText='USD', onTextChanged='', onSubmit='')
-        widgets.extend([inp_skey, inp_title, inp_cat, inp_uom, inp_cur])
-        row += 7
-
-        inp_price = mk('input', 'inpNewPrice', row, 6, 0, 14, label='Reviewed Price', labelText='Reviewed Price', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 14, 36, label='Weight (oz)', labelText='Weight (oz)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        sel_ptype = mk('select', 'selNewProductType', row, 6, 36, 64, label='Woo Product Type', labelText='Woo Product Type',
-                       defaultOptionValue='simple', onOptionChange='',
-                       sourceData=json.dumps([{'label': 'Simple product', 'value': 'simple'}, {'label': 'Variation', 'value': 'variation'}]))
-        widgets.extend([inp_price, inp_wt, sel_ptype])
-        row += 7
-
-        txt_prev = mk('text', 'txtCatalogPreview', row, 5, 0, 64)
-        bind_js(txt_prev, 'text', 'CatalogMapping.previewSummary()')
-        widgets.append(txt_prev)
-        row += 6
-
-        inp_reason = mk('input', 'inpCatReason', row, 6, 0, 36, label='Operator Review Reason', labelText='Operator Review Reason',
-                        defaultText='', onTextChanged='', onSubmit='')
-        chk_confirm = mk('checkbox', 'chkConfirmLiveImpact', row, 6, 36, 64,
-                         label='I reviewed affected stock/orders and confirm live availability change',
-                         defaultCheckedState=False, onCheckChange='')
-        widgets.extend([inp_reason, chk_confirm])
-        row += 7
-
-        for i, (wname, label, act) in enumerate([
-            ('btnCatPreview', 'Preview Inventory', 'preview'),
-            ('btnCatCreateDraft', 'Create Draft', 'create_draft'),
-            ('btnCatUpdateDraft', 'Save Draft Edit', 'update_draft'),
-            ('btnCatLinkExisting', 'Link ERP / Woo', 'link_existing'),
-            ('btnCatRequestNew', 'Request New Draft Product', 'request_new_product'),
-        ]):
-            left_c, right_c = five_spans[i]
-            btn = mk('button', wname, row, 5, left_c, right_c, text=label)
-            bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
-            bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
-            bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
-            widgets.append(btn)
-        row += 6
-
-        for i, (wname, label, act) in enumerate([
-            ('btnCatActivate', 'Activate Mapping', 'activate'),
-            ('btnCatPause', 'Pause Sync Only', 'pause_sync'),
-            ('btnCatResume', 'Resume Sync', 'resume_sync'),
-            ('btnCatDisable', 'Disable Sellability', 'disable'),
-            ('btnCatReenable', 'Re-enable Mapping', 'reenable'),
-        ]):
-            left_c, right_c = five_spans[i]
-            btn = mk('button', wname, row, 5, left_c, right_c, text=label)
-            bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
-            bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
-            bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
-            widgets.append(btn)
-        row += 6
 
         root['children'] = widgets
         root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)
