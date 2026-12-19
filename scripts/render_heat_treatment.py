@@ -106,6 +106,19 @@ CORRECTION_COLUMNS = {
     'eligibility': 'Eligibility',
 }
 ADDED_IN = ('txtTreatmentDefault', 'inpOverrideReason', 'chkConfirmOverride')
+# Absolute (top row, height) of the existing form widgets below the treatment
+# explanation row, so re-rendering is idempotent.
+IN_BELOW_EXPLANATION = {
+    'txtTargetTempDesc': (26, 4),
+    'txtTargetTemp': (26, 4),
+    'txtPressureModeDesc': (26, 4),
+    'txtPressureMode': (26, 4),
+    'inpPlannedCount': (30, 7),
+    'inpPlannedUnitSize': (30, 7),
+    'inpRunNotes': (30, 10),
+    'txtErrIn': (37, 4),
+    'btnRefreshIn': (40, 5),
+}
 ADDED_OUT = ('txtRunTreatment', 'btnOpenTreatmentCorrection', 'modalTreatmentCorrection')
 TRIGGERS = ('onClick', 'onRowSelected', 'onCheckChange', 'onTextChanged', 'onOptionChange', 'onSubmit')
 
@@ -204,28 +217,34 @@ def render_in(app):
         recipe = named(children, 'selPlannedRecipe')
         set_trigger(recipe, 'onOptionChange', 'SterilizerIn.onRecipeChanged()')
 
-        info = make(text_t, IN_PAGE, 'txtTreatmentDefault', canvas['widgetId'], 13, 7, 46, 64)
+        # The configured-treatment explanation gets its own full-width row under
+        # Recipe / Start Time. Fixed height with scrolling keeps it from growing
+        # over its neighbours at any width, before and after resolution.
+        info = make(text_t, IN_PAGE, 'txtTreatmentDefault', canvas['widgetId'], 20, 6, 0, 64)
         set_bind(info, 'text', 'SterilizerIn.defaultText()')
-        info.update(overflow='SCROLL', fontSize='0.875rem', fontStyle='')
-        reason = make(input_t, IN_PAGE, 'inpOverrideReason', canvas['widgetId'], 39, 7, 0, 40,
+        info.update(overflow='SCROLL', fontSize='0.875rem', fontStyle='', dynamicHeight='FIXED')
+        for name, (top, height) in IN_BELOW_EXPLANATION.items():
+            widget = named(children, name)
+            place(widget, top, height, widget['leftColumn'], widget['rightColumn'])
+        reason = make(input_t, IN_PAGE, 'inpOverrideReason', canvas['widgetId'], 45, 7, 0, 40,
                       label='Override reason (required when the treatment differs)', defaultText='',
                       inputType='TEXT', placeholderText='Why does this run differ from the configured treatment?')
         set_bind(reason, 'isVisible', 'SterilizerIn.isOverride()')
         set_trigger(reason, 'onTextChanged', 'SterilizerIn.markFormChanged()')
-        confirm = make(checkbox_t, IN_PAGE, 'chkConfirmOverride', canvas['widgetId'], 40, 4, 40, 64,
+        confirm = make(checkbox_t, IN_PAGE, 'chkConfirmOverride', canvas['widgetId'], 46, 4, 40, 64,
                        label='I confirm this treatment override', defaultCheckedState=False)
         set_bind(confirm, 'isVisible', 'SterilizerIn.isOverride()')
         set_trigger(confirm, 'onCheckChange', 'SterilizerIn.markFormChanged()')
         children.extend([info, reason, confirm])
 
         button = named(children, 'btnCreateRun')
-        place(button, 47, 5, 49, 64)
+        place(button, 53, 5, 49, 64)
         set_bind(button, 'isDisabled', '!SterilizerIn.canCreateRun()')
         set_bind(button, 'text', 'appsmith.store.ster_in_submitting ? "Creating..." : "Create Run"')
-        place(form, form['topRow'], 50, form['leftColumn'], form['rightColumn'])
-        canvas['bottomRow'] = max(canvas['bottomRow'], 540)
-        canvas['minHeight'] = max(canvas.get('minHeight', 0), 540)
-        root['bottomRow'] = max(root['bottomRow'], 640)
+        place(form, form['topRow'], 56, form['leftColumn'], form['rightColumn'])
+        canvas['bottomRow'] = max(canvas['bottomRow'], 600)
+        canvas['minHeight'] = max(canvas.get('minHeight', 0), 600)
+        root['bottomRow'] = max(root['bottomRow'], 700)
 
     update_collection(app, IN_PAGE, 'SterilizerIn', 'heat_treatment_in.js')
     configure(app, IN_PAGE, 'qItems', IN_QUERIES['qItems'], 'qItems')
