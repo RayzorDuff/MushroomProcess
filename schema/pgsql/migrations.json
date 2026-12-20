@@ -673,9 +673,19 @@
       "kind": "migration",
       "path": "schema/pgsql/097_catalog_local_lifecycle.sql",
       "sha256": "35a3a247744daca491fde5338c2901d98cc03754229483b9829ba8104006abc3",
-      "released": false,
+      "released": true,
       "requires": [
         "096_catalog_product_workflow"
+      ]
+    },
+    {
+      "id": "098_catalog_publication_readiness",
+      "kind": "migration",
+      "path": "schema/pgsql/098_catalog_publication_readiness.sql",
+      "sha256": "a71d2d71a7a53fa0800c38bae607aefe36962e7a4c2e1872d5c66d65f233ab30",
+      "released": false,
+      "requires": [
+        "097_catalog_local_lifecycle"
       ]
     },
     {

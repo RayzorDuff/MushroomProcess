@@ -184,7 +184,7 @@ BEGIN
   -- Activate 25th mapping (requires confirmed_live_impact=true)
   BEGIN
     PERFORM public.mp_catalog_operator(jsonb_build_object(
-      'action', 'activate', 'operator', 'op-1', 'reason', 'Go live',
+      'action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'op-1', 'reason', 'Go live',
       'ecommerce_id', ec_25, 'expected_revision', 2, 'confirmed_live_impact', false
     ));
     RAISE data_exception USING MESSAGE = 'Expected live impact confirmation guard';
@@ -193,7 +193,7 @@ BEGIN
   END;
 
   res := public.mp_catalog_operator(jsonb_build_object(
-    'action', 'activate', 'operator', 'op-1', 'reason', 'Reviewed 25th mapping activation',
+    'action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'op-1', 'reason', 'Reviewed 25th mapping activation',
     'ecommerce_id', ec_25, 'expected_revision', 2, 'confirmed_live_impact', true
   ));
   IF (res->>'revision')::int <> 3 OR res->>'lifecycle_state' <> 'active' THEN
@@ -210,7 +210,7 @@ BEGIN
   ec_dup := (res->>'ecommerce_id')::bigint;
   BEGIN
     PERFORM public.mp_catalog_operator(jsonb_build_object(
-      'action', 'activate', 'operator', 'op-1', 'reason', 'Try overlap',
+      'action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'op-1', 'reason', 'Try overlap',
       'ecommerce_id', ec_dup, 'expected_revision', 1, 'confirmed_live_impact', true
     ));
     RAISE data_exception USING MESSAGE = 'Expected overlapping active pool rejection';
@@ -314,7 +314,7 @@ BEGIN
 
   -- Re-enable after disablement
   res := public.mp_catalog_operator(jsonb_build_object(
-    'action', 'reenable', 'operator', 'op-1', 'reason', 'Restocked and approved',
+    'action', 'reenable', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'op-1', 'reason', 'Restocked and approved',
     'ecommerce_id', ec_25, 'expected_revision', 6, 'confirmed_live_impact', true
   ));
   IF res->>'lifecycle_state' <> 'active' THEN RAISE EXCEPTION 'Re-enable failed'; END IF;

@@ -20,7 +20,7 @@ BEGIN
     IF SQLERRM <> 'Create a draft and complete commerce tax readiness before activation' THEN RAISE; END IF;
   END;
   INSERT INTO public.mp_catalog_mappings(ecommerce_id,lifecycle_state,source_key) VALUES (ec,'draft','SYN-UP');
-  activation := jsonb_build_object('action','activate','operator','synthetic','reason','Reviewed synthetic mapping',
+  activation := jsonb_build_object('action','activate','acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator','synthetic','reason','Reviewed synthetic mapping',
     'ecommerce_id',ec,'expected_revision',1,'confirmed_live_impact',true);
   BEGIN
     PERFORM public.mp_catalog_operator(activation);
