@@ -246,6 +246,15 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.append(banner)
         row += 7
 
+        # Automatic processing (MushroomProcess 099): status only; n8n runs the requests.
+        automation = mk('text', 'txtCatalogAutomation', row, 5, 0, 52)
+        bind_js(automation, 'text', 'CatalogMapping.automationText()')
+        btn_status = mk('button', 'btnCatRefreshStatus', row, 5, 52, 64, text='Refresh Status',
+                        tooltip='Reload request status without changing the selected mapping')
+        bind_js(btn_status, 'onClick', 'CatalogMapping.refreshStatus()', 'dynamicTriggerPathList')
+        widgets.extend([automation, btn_status])
+        row += 6
+
         for i, (wname, label, vname) in enumerate([
             ('btnViewMappings', 'Inventory Mappings', 'mappings'),
             ('btnViewUnmapped', 'Unmapped Inventory', 'unmapped'),
@@ -544,8 +553,10 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(txt_groups, 'text', 'CatalogMapping.itemGroupText()')
         chk_group = mk('checkbox', 'chkConfirmItemGroup', row, 5, 36, 54,
                        label='I confirm this ERPNext Item Group', defaultCheckedState=False, onCheckChange='')
-        btn_groups = mk('button', 'btnCatReloadItemGroups', row, 5, 54, 64, text='Reload Item Groups')
-        bind_js(btn_groups, 'onClick', 'CatalogMapping.loadItemGroups()', 'dynamicTriggerPathList')
+        btn_groups = mk('button', 'btnCatRefreshItemGroups', row, 5, 54, 64, text='Refresh Item Groups')
+        bind_js(btn_groups, 'onClick', 'CatalogMapping.requestItemGroupRefresh()', 'dynamicTriggerPathList')
+        bind_js(btn_groups, 'isDisabled', '!!CatalogMapping.itemGroupRefreshIssue()')
+        bind_js(btn_groups, 'tooltip', 'CatalogMapping.itemGroupRefreshIssue() || "Ask for a fresh read-only Item Group list from ERPNext"')
         widgets.extend([txt_groups, chk_group, btn_groups])
         row += 6
 
@@ -654,6 +665,15 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(btn_copy, 'tooltip', 'CatalogMapping.selectedVisibility()?.purchase_url_issue || "Copy the direct add-to-cart link"')
         widgets.append(btn_copy)
         row += 7
+        chk_vis_remote = mk('checkbox', 'chkConfirmVisRemoteReviewed', row, 5, 0, 48,
+                            label='I checked the catalog visibility in WooCommerce (only to cancel a change whose reconciliation stopped)',
+                            defaultCheckedState=False, onCheckChange='')
+        btn_cancel_vis = mk('button', 'btnCatCancelVisibility', row, 5, 48, 64, text='Cancel Visibility Change')
+        bind_js(btn_cancel_vis, 'onClick', 'CatalogMapping.cancelVisibilityRequest()', 'dynamicTriggerPathList')
+        bind_js(btn_cancel_vis, 'isDisabled', '!!CatalogMapping.visibilityCancelIssue()')
+        bind_js(btn_cancel_vis, 'tooltip', 'CatalogMapping.visibilityCancelIssue()')
+        widgets.extend([chk_vis_remote, btn_cancel_vis])
+        row += 6
 
         # Reviewed storefront publication: separate from activation and stock.
         pub_title = mk('text', 'txtCatalogPublicationTitle', row, 4, 0, 64, text='Storefront Publication (reviewed)')

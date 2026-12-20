@@ -18,7 +18,9 @@ export default {
     await storeValue('catalog_view', name);
   },
   async loadCatalog() {
-    return this.refresh(true);
+    const parsed = await this.refresh(true);
+    await this.startAutoRefresh(false);
+    return parsed;
   },
   async refresh(quiet = false) {
     if (appsmith.store.catalog_list_loading) return this.data();
@@ -74,6 +76,7 @@ export default {
     await this.loadDrilldown(false);
     await this.loadReadiness();
     await this.loadItemGroups();
+    await this.startAutoRefresh(true);
     return chosen;
   },
   selectedRowIndex() {
@@ -92,6 +95,67 @@ export default {
     return this.selectedRowIndex() < 0
       ? ` · Mapping #${m.ecommerce_id} stays selected but is hidden by the current search or filters.`
       : '';
+  },
+
+  // ---- Automatic processing (MushroomProcess 099): n8n runs every request; the page only reports.
+  automation() {
+    return this.readiness()?.automation || {
+      requests: null,
+      metadata: appsmith.store.catalog_item_groups?.refresh?.automation || null
+    };
+  },
+  automationText() {
+    const a = this.automation();
+    const parts = [];
+    if (a.requests) parts.push(a.requests.label);
+    else parts.push(this.selectedMapping() ? 'Automatic request processing: refresh to check.' : 'Automatic request processing: select a mapping to see its requests.');
+    if (a.metadata && a.metadata.state !== 'active') parts.push(a.metadata.label);
+    const auto = appsmith.store.catalog_auto_refresh;
+    if (auto?.running) parts.push(`Status refreshes every 15 seconds while a request is outstanding (until ${this.formatTime(new Date(auto.until).toISOString())}).`);
+    else if (auto?.stopped) parts.push('Automatic status refresh stopped after 10 minutes; choose Refresh Status to check again.');
+    return parts.join(' · ');
+  },
+  outstandingRequests() {
+    const list = [...(this.readiness()?.outstanding_requests || [])];
+    if (appsmith.store.catalog_item_groups?.refresh?.request?.progress?.outstanding) list.push('item_groups');
+    return list;
+  },
+  async refreshStatus(quiet = false) {
+    // Reloads the list, readiness, visibility and Item Groups; the selected mapping is kept by ID.
+    // refresh() never starts polling itself, so the interval callback cannot form a dependency cycle.
+    try {
+      await this.refresh(true);
+      if (this.selectedMapping()) await this.loadDrilldown(false);
+    } catch (error) {
+      if (!quiet) showAlert('Could not refresh: ' + (error?.message || String(error)), 'error');
+    }
+    if (!quiet) await this.startAutoRefresh(true);
+  },
+  async startAutoRefresh(force) {
+    const state = appsmith.store.catalog_auto_refresh;
+    if (!this.outstandingRequests().length) {
+      if (state?.running) await this.stopAutoRefresh(false);
+      return false;
+    }
+    if (state?.running && Date.now() < state.until) return true;
+    if (state?.stopped && !force) return false;
+    await storeValue('catalog_auto_refresh', {running: true, until: Date.now() + 10 * 60 * 1000}, false);
+    setInterval(() => CatalogMapping.autoRefreshTick(), 15000, 'catalogAutoRefresh');
+    return true;
+  },
+  async autoRefreshTick() {
+    const state = appsmith.store.catalog_auto_refresh;
+    if (!state?.running) return clearInterval('catalogAutoRefresh');
+    if (Date.now() >= state.until) return this.stopAutoRefresh(true);
+    if (appsmith.store.catalog_busy || appsmith.store.catalog_list_loading) return undefined;
+    try { await this.refresh(true); } catch (_) { /* the list error is shown on the page */ }
+    if (!this.outstandingRequests().length) await this.stopAutoRefresh(false);
+    return undefined;
+  },
+  async stopAutoRefresh(expired) {
+    clearInterval('catalogAutoRefresh');
+    if (expired) await storeValue('catalog_auto_refresh', {stopped: true}, false);
+    else await removeValue('catalog_auto_refresh');
   },
 
   // ---- Readiness: the server names the stage, next action and every outstanding requirement.
@@ -127,9 +191,9 @@ export default {
       active: 'Active and synchronizing stock',
       disable_pending: 'Disable pending stock confirmation',
       disable_pending_local: 'Stale shutdown: never reached WooCommerce',
-      request_queued: 'Request queued for the catalog worker',
-      request_processing: 'Catalog worker processing',
-      request_uncertain: 'Outcome uncertain; worker will reconcile',
+      request_queued: 'Request queued for automatic processing',
+      request_processing: 'Request processing',
+      request_uncertain: 'Outcome uncertain; automatic reconciliation scheduled',
       request_needs_review: 'Reconciliation stopped; review ERPNext and Woo',
       request_failed: 'Request failed',
       local_draft: 'Local draft',
@@ -170,10 +234,11 @@ export default {
     if (!r) return appsmith.store.catalog_readiness_loading ? `Checking readiness of mapping #${m.ecommerce_id}…` : 'Refresh to check readiness.';
     const lines = [`Mapping #${m.ecommerce_id} · Stage: ${this.stageLabel(r.stage)} · Next: ${r.next_action}`];
     const requests = r.requests || {};
-    const shown = ['creation', 'link', 'publication'].filter(k => requests[k]);
+    const shown = ['creation', 'link', 'publication', 'visibility'].filter(k => requests[k]);
     shown.forEach(k => {
       const q = requests[k];
-      lines.push(`${q.label}: attempt ${q.attempt || 1} · ${q.status}` + (q.error ? ` · ${q.error}` : ''));
+      lines.push(`${q.label}: attempt ${q.attempt || 1} · ${q.progress?.label || q.status}` +
+        (q.error && !q.progress ? ` · ${q.error}` : ''));
     });
     if (!shown.length && r.latest_request) {
       const q = r.latest_request;
@@ -248,7 +313,13 @@ export default {
       'Visibility controls storefront listing only; it is not access control. Anyone with the direct link can still buy a hidden product.'
     ];
     if (v.purchase_url_warning) parts.push(v.purchase_url_warning);
-    if (v.open_request?.error) parts.push(`Last change: ${v.open_request.error}`);
+    const q = this.readiness()?.requests?.visibility;
+    if (q && ['pending', 'claimed', 'uncertain'].includes(q.status)) {
+      parts.push(`Visibility change to ${this.visibilityLabel(q.visibility)}: ${q.progress?.label || q.status}` +
+        (q.error && q.status === 'uncertain' ? ` (${q.error})` : ''));
+    } else if (v.open_request?.error) {
+      parts.push(`Last change: ${v.open_request.error}`);
+    }
     return parts.join('\n');
   },
   visibilityIssue(action) {
@@ -290,14 +361,52 @@ export default {
       const result = this.parse(await qCatalogVisibility.run({payload: JSON.stringify(packet)}));
       showAlert(action === 'set'
         ? 'Saved the intended storefront visibility (not yet applied to WooCommerce).'
-        : 'Queued the reviewed Woo visibility change; it is pending until the worker reads it back.', 'success');
+        : 'Queued the reviewed Woo visibility change. Automatic processing applies it and reads it back, usually within a minute.', 'success');
       await this.loadVisibility();
       await this.loadReadiness();
+      if (action !== 'set') await this.startAutoRefresh(true);
       await resetWidget('chkConfirmVisibility', true);
       await resetWidget('inpCatReason', true);
       return result;
     } catch (error) {
       showAlert(error?.message || String(error), 'error');
+    } finally {
+      await removeValue('catalog_busy');
+    }
+  },
+  visibilityCancelIssue() {
+    if (this.loading()) return 'Wait for the active catalog request to complete.';
+    if (!this.selectedMapping()) return 'Select an existing mapping row first.';
+    const q = this.readiness()?.requests?.visibility;
+    if (!q || !['pending', 'claimed', 'uncertain'].includes(q.status)) return 'There is no queued or stopped visibility change to cancel.';
+    if (q.status === 'claimed') return 'The visibility change is being applied now; wait for it to finish.';
+    if (q.status === 'uncertain' && !q.needs_review) {
+      return `Automatic reconciliation is still in progress (attempt ${(q.reconcile_attempts || 0) + 1} of 5); wait for it to finish or stop.`;
+    }
+    if (q.needs_review && !chkConfirmVisRemoteReviewed.isChecked) {
+      return 'Check the product\'s catalog visibility in WooCommerce, then confirm that you checked it.';
+    }
+    return this.fieldText(inpCatReason).length < 5 ? 'Enter a reason of at least 5 characters.' : '';
+  },
+  async cancelVisibilityRequest() {
+    const problem = this.visibilityCancelIssue();
+    if (problem) return showAlert(problem, 'warning');
+    const m = this.selectedMapping();
+    await storeValue('catalog_busy', true, false);
+    try {
+      const result = this.parse(await qCatalogAction.run({payload: JSON.stringify({
+        action: 'cancel_visibility_request', ecommerce_id: m.ecommerce_id, reason: this.fieldText(inpCatReason),
+        confirm_remote_reviewed: Boolean(chkConfirmVisRemoteReviewed.isChecked)
+      })}));
+      showAlert('Cancelled the visibility change. Save and apply a new one if needed.', 'success');
+      await this.loadVisibility();
+      await this.loadReadiness();
+      await resetWidget('chkConfirmVisRemoteReviewed', true);
+      await resetWidget('inpCatReason', true);
+      return result;
+    } catch (error) {
+      showAlert(error?.message || String(error), 'error');
+      await this.loadReadiness();
     } finally {
       await removeValue('catalog_busy');
     }
@@ -673,7 +782,7 @@ export default {
     return Number.isFinite(n) && n > 0;
   },
 
-  // ---- ERPNext Item Groups: read from the worker's latest read-only snapshot.
+  // ---- ERPNext Item Groups: a read-only snapshot refreshed automatically (every 12 h) or on request.
   async loadItemGroups() {
     const id = this.selectedMapping()?.ecommerce_id ?? null;
     await storeValue('catalog_item_groups_loading', true, false);
@@ -709,14 +818,51 @@ export default {
     if (appsmith.store.catalog_item_groups_loading) return 'ERPNext Item Groups: loading…';
     if (appsmith.store.catalog_item_groups_error) return appsmith.store.catalog_item_groups_error;
     const g = appsmith.store.catalog_item_groups;
-    if (!g) return 'ERPNext Item Groups: not loaded yet. Select a draft or click Reload Item Groups.';
-    if (!g.available) return 'ERPNext Item Groups: unavailable. ' + (g.message || '');
+    if (!g) return 'ERPNext Item Groups: not loaded yet. Choose Refresh Status.';
+    const refresh = this.itemGroupRefreshText(g.refresh);
+    if (!g.available) return ['ERPNext Item Groups: unavailable. ' + (g.message || ''), refresh].filter(Boolean).join(' ');
     const when = this.formatTime(g.observed_at);
-    const parts = [`ERPNext Item Groups: ${(g.groups || []).length} leaf groups read from ERPNext ${when}` + (g.observed_by ? ` by ${g.observed_by}` : '') + '.'];
-    if (g.stale) parts.push(`STALE (older than ${g.stale_after_hours || 24} h): run the catalog request worker with --refresh-item-groups, then Reload Item Groups.`);
+    const parts = [`ERPNext Item Groups: ${(g.groups || []).length} leaf groups, last refreshed from ERPNext ${when}` + (g.observed_by ? ` by ${g.observed_by}` : '') + '.'];
+    if (g.stale) parts.push(`STALE (older than ${g.stale_after_hours || 24} h): choose Refresh Item Groups.`);
+    if (refresh) parts.push(refresh);
     if (g.suggested) parts.push(`Suggested: ${g.suggested} (${g.suggestion_source}).`);
     parts.push('Confirm the selection before requesting new products.');
     return parts.join(' ');
+  },
+  itemGroupRefreshText(state) {
+    if (!state) return '';
+    const parts = [];
+    const q = state.request;
+    if (q?.progress?.outstanding) parts.push(`Refresh ${q.trigger === 'operator' ? 'requested' + (q.requested_by ? ' by ' + q.requested_by : '') : 'scheduled'}: ${q.progress.label}`);
+    if (state.last_failure) parts.push(`Last refresh failed ${this.formatTime(state.last_failure.failed_at)}: ${state.last_failure.error || 'no detail'}. The previous list stays in use; choose Refresh Item Groups to try again.`);
+    if (state.automation && state.automation.state !== 'active') parts.push(state.automation.label);
+    return parts.join(' ');
+  },
+  itemGroupRefreshIssue() {
+    if (appsmith.store.catalog_busy) return 'Wait for the active catalog request to complete.';
+    const q = appsmith.store.catalog_item_groups?.refresh?.request;
+    return q?.progress?.outstanding ? 'An Item Group refresh is already queued.' : '';
+  },
+  async requestItemGroupRefresh() {
+    const problem = this.itemGroupRefreshIssue();
+    if (problem) return showAlert(problem, 'info');
+    const m = this.selectedMapping();
+    await storeValue('catalog_busy', true, false);
+    try {
+      const result = this.parse(await qCatalogAction.run({payload: JSON.stringify({
+        action: 'request_item_group_refresh', ecommerce_id: m?.ecommerce_id ?? null,
+        reason: 'Requested from Inventory & Commerce Mapping'
+      })}));
+      showAlert(result.duplicate ? 'An Item Group refresh is already queued.'
+        : 'Requested an Item Group refresh from ERPNext. It runs within about five minutes; the list updates here.', 'success');
+      await this.loadItemGroups();
+      await this.startAutoRefresh(true);
+      return result;
+    } catch (error) {
+      showAlert(error?.message || String(error), 'error');
+    } finally {
+      await removeValue('catalog_busy');
+    }
   },
   createMissing() {
     const r = this.readiness();
@@ -776,8 +922,8 @@ export default {
     if (!this.fieldText(inpEditErpItem)) missing.push('ERP Item code');
     const r = this.readiness();
     if (r && !r.can_request_link) missing.push(m.display_status === 'active' ? 'disable the active mapping first' : 'wait for the open request');
-    return 'Link Existing Products (separate workflow): entered identities are saved locally, then verified remotely by the catalog worker. ' +
-      'If the Woo product has no source key, the worker writes it only when you check the confirmation.\n' +
+    return 'Link Existing Products (separate workflow): entered identities are saved locally, then verified remotely by automatic processing. ' +
+      'If the Woo product has no source key, it is written only when you check the confirmation.\n' +
       (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Ready to save and request verification.');
   },
   draftRequestKey() {
@@ -835,7 +981,7 @@ export default {
       if (!r) return 'Wait for readiness to load.';
       if (!r.can_reconcile_local_disable) {
         return r.stage === 'disable_pending'
-          ? 'This mapping may exist in WooCommerce; the stock worker must confirm its shutdown.'
+          ? 'This mapping may exist in WooCommerce; stock publication confirms its shutdown automatically.'
           : 'Only a disabled mapping with a stale shutdown that never reached WooCommerce can be cleared.';
       }
       if (reason.length < 10) return 'Enter a reason of at least 10 characters.';
@@ -849,9 +995,9 @@ export default {
         if (q.status === 'uncertain' && r.stage === 'request_needs_review') {
           if (!chkConfirmRemoteReviewed.isChecked) return 'Check ERPNext and WooCommerce for the reserved SKU and source key, then confirm.';
         } else if (q.status === 'uncertain') {
-          return 'The worker is still reconciling this request; run it again instead of cancelling.';
+          return `Automatic reconciliation is still in progress for this request (attempt ${(q.reconcile_attempts || 0) + 1} of 5); wait for it to finish or stop before cancelling.`;
         } else if (q.status !== 'pending') {
-          return 'Only a request that the worker has not claimed can be cancelled.';
+          return 'Only a request that is still queued can be cancelled.';
         }
       }
       return reason ? '' : 'Enter an operator review reason.';
@@ -892,24 +1038,24 @@ export default {
     if (action === 'request_creation') {
       return result.duplicate
         ? 'A creation request is already open for this draft; nothing new was queued.'
-        : `Queued creation request ${result.request_id} (SKU ${result.sku}, Item Group ${result.item_group || 'as entered'}). Nothing is created remotely until the catalog request worker runs; then Refresh.`;
+        : `Queued creation request ${result.request_id} (SKU ${result.sku}, Item Group ${result.item_group || 'as entered'}). Automatic processing creates the ERPNext and WooCommerce drafts, usually within a minute; this page updates while it runs.`;
     }
     if (action === 'request_link_verification') {
       if (result.unchanged) return 'These identities are already verified; nothing was changed or queued.';
       return result.duplicate
         ? 'A verification request is already open for this draft; nothing new was queued.'
-        : 'Saved locally. Remote verification is queued but NOT yet complete: run the catalog request worker, then Refresh.';
+        : 'Saved locally. Remote verification is queued and NOT yet complete; automatic processing verifies it, usually within a minute.';
     }
     if (action === 'request_publication') {
       return result.duplicate
         ? 'A publication request is already open; nothing new was queued.'
-        : 'Queued the reviewed publication. WooCommerce is unchanged until the catalog request worker runs and reads it back; then Refresh. The mapping is not activated.';
+        : 'Queued the reviewed publication. WooCommerce is unchanged until automatic processing publishes and reads it back, usually within a minute. The mapping is not activated.';
     }
     if (action === 'request_editorial_check') {
-      return result.duplicate ? 'An editorial check is already open.' : 'Queued a read-only editorial check. Run the catalog request worker, then Refresh.';
+      return result.duplicate ? 'An editorial check is already open.' : 'Queued a read-only editorial check; automatic processing records the comparison, usually within a minute.';
     }
     if (action === 'cancel_publication') return 'Cancelled the pending publication or editorial check.';
-    if (action === 'retry_request') return `Queued attempt ${result.attempt} with the same reserved identities. Run the catalog request worker, then Refresh.`;
+    if (action === 'retry_request') return `Queued attempt ${result.attempt} with the same reserved identities; automatic processing runs it, usually within a minute.`;
     if (action === 'cancel_request') return 'Cancelled the pending request.';
     if (action === 'abandon_draft') return `Abandoned draft #${result.ecommerce_id}; its history is retained.`;
     if (action === 'reconcile_local_disable') {
@@ -1026,7 +1172,7 @@ export default {
       if (q?.needs_review) {
         return chkConfirmPubRemoteReviewed.isChecked ? '' : 'Check the product in WooCommerce, then confirm that you reviewed it.';
       }
-      if (q?.status !== 'pending') return 'Only a publication or editorial check that the worker has not claimed can be cancelled.';
+      if (q?.status !== 'pending') return 'Only a publication or editorial check that is still queued can be cancelled.';
       return '';
     }
     if (action === 'request_editorial_check') {
@@ -1051,13 +1197,19 @@ export default {
   },
   requestStatusText(q) {
     if (!q) return '';
+    if (q.progress) {
+      const id = `${q.label || String(q.request_kind || 'request').replace(/_/g, ' ')} ${q.request_id} (attempt ${q.attempt || 1})`;
+      const when = q.completed_at || q.claimed_at || q.created_at;
+      return `${id}: ${q.progress.label}${when ? ' · ' + this.formatTime(when) : ''}` +
+        (q.error && q.progress.state === 'retry_scheduled' ? ` · ${q.error}` : '');
+    }
     const id = `${q.label || String(q.request_kind || 'request').replace(/_/g, ' ')} ${q.request_id} (attempt ${q.attempt || 1})`;
     const when = t => (t ? this.formatTime(t) : '');
     const text = {
-      pending: `Queued: ${id}, requested ${when(q.created_at)}${q.requested_by ? ' by ' + q.requested_by : ''}. Waiting for the catalog request worker (it does not run automatically).`,
-      claimed: `Processing: ${id}, claimed by the catalog worker ${when(q.claimed_at)}. Refresh shortly.`,
+      pending: `Queued: ${id}, requested ${when(q.created_at)}${q.requested_by ? ' by ' + q.requested_by : ''}.`,
+      claimed: `Processing: ${id}, started ${when(q.claimed_at)}.`,
       completed: `Completed: ${id} ${when(q.completed_at)}. Review the remote identities and readiness below.`,
-      uncertain: `Remote outcome uncertain: ${id}${q.error ? ' · ' + q.error : ''}. The worker reconciles by SKU and source key (${q.reconcile_attempts || 0} of 5 attempts); do not resubmit.`,
+      uncertain: `Remote outcome uncertain: ${id}${q.error ? ' · ' + q.error : ''}. Automatic reconciliation checks by SKU and source key (${q.reconcile_attempts || 0} of 5 attempts); do not resubmit.`,
       failed: `Failed: ${id}${q.error ? ' · ' + q.error : ''}. Correct the product information, then Retry Failed Request or Abandon Draft.`,
       cancelled: `Cancelled: ${id}${q.error ? ' · ' + q.error : ''}.`
     }[q.status];
@@ -1074,7 +1226,9 @@ export default {
       lines.push(`Last submission (${this.formatTime(f.at)}): ${label}: ${f.message}`);
     }
     const r = this.readiness();
-    if (r?.latest_request) lines.push('Request status: ' + this.requestStatusText(r.latest_request));
+    const latest = r?.latest_request
+      ? (Object.values(r.requests || {}).find(q => q?.request_id === r.latest_request.request_id) || r.latest_request) : null;
+    if (latest) lines.push('Request status: ' + this.requestStatusText(latest));
     else if (r) lines.push('Request status: no creation or link request for this mapping yet.');
     if (r?.shutdown_request && r.shutdown_request.status === 'pending') {
       lines.push(`Remote shutdown request ${r.shutdown_request.request_id}: pending since ${this.formatTime(r.shutdown_request.created_at)}.`);
@@ -1122,6 +1276,7 @@ export default {
       }
       await this.refresh(true);
       if (this.selectedMapping()) await this.loadDrilldown(false);
+      await this.startAutoRefresh(true);
       await resetWidget('chkConfirmLiveImpact', true);
       await resetWidget('chkConfirmAbandon', true);
       await resetWidget('chkConfirmRemoteReviewed', true);

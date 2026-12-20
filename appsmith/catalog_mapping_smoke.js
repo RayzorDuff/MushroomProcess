@@ -12,6 +12,7 @@ const navigated = [];
 const actionCalls = [];
 const visibilityCalls = [];
 const copied = [];
+const intervals = {};
 const readinessById = {
   62: { stage: 'active', next_action: 'Monitor stock publication and storefront visibility.', ready_to_activate: false,
         can_request_creation: false, can_request_link: false, can_abandon: false, blockers: [], warnings: [], identity: { sku: 'SKU-62' } },
@@ -23,7 +24,7 @@ const readinessById = {
 let failNextCreate = false;
 let failNextRequest = null;
 let itemGroupState = { available: false, groups: [], stale: true,
-  message: 'ERPNext Item Groups have not been loaded. Run the catalog request worker with --refresh-item-groups.' };
+  message: 'ERPNext Item Groups have not been loaded yet. Choose Refresh Item Groups; they also refresh automatically every 12 hours.' };
 let previewResult = { eligible_products: 4, eligible_lots: 0, gross_eligible: 4, overlapping_active_ids: [], overlapping_draft_ids: [],
   evaluated_at: '2026-12-19T10:00:00Z', specification: { item_id: 12, item_code: 'DRIED-2OZ', strain_name: 'Lions Mane', status: '', semantics: 'Products only (no lots)' } };
 const listMappings = [];
@@ -51,6 +52,8 @@ const ctx = {
   navigateTo: (url, params, target) => { navigated.push({ url, target }); },
   resetWidget: async () => {},
   copyToClipboard: async (value) => { copied.push(value); },
+  setInterval: (callback, ms, id) => { intervals[id] = { callback, ms }; },
+  clearInterval: (id) => { delete intervals[id]; },
   qCatalogVisibility: {
     run: async (params) => {
       const packet = JSON.parse(params.payload);
@@ -181,12 +184,17 @@ const ctx = {
   chkConfirmPublication: { isChecked: false },
   inpPubReason: { text: '' },
   chkConfirmPubRemoteReviewed: { isChecked: false },
+  chkConfirmVisRemoteReviewed: { isChecked: false },
+  // Appsmith exposes the JS object by name (used by the interval callback).
+  CatalogMapping: new Proxy({}, { get: (_, key) => jsObject.current[key] }),
 };
+const jsObject = { current: null };
 
 // The JSObject must not read tblCatalogMappings: it is deliberately absent from
 // ctx, so any such read throws. Row selection is simulated by evaluating the
 // table's exported onRowSelected handler, exactly as Appsmith fires it.
 const CatalogMapping = Function(...Object.keys(ctx), 'return (' + source + ')')(...Object.values(ctx));
+jsObject.current = CatalogMapping;
 const exported = JSON.parse(fs.readFileSync(path.join(__dirname, 'MushroomProcess.json'), 'utf8'));
 const walk = (w) => [w, ...(w.children || []).flatMap(walk)];
 const catalogPage = exported.pageList.find(p => p.unpublishedPage.name === 'Inventory - Commerce Mapping');
@@ -391,7 +399,8 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(CatalogMapping.issue('request_creation').startsWith('Still needed'));
 
   // 12a. ERPNext Item Groups: unavailable, loading, stale and suggested states; confirmation required.
-  assert(CatalogMapping.itemGroupText().includes('unavailable') && CatalogMapping.itemGroupText().includes('--refresh-item-groups'));
+  assert(CatalogMapping.itemGroupText().includes('unavailable') && CatalogMapping.itemGroupText().includes('Choose Refresh Item Groups'));
+  assert(!CatalogMapping.itemGroupText().includes('--refresh-item-groups'));
   assert.deepStrictEqual(CatalogMapping.itemGroupOptions(), [{ label: 'No ERPNext Item Groups loaded', value: '' }]);
   store.catalog_item_groups_loading = true;
   assert.strictEqual(CatalogMapping.itemGroupText(), 'ERPNext Item Groups: loading…');
@@ -400,8 +409,8 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     age_hours: 49, stale: true, stale_after_hours: 24, suggested: 'Gourmet Mushrooms', suggestion_source: 'products of the same inventory item',
     groups: [{ name: 'Consumable' }, { name: 'Gourmet Mushrooms', parent: 'Products' }, { name: 'Raw Material' }] };
   await CatalogMapping.loadItemGroups();
-  assert(CatalogMapping.itemGroupText().includes('3 leaf groups read from ERPNext 2026-12-17 09:00 UTC'));
-  assert(CatalogMapping.itemGroupText().includes('STALE'));
+  assert(CatalogMapping.itemGroupText().includes('3 leaf groups, last refreshed from ERPNext 2026-12-17 09:00 UTC'));
+  assert(CatalogMapping.itemGroupText().includes('STALE (older than 24 h): choose Refresh Item Groups.'));
   assert.strictEqual(CatalogMapping.suggestedItemGroup(), 'Gourmet Mushrooms');
   assert.deepStrictEqual(CatalogMapping.itemGroupOptions()[2], { label: 'Gourmet Mushrooms (in Products)', value: 'Gourmet Mushrooms' });
   assert.strictEqual(CatalogMapping.itemGroupOptions()[0].value, '');
@@ -463,15 +472,15 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     { id: 100, rev: 1, sku: null, title: 'Dried Lion Mane — Lions Mane', price: '24' });
   assert.strictEqual(creation.product.category, 'Gourmet Mushrooms');
   assert(alerts[alerts.length - 1].msg.includes('Queued creation request r-1'));
-  assert(alerts[alerts.length - 1].msg.includes('Nothing is created remotely until the catalog request worker runs'));
+  assert(alerts[alerts.length - 1].msg.includes('Automatic processing creates the ERPNext and WooCommerce drafts'));
   assert(CatalogMapping.requestFeedbackText().includes('Submitted: Queued creation request r-1'));
   assert.strictEqual(store.catalog_selected_id, 100, 'selection kept after submission');
 
   // 13. While the request is open, activation and abandonment stay unavailable.
   readinessById[100] = { ...readinessById[100], stage: 'request_queued', can_request_creation: false, can_abandon: false,
-    next_action: 'Run the catalog request worker (it is not automatic), then refresh.',
+    next_action: 'Submitted; automatic processing picks it up on its next run.',
     latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'pending', attempt: 1 },
-    blockers: [{ code: 'request_open', message: 'The create new product request is pending; wait for the catalog request worker.' }] };
+    blockers: [{ code: 'request_open', message: 'The create new product request is pending; it is processed automatically.' }] };
   await CatalogMapping.loadReadiness();
   assert(CatalogMapping.workflowText().startsWith('Product workflow: '));
   assert(CatalogMapping.stageText().includes('Latest request: create new product attempt 1 · pending'));
@@ -483,11 +492,12 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.issue('cancel_request'), '');
   assert(CatalogMapping.createChecklist().includes('A request is already in progress.'));
 
-  // 13b. An uncertain request is reconciled by the worker; once it stops, cancel needs review.
+  // 13b. An uncertain request is reconciled automatically; once it stops, cancel needs review.
   readinessById[100] = { ...readinessById[100], stage: 'request_uncertain',
     latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'uncertain', attempt: 1, reconcile_only: true } };
   await CatalogMapping.loadReadiness();
-  assert(CatalogMapping.issue('cancel_request').includes('still reconciling'));
+  assert.strictEqual(CatalogMapping.issue('cancel_request'),
+    'Automatic reconciliation is still in progress for this request (attempt 1 of 5); wait for it to finish or stop before cancelling.');
   readinessById[100] = { ...readinessById[100], stage: 'request_needs_review' };
   await CatalogMapping.loadReadiness();
   assert(CatalogMapping.stageText().includes('Reconciliation stopped'));
@@ -561,7 +571,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   const statusFor = (q) => CatalogMapping.requestStatusText({ request_id: 'r-9', request_kind: 'create_new_product', attempt: 2,
     created_at: '2026-12-19T10:00:00Z', requested_by: 'op@example.test', ...q });
   assert(statusFor({ status: 'pending' }).startsWith('Queued: create new product r-9 (attempt 2), requested 2026-12-19 10:00 UTC by op@example.test.'));
-  assert(statusFor({ status: 'claimed', claimed_at: '2026-12-19T10:05:00Z' }).startsWith('Processing: create new product r-9 (attempt 2), claimed by the catalog worker 2026-12-19 10:05 UTC'));
+  assert(statusFor({ status: 'claimed', claimed_at: '2026-12-19T10:05:00Z' }).startsWith('Processing: create new product r-9 (attempt 2), started 2026-12-19 10:05 UTC'));
   assert(statusFor({ status: 'completed', completed_at: '2026-12-19T10:06:00Z' }).startsWith('Completed: create new product r-9 (attempt 2) 2026-12-19 10:06 UTC'));
   assert(statusFor({ status: 'uncertain', error: 'Woo response lost', reconcile_attempts: 2 }).includes('Remote outcome uncertain: create new product r-9 (attempt 2) · Woo response lost'));
   assert(statusFor({ status: 'uncertain', reconcile_attempts: 2 }).includes('(2 of 5 attempts); do not resubmit'));
@@ -597,7 +607,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(store.catalog_selected_id, 100);
   readinessById[100] = { ...readinessById[100], stage: 'disable_pending', can_reconcile_local_disable: false };
   await CatalogMapping.loadReadiness();
-  assert(CatalogMapping.issue('reconcile_local_disable').includes('the stock worker must confirm its shutdown'));
+  assert(CatalogMapping.issue('reconcile_local_disable').includes('stock publication confirms its shutdown automatically'));
   listMappings.find(x => x.ecommerce_id === 100).lifecycle_state = 'draft';
 
   // 17. A stored selection whose mapping no longer exists is harmless.
@@ -698,6 +708,109 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(alerts[alerts.length - 1].msg, 'These identities are already verified; nothing was changed or queued.');
   // Creation declares the chosen visibility.
   assert.strictEqual(CatalogMapping.productInput().catalog_visibility, 'hidden');
+
+  // 20. Automatic processing (MushroomProcess 099): status, bounded auto-refresh, Item Group and visibility actions.
+  const AUTO_ACTIVE = { component: 'catalog_requests', state: 'active', active: true,
+    label: 'Automatic request processing is active (runs about every 60 seconds).' };
+  readinessById[101].automation = { requests: AUTO_ACTIVE, metadata: { state: 'active', label: 'Automatic Item Group refresh is active.' } };
+  readinessById[101].requests.publication = { label: 'Storefront publication', request_id: 'p-2', status: 'claimed', attempt: 1,
+    claimed_at: '2026-12-20T15:01:00Z', progress: { state: 'processing', label: 'Processing now.', outstanding: true } };
+  readinessById[101].outstanding_requests = ['publication'];
+  for (const k of Object.keys(intervals)) delete intervals[k];
+  delete store.catalog_auto_refresh;
+  await CatalogMapping.refreshStatus();
+  assert.strictEqual(CatalogMapping.selectedId(), 101, 'Refresh Status keeps the selected mapping');
+  assert(intervals.catalogAutoRefresh && intervals.catalogAutoRefresh.ms === 15000, 'auto-refresh starts while a request is outstanding');
+  assert(CatalogMapping.automationText().startsWith('Automatic request processing is active'));
+  assert(CatalogMapping.automationText().includes('Status refreshes every 15 seconds'));
+  assert(CatalogMapping.publicationText().includes('Storefront publication p-2 (attempt 1): Processing now.'));
+  assert(!CatalogMapping.publicationText().includes('worker'));
+  // A tick while still outstanding keeps polling; completion stops it without changing the selection.
+  const listCalls = () => actionCalls.filter(c => c.action === 'readiness' && c.ecommerce_id === 101).length;
+  const before = listCalls();
+  await intervals.catalogAutoRefresh.callback();
+  assert(listCalls() > before);
+  readinessById[101].requests.publication = { ...readinessById[101].requests.publication, status: 'completed',
+    progress: { state: 'completed', label: 'Completed and verified by readback.', outstanding: false } };
+  readinessById[101].outstanding_requests = [];
+  await CatalogMapping.autoRefreshTick();
+  assert(!intervals.catalogAutoRefresh, 'auto-refresh stops when nothing is outstanding');
+  assert.strictEqual(store.catalog_auto_refresh, undefined);
+  assert.strictEqual(CatalogMapping.selectedId(), 101);
+  // Polling is bounded: after 10 minutes it stops and asks for Refresh Status.
+  readinessById[101].outstanding_requests = ['publication'];
+  await CatalogMapping.loadReadiness();
+  await CatalogMapping.startAutoRefresh(true);
+  store.catalog_auto_refresh.until = Date.now() - 1;
+  await intervals.catalogAutoRefresh.callback();
+  assert(!intervals.catalogAutoRefresh);
+  assert(CatalogMapping.automationText().includes('stopped after 10 minutes; choose Refresh Status'));
+  assert.strictEqual(await CatalogMapping.startAutoRefresh(false), false, 'a stopped refresh restarts only on request');
+  assert.strictEqual(await CatalogMapping.startAutoRefresh(true), true);
+  await CatalogMapping.stopAutoRefresh(false);
+  // Integration unavailable is reported, not hidden.
+  readinessById[101].automation.requests = { state: 'not_running', active: false,
+    label: 'Automatic request processing has not run since 2026-12-20 14:00 UTC (disabled in this environment or unavailable). Requests stay queued; ask the administrator to check the catalog integration.' };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.automationText().includes('disabled in this environment or unavailable'));
+
+  // Visibility change progress and reviewed cancellation.
+  visibilityRows.push({ ecommerce_id: 101, woo_product_id: '5101', woo_variation_id: null, visibility_scope: 'product',
+    parent_scope_ecommerce_ids: [], intended_visibility: 'catalog', visibility_revision: 2, remote_visibility: 'hidden',
+    visibility_status: 'apply_uncertain', purchase_url: null, purchase_url_issue: 'Activate first.', purchase_url_warning: null });
+  await CatalogMapping.loadVisibility();
+  readinessById[101].requests.visibility = { label: 'Visibility change', request_id: 'v-1', status: 'uncertain', visibility: 'catalog',
+    attempt: 1, reconcile_attempts: 2, needs_review: false, error: 'Woo timeout',
+    progress: { state: 'retry_scheduled', label: 'The outcome is uncertain; automatic reconciliation by readback is scheduled (attempt 3 of 5). Do not resubmit.', outstanding: true } };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.visibilityText().includes('Visibility change to Catalog only: The outcome is uncertain; automatic reconciliation by readback is scheduled (attempt 3 of 5)'));
+  assert.strictEqual(CatalogMapping.visibilityCancelIssue(),
+    'Automatic reconciliation is still in progress (attempt 3 of 5); wait for it to finish or stop.');
+  readinessById[101].requests.visibility = { ...readinessById[101].requests.visibility, reconcile_attempts: 5, needs_review: true,
+    progress: { state: 'needs_review', label: 'Reconciliation stopped after 5 attempts.', outstanding: false } };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.visibilityCancelIssue().startsWith('Check the product\'s catalog visibility in WooCommerce'));
+  ctx.chkConfirmVisRemoteReviewed.isChecked = true;
+  ctx.inpCatReason.text = 'no';
+  assert.strictEqual(CatalogMapping.visibilityCancelIssue(), 'Enter a reason of at least 5 characters.');
+  ctx.inpCatReason.text = 'Checked Woo: still hidden';
+  assert.strictEqual(CatalogMapping.visibilityCancelIssue(), '');
+  await CatalogMapping.cancelVisibilityRequest();
+  const vcancel = actionCalls.filter(c => c.action === 'cancel_visibility_request').pop();
+  assert.deepStrictEqual({ ec: vcancel.ecommerce_id, confirm: vcancel.confirm_remote_reviewed, reason: vcancel.reason },
+    { ec: 101, confirm: true, reason: 'Checked Woo: still hidden' });
+  assert(!('operator' in vcancel), 'the query adds the signed-in operator');
+  readinessById[101].requests.visibility = { ...readinessById[101].requests.visibility, status: 'claimed' };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(CatalogMapping.visibilityCancelIssue(), 'The visibility change is being applied now; wait for it to finish.');
+  delete readinessById[101].requests.visibility;
+
+  // Item Group refresh request: idempotent, read-only and reported with its progress and failure.
+  itemGroupState = { ...itemGroupState, refresh: { automation: { state: 'active' }, request: null,
+    last_failure: { failed_at: '2026-12-20T13:00:00Z', error: 'HTTP 503: Service Unavailable' } } };
+  await CatalogMapping.loadItemGroups();
+  assert(CatalogMapping.itemGroupText().includes('Last refresh failed 2026-12-20 13:00 UTC: HTTP 503: Service Unavailable'));
+  assert.strictEqual(CatalogMapping.itemGroupRefreshIssue(), '');
+  await CatalogMapping.requestItemGroupRefresh();
+  const refreshCall = actionCalls.filter(c => c.action === 'request_item_group_refresh').pop();
+  assert.strictEqual(refreshCall.ecommerce_id, 101);
+  assert(!Object.keys(refreshCall).some(k => /authorization|token|password/i.test(k)));
+  assert(alerts[alerts.length - 1].msg.includes('Requested an Item Group refresh'));
+  itemGroupState = { ...itemGroupState, refresh: { automation: { state: 'active' }, last_failure: null,
+    request: { trigger: 'operator', requested_by: 'op@example.test', status: 'pending',
+      progress: { state: 'submitted', label: 'Submitted; automatic processing picks it up on its next run.', outstanding: true } } } };
+  await CatalogMapping.loadItemGroups();
+  assert(CatalogMapping.itemGroupText().includes('Refresh requested by op@example.test: Submitted'));
+  assert.strictEqual(CatalogMapping.itemGroupRefreshIssue(), 'An Item Group refresh is already queued.');
+  assert(CatalogMapping.outstandingRequests().includes('item_groups'));
+  await CatalogMapping.stopAutoRefresh(false);
+
+  // No operator-facing text tells the operator to run a server command.
+  for (const text of [CatalogMapping.stageText(), CatalogMapping.automationText(), CatalogMapping.itemGroupText(),
+    CatalogMapping.requestFeedbackText(), CatalogMapping.publicationText(), CatalogMapping.visibilityText(),
+    ...alerts.map(a => a.msg)]) {
+    assert(!/catalog request worker|run the worker|--refresh-item-groups|--confirm-live/i.test(text), text);
+  }
 
   console.log('CatalogMapping Appsmith smoke tests passed.');
 })().catch((error) => { console.error(error); process.exit(1); });

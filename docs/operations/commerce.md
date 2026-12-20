@@ -735,7 +735,7 @@ mapping. Each line of the checklist is a separate track, marked ✓ done, ▶ re
 | Track | Done when |
 | --- | --- |
 | Create or link products | A WooCommerce product is recorded for the mapping |
-| Verify identities | The catalog worker read the SKU, IDs and source key back from ERPNext and WooCommerce |
+| Verify identities | Automatic processing read the SKU, IDs and source key back from ERPNext and WooCommerce |
 | Canonical content | ERPNext content is Published and WooCommerce shows the same title, descriptions and SEO |
 | Price | The ERPNext Item Price equals the WooCommerce regular price at the last readback |
 | Tax classification | ERPNext and WooCommerce tax readback is verified (otherwise advisory, see below) |
@@ -773,27 +773,28 @@ prerequisites pass, and the missing items are shown as text beside each section.
    records this choice, with your name, as the mapping's intended visibility and
    creates the product with it. If a visibility was already saved for the draft, the
    request must use it.
-   **Choose the ERPNext Item Group** from the list. It lists ERPNext's leaf Item Groups as
-   last read by the catalog request worker; the status line beside it shows when they
-   were read, marks the list *stale* after 24 hours and says when it is unavailable. The
-   page preselects the group used by this mapping, by other products of the same
-   inventory item, or most often on the channel. Check **I confirm this ERPNext Item
-   Group**. If the group you need is missing or the list is stale, ask the RootedOps
-   operator to refresh it (`--refresh-item-groups`), then choose **Reload Item Groups**.
-   MushroomProcess refuses a group that is not in the latest list.
+   **Choose the ERPNext Item Group** from the list. It lists ERPNext's leaf Item Groups,
+   refreshed automatically every 12 hours; the status line beside it shows when they
+   were last refreshed, marks the list *stale* after 24 hours, reports a failed refresh
+   and says when it is unavailable. The page preselects the group used by this mapping,
+   by other products of the same inventory item, or most often on the channel. Check
+   **I confirm this ERPNext Item Group**. If the group you need is missing (for example
+   it was just added in ERPNext) or the list is stale, choose **Refresh Item Groups**;
+   the list updates within about five minutes. MushroomProcess refuses a group that is
+   not in the latest list.
 6. Choose **Request New ERP + Woo Drafts**. MushroomProcess reserves the identities
    below and queues one creation request. Repeating the request while it is open
    queues nothing new. The *request status* line below the buttons keeps the result: a
    validation problem (*Not submitted*), a refused submission with its error, or the
-   queued request's ID and attempt, followed by its live status (queued, processing,
-   completed, outcome uncertain, failed or cancelled) and any worker error. The selected
-   mapping stays selected.
-7. **Run the catalog request worker.** It is not automatic. The RootedOps operator runs
-   `scripts/commerce_catalog_requests.py` (see the RootedOps commerce guide). It creates
-   the ERPNext Item, draft content and Item Price, and a draft WooCommerce product with
-   the declared visibility, then reads both back.
-8. Refresh. When the read-back identities match, *Verify identities* and *Storefront
-   visibility* are ✓. Content, price and publication remain outstanding.
+   queued request's ID and attempt, followed by its live status and any error. The
+   selected mapping stays selected.
+7. **Wait for automatic processing.** Usually within a minute it creates the ERPNext
+   Item, draft content and Item Price, and a draft WooCommerce product with the declared
+   visibility, then reads both back. While a request is outstanding the page refreshes
+   itself every 15 seconds for up to 10 minutes; **Refresh Status** checks again at any
+   time without changing the selected mapping.
+8. When the read-back identities match, *Verify identities* and *Storefront visibility*
+   are ✓. Content, price and publication remain outstanding.
 9. **Edit the canonical content in ERPNext.** Open **ERPNext Item** and use
    **Commerce > Edit Commerce Content**, or open **Canonical Product Content**. Edit the
    public title, short and full description, SEO title and SEO description. When the
@@ -810,13 +811,14 @@ prerequisites pass, and the missing items are shown as text beside each section.
     in to WooCommerce as an administrator. **Public Product Page** stays unavailable
     until publication is verified, because WooCommerce answers "not found" for drafts.
 13. **Request publication.** Under **Storefront Publication (reviewed)**, enter a review
-    reason, confirm the review and choose **Request Publication**, then run the catalog
-    request worker. It requires ERPNext content marked Published and a matching price,
+    reason, confirm the review and choose **Request Publication**. Automatic processing
+    publishes it, usually within a minute. It requires ERPNext content marked Published
+    and a matching price,
     then writes only the ERPNext title, descriptions and SEO, status *publish* and the
     declared visibility, and reads them back. Price, tax, stock, images and categories are
     not changed. If it fails, the publication section shows why (for example *ERPNext
-    content is Draft*); correct it and request again. If the worker loses WooCommerce's
-    response, it reconciles by readback on its next runs. After five attempts without a
+    content is Draft*); correct it and request again. If WooCommerce's response is lost,
+    automatic reconciliation reads the product back on the following runs. After five attempts without a
     definite answer, the section reports that reconciliation stopped: check the product in
     WooCommerce, check **I checked the product in WooCommerce** and choose **Cancel
     Publication Request**, then request again if needed. **Check Editorial Content** queues
@@ -844,10 +846,11 @@ reserved on the draft when the request is queued and stay the same on every retr
 
 | Panel shows | Meaning and action |
 | --- | --- |
-| Request queued | Run the worker. **Cancel Pending Request** withdraws it before the worker claims it. |
-| Worker processing | Refresh shortly. |
-| Outcome uncertain; worker will reconcile | The worker stopped or lost a response. Run the worker again: it only searches by source key and SKU and never creates a second product. Do not resubmit. |
-| Reconciliation stopped; review ERPNext and Woo | The worker tried five times without a definite answer. Search ERPNext and WooCommerce for the reserved SKU and source key. Then check the confirmation, enter a reason and choose **Cancel Request**, and either **Retry Failed Request** (it searches before creating) or abandon the draft. |
+| Submitted / Queued | Automatic processing picks it up on its next run (about every minute). **Cancel Pending Request** withdraws it while it is still queued. |
+| Processing now | Wait; the page updates itself. |
+| Retry scheduled (attempt n of 5) | A response was lost or processing was interrupted. Automatic reconciliation searches by source key and SKU and never creates a second product. Do not resubmit. |
+| Queued, but automatic processing is not running | Processing is disabled in this environment or unavailable. The request stays queued and runs when processing resumes; tell the administrator. The banner under the summary shows the same state. |
+| Reconciliation stopped; review ERPNext and Woo | Five automatic attempts gave no definite answer. Search ERPNext and WooCommerce for the reserved SKU and source key. Then check the confirmation, enter a reason and choose **Cancel Request**, and either **Retry Failed Request** (it searches before creating) or abandon the draft. |
 | Request failed | Read the error, correct the product information, then **Retry Failed Request** (same identities) or abandon the draft. |
 
 New products are created as simple products. To sell a variation, create it in WooCommerce
@@ -857,10 +860,10 @@ and use **Link existing products**.
 ERPNext and WooCommerce. Enter the existing SKU, numeric Woo product (and variation) ID,
 ERP Item code and, if known, the source key, then choose **Save Link + Request
 Verification**. If the Woo product has no source key yet, check **Write the canonical
-source key** so the worker may add it; without that confirmation the link fails
-instead of changing the product. The values are saved locally at once but are *not verified*: the
-worker reads the Woo product and ERP Item and confirms they match before the panel
-reports them as verified. Editing linked identities later requires verification again.
+source key** so it may be added; without that confirmation the link fails
+instead of changing the product. The values are saved locally at once but are *not verified*:
+automatic processing reads the Woo product and ERP Item and confirms they match before the
+panel reports them as verified. Editing linked identities later requires verification again.
 Submitting **Save Link + Request Verification** with exactly the identities already
 verified changes nothing and queues no request; the page reports that they are already
 verified. Linked products have no declared visibility: save one in **Storefront
@@ -959,8 +962,13 @@ To create a hidden product sold only through a direct link:
    only**, enter a reason, confirm the review and choose **Save Visibility**.
 3. Complete the content review and **Request Publication**. Publication sets the
    declared visibility with the status and reads both back. To change visibility
-   later, save the new intent and choose **Apply to Woo**; the worker writes only the
-   catalog visibility and records Woo's readback (*verified on Woo*).
+   later, save the new intent and choose **Apply to Woo**; automatic processing writes
+   only the catalog visibility, usually within a minute, and records Woo's readback
+   (*verified on Woo*). A lost response is retried by readback up to five times. If it
+   still has no definite answer, check the product in WooCommerce, check **I checked the
+   catalog visibility in WooCommerce**, enter a reason and choose **Cancel Visibility
+   Change**. A change that is still queued can be cancelled the same way without the
+   check.
 4. Activate the mapping as usual. Activation is refused while a declared
    visibility is unverified, pending, failed or different on Woo.
 5. After the next stock publication, choose **Copy Purchase Link**. The link uses

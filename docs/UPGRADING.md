@@ -118,9 +118,10 @@ and `mp_catalog_worker(jsonb)` signatures and grants; the 096 functions are rena
 
 Apply it with the routine helper, then:
 
-1. Install the matching RootedOps catalog request worker and run it once with
-   `--refresh-item-groups`. Until then, creation requests are refused because no Item
-   Group list exists.
+1. Load the first Item Group list. When upgrading through 099, automatic processing
+   loads it once enabled (see 099 below). Otherwise run the matching RootedOps catalog
+   request worker once with `--refresh-item-groups`. Until then, creation requests are
+   refused because no Item Group list exists.
 2. Import the matching Appsmith export.
 3. Review any mapping shown as *Stale shutdown: never reached WooCommerce* using
    [Disable a mapping that never reached WooCommerce](operations/commerce.md#disable-a-mapping-that-never-reached-woocommerce-097).
@@ -151,6 +152,32 @@ not changed; an existing draft with no declared visibility stays undeclared unti
 operator saves one. Activation through older clients that do not send
 `acknowledged_warnings` is refused while advisory items exist. The migration is
 forward-only: the table and functions remain if the previous Appsmith export is restored.
+
+### Catalog automatic processing (099)
+
+`099_catalog_automatic_processing.sql` requires 098. It keeps the
+`mp_catalog_operator(jsonb)` and `mp_catalog_worker(jsonb)` signatures and grants; the
+098 functions are renamed to `*_098` and reached only through the new ones. It adds:
+
+- `mp_catalog_automation_status`, the heartbeat that each automatic run records (start,
+  outcome, sanitized error and n8n correlation ID), from which the page reports whether
+  processing is active, failing or not running;
+- per-request progress (submitted, queued, processing, retry scheduled, needs review,
+  completed, failed, cancelled, or integration unavailable) and the list of outstanding
+  requests in readiness;
+- `mp_catalog_metadata_requests`: Item Group refreshes requested from the page or due on
+  the 12-hour schedule, with failure reporting and a 30-minute back-off;
+- stale-claim recovery and bounded reconciliation (five attempts) for visibility
+  requests, and a reviewed cancellation of a queued or stopped visibility change;
+- operator messages that no longer refer to server commands.
+
+Apply it with the routine helper, then import the matching Appsmith export. Requests are
+executed by RootedOps automatic processing (RootedOps `docs/operations/commerce.md`,
+*Automatic catalog request processing*). Until an administrator enables it, the page
+reports that automatic processing is not running and requests stay queued; the
+command-line executors keep working against 099. Existing mappings, requests and the
+active cohort are not changed. The migration is forward-only: the tables and functions
+remain if the previous Appsmith export is restored.
 
 ## Commerce migration order
 

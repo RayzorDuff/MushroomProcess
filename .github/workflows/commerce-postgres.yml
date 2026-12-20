@@ -79,6 +79,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/095_heat_treatment.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/096_catalog_product_workflow.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/097_catalog_local_lifecycle.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/098_catalog_publication_readiness.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/099_catalog_automatic_processing.sql
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js

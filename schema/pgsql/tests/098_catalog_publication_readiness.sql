@@ -408,7 +408,7 @@ BEGIN
     'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v), 'reason', 'Not needed'));
   IF res->>'status' <> 'cancelled' THEN RAISE EXCEPTION 'Cancel failed: %', res; END IF;
   PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'cancel_publication', 'operator', 'c3-op',
-    'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v)), 'Only a publication or editorial check that the worker has not claimed%');
+    'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v)), 'Only a publication or editorial check that is still queued%');
 
   -- 11b. A publication whose reconciliation stopped is surfaced and can be cancelled after review.
   PERFORM public.mp_catalog_operator(jsonb_build_object('action', 'request_editorial_check', 'operator', 'c3-op',
