@@ -329,6 +329,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
                 self.assertIn(f'CatalogMapping.issue("{act}")', w[name]['isDisabled'])
             self.assertIn('publicationText()', w['txtCatalogPublication']['text'])
             self.assertEqual(w['chkConfirmPublication']['type'], 'CHECKBOX_WIDGET')
+            self.assertEqual(w['chkConfirmPubRemoteReviewed']['type'], 'CHECKBOX_WIDGET')
             self.assertEqual(w['inpPubReason']['type'], w['inpCatReason']['type'])
             self.assertLessEqual(w['inpPubReason']['bottomRow'], w['btnCatRequestPublication']['topRow'])
             # Advisory items are acknowledged next to the activation controls.

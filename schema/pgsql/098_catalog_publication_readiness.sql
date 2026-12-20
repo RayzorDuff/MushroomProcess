@@ -247,6 +247,7 @@ BEGIN
     pub_block := '[]'::jsonb || jsonb_build_object('code', 'abandoned', 'message', 'This draft was abandoned.');
   END IF;
   pub_state := CASE
+    WHEN pq.status = 'uncertain' AND pq.reconcile_attempts >= 5 THEN 'attention'
     WHEN pq.status IN ('pending', 'claimed', 'uncertain') AND pq.request_kind = 'publish_product' THEN 'in_progress'
     WHEN published AND erp_status = 'Published' AND editorial = 'in_sync' THEN 'done'
     WHEN pq.status = 'failed' AND pq.request_kind = 'publish_product' THEN 'attention'
@@ -321,7 +322,9 @@ BEGIN
         ELSE 'Intended ' || (vis->>'intended_visibility') || '; ' || replace(coalesce(vstat, 'unknown'), '_', ' ') || '.' END),
     jsonb_build_object('key', 'publication', 'label', 'Publish storefront product',
       'state', pub_state,
-      'detail', 'WooCommerce status ' || coalesce(woo_status, 'not yet read back') || '.'),
+      'detail', CASE WHEN pq.status = 'uncertain' AND pq.reconcile_attempts >= 5
+        THEN 'Reconciliation stopped after 5 attempts. Check the product in WooCommerce, then cancel the request with confirmation.'
+        ELSE 'WooCommerce status ' || coalesce(woo_status, 'not yet read back') || '.' END),
     jsonb_build_object('key', 'activation', 'label', 'Activate mapping (stock sync)',
       'state', act_state,
       'detail', CASE act_state WHEN 'done' THEN 'Active.' WHEN 'ready' THEN 'All activation safeguards pass.'
@@ -359,7 +362,9 @@ BEGIN
       'link', public.mp_catalog_request_summary(lq.request_kind, lq.request_id, lq.status, lq.attempt, lq.error,
                 lq.created_at, lq.claimed_at, lq.completed_at, lq.requested_by),
       'publication', public.mp_catalog_request_summary(pq.request_kind, pq.request_id, pq.status, pq.attempt, pq.error,
-                       pq.created_at, pq.claimed_at, pq.completed_at, pq.requested_by)),
+                       pq.created_at, pq.claimed_at, pq.completed_at, pq.requested_by)
+                     || jsonb_build_object('reconcile_attempts', pq.reconcile_attempts,
+                                           'needs_review', pq.status = 'uncertain' AND pq.reconcile_attempts >= 5)),
     'creation_visibility', cq.payload->>'catalog_visibility');
 END;
 $$;
@@ -508,10 +513,13 @@ BEGIN
   IF act = 'cancel_publication' THEN
     UPDATE public.mp_catalog_publication_requests
     SET status = 'cancelled', completed_at = clock_timestamp(), error = 'Cancelled by ' || who || coalesce(': ' || reason_txt, '')
-    WHERE ecommerce_id = ec_id AND status = 'pending'
+    WHERE ecommerce_id = ec_id
+      AND (status = 'pending'
+           OR (status = 'uncertain' AND reconcile_attempts >= 5
+               AND coalesce((p->>'confirm_remote_reviewed')::boolean, false)))
     RETURNING * INTO q_row;
     IF q_row.request_id IS NULL THEN
-      RAISE EXCEPTION 'Only a publication or editorial check that the worker has not claimed can be cancelled';
+      RAISE EXCEPTION 'Only a publication or editorial check that the worker has not claimed can be cancelled, or one whose reconciliation stopped after the WooCommerce product was checked and confirmed';
     END IF;
     INSERT INTO public.mp_catalog_mapping_revisions
       (ecommerce_id, revision, action, actor, reason, before_state, after_state, receipt_id)

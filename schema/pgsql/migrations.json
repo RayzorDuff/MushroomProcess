@@ -682,7 +682,7 @@
       "id": "098_catalog_publication_readiness",
       "kind": "migration",
       "path": "schema/pgsql/098_catalog_publication_readiness.sql",
-      "sha256": "a71d2d71a7a53fa0800c38bae607aefe36962e7a4c2e1872d5c66d65f233ab30",
+      "sha256": "81fdfd25e50aa1da49713c5a6c94307161eda03f76aadec55ead114ec8a896f9",
       "released": false,
       "requires": [
         "097_catalog_local_lifecycle"

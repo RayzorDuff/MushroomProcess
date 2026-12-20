@@ -410,6 +410,33 @@ BEGIN
   PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'cancel_publication', 'operator', 'c3-op',
     'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v)), 'Only a publication or editorial check that the worker has not claimed%');
 
+  -- 11b. A publication whose reconciliation stopped is surfaced and can be cancelled after review.
+  PERFORM public.mp_catalog_operator(jsonb_build_object('action', 'request_editorial_check', 'operator', 'c3-op',
+    'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v)));
+  claim := pg_temp.claim_publication(ec_v, 'pending');
+  PERFORM public.mp_catalog_worker(jsonb_build_object('action', 'mark_publication_uncertain', 'request_id', claim->>'request_id',
+    'claim_token', claim->>'claim_token', 'error', 'Woo timeout'));
+  FOR n IN 1..5 LOOP
+    claim := pg_temp.claim_publication(ec_v, 'reconcile');
+    PERFORM public.mp_catalog_worker(jsonb_build_object('action', 'mark_publication_uncertain', 'request_id', claim->>'request_id',
+      'claim_token', claim->>'claim_token', 'error', 'Woo timeout'));
+  END LOOP;
+  IF public.mp_catalog_worker('{"action":"claim_publication","mode":"reconcile"}'::jsonb) <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'Reconciliation must stop after five attempts';
+  END IF;
+  ready := pg_temp.ready(ec_v);
+  IF NOT (ready->'requests'->'publication'->>'needs_review')::boolean
+     OR (ready->'requests'->'publication'->>'reconcile_attempts')::int <> 5 THEN
+    RAISE EXCEPTION 'Stopped reconciliation not surfaced: %', ready->'requests'->'publication';
+  END IF;
+  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'cancel_publication', 'operator', 'c3-op',
+    'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v), 'reason', 'Checked Woo'), 'Only a publication or editorial check%');
+  res := public.mp_catalog_operator(jsonb_build_object('action', 'cancel_publication', 'operator', 'c3-op',
+    'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v), 'reason', 'Checked Woo', 'confirm_remote_reviewed', true));
+  IF res->>'status' <> 'cancelled' OR (pg_temp.ready(ec_v)->'publication'->>'can_check')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION 'Reviewed cancel of a stopped reconciliation failed: %', res;
+  END IF;
+
   -- 12. Restricted roles reach only the wrappers.
   IF has_table_privilege('mp_catalog_operator', 'public.mp_catalog_publication_requests', 'SELECT')
      OR has_table_privilege('mp_catalog_worker', 'public.mp_catalog_publication_requests', 'SELECT')

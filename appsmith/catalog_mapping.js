@@ -967,6 +967,7 @@ export default {
     if (action === 'request_publication' || action === 'request_editorial_check' || action === 'cancel_publication') {
       packet.reason = this.fieldText(inpPubReason);
       packet.confirm_publication = Boolean(chkConfirmPublication.isChecked);
+      packet.confirm_remote_reviewed = Boolean(chkConfirmPubRemoteReviewed.isChecked);
     }
     return packet;
   },
@@ -1001,7 +1002,12 @@ export default {
     ];
     if ((p.blocking || []).length) lines.push('Before publication: ' + p.blocking.map(b => b.message).join(' | '));
     const q = r.requests?.publication;
-    if (q) lines.push(this.requestStatusText(q));
+    if (q?.needs_review) {
+      lines.push(`${q.label} ${q.request_id}: reconciliation stopped after ${q.reconcile_attempts} attempts` +
+        (q.error ? ` (${q.error})` : '') + '. Check the product in WooCommerce, confirm below and cancel the request; then request again if needed.');
+    } else if (q) {
+      lines.push(this.requestStatusText(q));
+    }
     const o = p.observation;
     if (o) {
       lines.push(`Last readback ${this.formatTime(o.observed_at)}: price ERPNext ${o.erp_price || '—'} / Woo ${o.woo_price || '—'}` +
@@ -1017,6 +1023,9 @@ export default {
     const q = r.requests?.publication;
     const open = q && ['pending', 'claimed', 'uncertain'].includes(q.status);
     if (action === 'cancel_publication') {
+      if (q?.needs_review) {
+        return chkConfirmPubRemoteReviewed.isChecked ? '' : 'Check the product in WooCommerce, then confirm that you reviewed it.';
+      }
       if (q?.status !== 'pending') return 'Only a publication or editorial check that the worker has not claimed can be cancelled.';
       return '';
     }
@@ -1121,6 +1130,7 @@ export default {
       await resetWidget('chkConfirmItemGroup', true);
       await resetWidget('chkAckAdvisories', true);
       await resetWidget('chkConfirmPublication', true);
+      await resetWidget('chkConfirmPubRemoteReviewed', true);
       await resetWidget('inpPubReason', true);
       await resetWidget('inpCatReason', true);
       return result;

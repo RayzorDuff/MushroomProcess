@@ -676,6 +676,11 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             ('btnCatCancelPublication', 'Cancel Publication Request', 'cancel_publication'),
         ], [(0, 20), (20, 40), (40, 60)])
         row += 6
+        chk_pub_remote = mk('checkbox', 'chkConfirmPubRemoteReviewed', row, 5, 0, 64,
+                            label='I checked the product in WooCommerce (only to cancel a publication whose reconciliation stopped)',
+                            defaultCheckedState=False, onCheckChange='')
+        widgets.append(chk_pub_remote)
+        row += 6
 
         root['children'] = widgets
         root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)

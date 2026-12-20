@@ -180,6 +180,7 @@ const ctx = {
   chkAckAdvisories: { isChecked: false },
   chkConfirmPublication: { isChecked: false },
   inpPubReason: { text: '' },
+  chkConfirmPubRemoteReviewed: { isChecked: false },
 };
 
 // The JSObject must not read tblCatalogMappings: it is deliberately absent from
@@ -678,6 +679,17 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.issue('request_publication'), 'A Storefront publication request is already pending.');
   assert.strictEqual(CatalogMapping.issue('cancel_publication'), '');
   assert(CatalogMapping.publicationText().includes('Queued: Storefront publication p-1'));
+  // A publication whose reconciliation stopped can be cancelled only after review.
+  readinessById[101].requests.publication = { label: 'Storefront publication', request_id: 'p-1', status: 'uncertain', attempt: 1,
+    reconcile_attempts: 5, needs_review: true, error: 'Woo timeout' };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.publicationText().includes('reconciliation stopped after 5 attempts (Woo timeout)'));
+  assert(CatalogMapping.issue('cancel_publication').startsWith('Check the product in WooCommerce'));
+  ctx.chkConfirmPubRemoteReviewed.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('cancel_publication'), '');
+  await CatalogMapping.run('cancel_publication');
+  assert.strictEqual(actionCalls.filter(c => c.action === 'cancel_publication').pop().confirm_remote_reviewed, true);
+
   // Link Existing with already-verified identities reports a no-op.
   ctx.inpEditWooProductId.text = '5101';
   ctx.inpEditSku.text = 'MP-CH-101';

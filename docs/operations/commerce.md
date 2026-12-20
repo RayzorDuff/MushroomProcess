@@ -815,8 +815,12 @@ prerequisites pass, and the missing items are shown as text beside each section.
     then writes only the ERPNext title, descriptions and SEO, status *publish* and the
     declared visibility, and reads them back. Price, tax, stock, images and categories are
     not changed. If it fails, the publication section shows why (for example *ERPNext
-    content is Draft*); correct it and request again. **Check Editorial Content** queues a
-    read-only comparison at any time.
+    content is Draft*); correct it and request again. If the worker loses WooCommerce's
+    response, it reconciles by readback on its next runs. After five attempts without a
+    definite answer, the section reports that reconciliation stopped: check the product in
+    WooCommerce, check **I checked the product in WooCommerce** and choose **Cancel
+    Publication Request**, then request again if needed. **Check Editorial Content** queues
+    a read-only comparison at any time.
 14. **Activate** once *Activate mapping* is ▶. Activation is refused while any blocking
     requirement remains: an open request, unverified identities, failed or pending tax
     readback, unverified visibility, or another active mapping already selling the pool.
