@@ -318,5 +318,41 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertNotRegex(js.lower(), r"api/resource|authorization|api_key|api_secret")
         self.assertIn('packet.confirm_local_only = Boolean(chkConfirmLocalOnly.isChecked)', js)
 
+    def test_readiness_tracks_publication_and_storefront_links(self):
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            # Publication is its own reviewed request, separate from activation.
+            for name, act in (('btnCatRequestPublication', 'request_publication'),
+                              ('btnCatEditorialCheck', 'request_editorial_check'),
+                              ('btnCatCancelPublication', 'cancel_publication')):
+                self.assertIn(f'run("{act}")', w[name]['onClick'])
+                self.assertIn(f'CatalogMapping.issue("{act}")', w[name]['isDisabled'])
+            self.assertIn('publicationText()', w['txtCatalogPublication']['text'])
+            self.assertEqual(w['chkConfirmPublication']['type'], 'CHECKBOX_WIDGET')
+            self.assertEqual(w['inpPubReason']['type'], w['inpCatReason']['type'])
+            self.assertLessEqual(w['inpPubReason']['bottomRow'], w['btnCatRequestPublication']['topRow'])
+            # Advisory items are acknowledged next to the activation controls.
+            self.assertIn('advisorySummary()', w['txtCatAdvisories']['text'])
+            self.assertEqual(w['chkAckAdvisories']['type'], 'CHECKBOX_WIDGET')
+            self.assertLessEqual(w['chkAckAdvisories']['bottomRow'], w['btnCatActivate']['topRow'])
+            # Creation declares the intended visibility; hidden unless already declared.
+            sel = w['selNewVisibility']
+            self.assertEqual([o['value'] for o in json.loads(sel['sourceData'])], ['visible', 'catalog', 'search', 'hidden'])
+            self.assertIn('"hidden"', sel['defaultOptionValue'])
+            # The public page is disabled with the reason until publication; drafts get the preview.
+            self.assertIn('publicPageIssue()', w['btnLinkWooPublic']['isDisabled'])
+            self.assertIn('publicPageIssue()', w['btnLinkWooPublic']['tooltip'])
+            self.assertIn('openLink("woo_preview_url")', w['btnLinkWooPreview']['onClick'])
+            self.assertIn('previewIssue()', w['btnLinkWooPreview']['isDisabled'])
+            for name in ('btnLinkErpItem', 'btnLinkErpContent', 'btnLinkErpMapping', 'btnLinkWooAdmin'):
+                self.assertIn('links?.', w[name]['isDisabled'], name)
+        js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        self.assertIn('r.workflow.map(', js)
+        self.assertIn("packet.acknowledged_warnings = chkAckAdvisories.isChecked", js)
+        self.assertIn('packet.confirm_publication = Boolean(chkConfirmPublication.isChecked)', js)
+        self.assertIn("catalog_visibility: String(selNewVisibility.selectedOptionValue || '') || null", js)
+        self.assertIn('result.unchanged', js)
+
+
 if __name__ == '__main__':
     unittest.main()

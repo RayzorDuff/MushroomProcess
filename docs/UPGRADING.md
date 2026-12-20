@@ -128,6 +128,30 @@ Apply it with the routine helper, then:
 The migration changes no existing mapping or request. It is forward-only: snapshots and
 functions remain if the previous Appsmith export is restored.
 
+### Catalog readiness tracks and reviewed publication (098)
+
+`098_catalog_publication_readiness.sql` requires 097. It keeps the
+`mp_catalog_operator(jsonb)` and `mp_catalog_worker(jsonb)` signatures and grants; the
+097 functions are renamed to `*_097` and reached only through the new ones. It adds:
+
+- readiness reported as separate tracks (identity, content, price, tax, visibility,
+  publication, activation, storefront availability), with blocking requirements and
+  advisory items separated; activating with advisory items requires acknowledging each,
+  and the acknowledgement is recorded. Blocking activation safeguards are unchanged;
+- the intended visibility declared by a product creation request (hidden unless another
+  is chosen), attributed to the requesting operator;
+- Link Existing with identities that are already verified as a no-op;
+- reviewed publication and read-only editorial-check requests in
+  `mp_catalog_publication_requests`, executed by the RootedOps catalog request worker.
+
+Apply it with the routine helper, then install the matching RootedOps catalog request
+worker (it needs ERPNext read access to Item Price) and import the matching Appsmith
+export. Existing mappings, requests, visibility declarations and the active cohort are
+not changed; an existing draft with no declared visibility stays undeclared until an
+operator saves one. Activation through older clients that do not send
+`acknowledged_warnings` is refused while advisory items exist. The migration is
+forward-only: the table and functions remain if the previous Appsmith export is restored.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

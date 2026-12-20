@@ -140,24 +140,24 @@ export default {
     }[stage] || stage || 'unknown';
   },
   workflowStep() {
-    const r = this.readiness();
-    if (!this.selectedMapping()) {
-      if (appsmith.store.catalog_preview && !this.previewStale()) return 3;
-      return appsmith.store.catalog_draft_prefill ? 2 : 1;
-    }
-    if (!r) return 4;
-    return {
-      local_draft: 5, request_failed: 6, request_queued: 7, request_processing: 7, request_uncertain: 7, request_needs_review: 7,
-      identities_unverified: 8, remote_review: 9, ready_to_activate: 11, ready_to_reenable: 11,
-      active: 12, paused: 12, disable_pending: 12, disable_pending_local: 4, abandoned: 4
-    }[r.stage] || 4;
+    if (appsmith.store.catalog_preview && !this.previewStale()) return 3;
+    return appsmith.store.catalog_draft_prefill ? 2 : 1;
+  },
+  workflowMark(state) {
+    return {done: '✓', pending: '○', in_progress: '…', attention: '!', blocking: '✗', advisory: '⚠',
+      ready: '▶', ready_with_advisories: '▶'}[state] || '○';
   },
   workflowText() {
-    const steps = ['Specification', 'Inventory', 'Preview', 'Draft', 'Product info', 'Request', 'Worker',
-      'Verify identities', 'Review content/price/tax', 'Visibility', 'Activate', 'Stock sync'];
-    const current = this.workflowStep();
-    const line = steps.map((s, i) => (i + 1 < current ? '✓ ' : (i + 1 === current ? '▶ ' : '')) + `${i + 1} ${s}`).join(' · ');
-    return 'New product workflow: ' + line;
+    if (!this.selectedMapping()) {
+      const steps = ['Specification', 'Preview inventory', 'Create local draft'];
+      const current = this.workflowStep();
+      return 'New product: ' + steps.map((s, i) => (i + 1 < current ? '✓ ' : (i + 1 === current ? '▶ ' : '')) + s).join(' · ');
+    }
+    const r = this.readiness();
+    if (!r) return 'Product workflow: refresh to check readiness.';
+    if (!(r.workflow || []).length) return 'Product workflow: ' + this.stageLabel(r.stage);
+    return 'Product workflow (✓ done · ▶ ready · ⚠ advisory · ! needs attention · ✗ blocking · ○ outstanding)\n' +
+      r.workflow.map(s => `${this.workflowMark(s.state)} ${s.label}: ${s.detail}`).join('\n');
   },
   stageText() {
     if (appsmith.store.catalog_readiness_error) return appsmith.store.catalog_readiness_error;
@@ -169,17 +169,24 @@ export default {
     const r = this.readiness();
     if (!r) return appsmith.store.catalog_readiness_loading ? `Checking readiness of mapping #${m.ecommerce_id}…` : 'Refresh to check readiness.';
     const lines = [`Mapping #${m.ecommerce_id} · Stage: ${this.stageLabel(r.stage)} · Next: ${r.next_action}`];
-    if (r.latest_request) {
+    const requests = r.requests || {};
+    const shown = ['creation', 'link', 'publication'].filter(k => requests[k]);
+    shown.forEach(k => {
+      const q = requests[k];
+      lines.push(`${q.label}: attempt ${q.attempt || 1} · ${q.status}` + (q.error ? ` · ${q.error}` : ''));
+    });
+    if (!shown.length && r.latest_request) {
       const q = r.latest_request;
       lines.push(`Latest request: ${String(q.request_kind).replace(/_/g, ' ')} attempt ${q.attempt || 1} · ${q.status}` +
         (q.reconcile_only ? ' (reconcile only)' : '') + (q.error ? ` · ${q.error}` : ''));
     }
     if ((r.blockers || []).length) {
-      lines.push('Outstanding before activation: ' + r.blockers.map(b => b.message).join(' | '));
+      lines.push('Blocking activation: ' + r.blockers.map(b => b.message).join(' | '));
     } else if (r.ready_to_activate) {
-      lines.push('All activation safeguards pass.');
+      lines.push('Activation safeguards pass. Activation starts stock synchronization; it does not publish the product.');
     }
-    if ((r.warnings || []).length) lines.push('Warnings: ' + r.warnings.map(w => w.message).join(' | '));
+    const advisory = r.activation?.advisory || r.warnings || [];
+    if (advisory.length) lines.push('Advisory (acknowledge when activating): ' + advisory.map(w => w.message).join(' | '));
     if (r.local_only && (r.stage === 'disable_pending_local' || r.stage === 'disable_pending' || m.lifecycle_state === 'disabled')) {
       lines.push('Local-only evidence: ' + (r.local_only.checks || []).map(c => `${c.ok ? '✓' : '✗'} ${c.detail}`).join(' '));
     }
@@ -498,9 +505,24 @@ export default {
   },
   openLink(kind) {
     const m = this.selectedMapping();
-    const url = m?.links?.[kind];
+    const url = kind === 'woo_preview_url' ? this.readiness()?.storefront?.preview_url : m?.links?.[kind];
     if (!url) return showAlert('No verified trusted URL available for ' + kind + '.', 'warning');
     return navigateTo(url, {}, 'NEW_WINDOW');
+  },
+  // A draft's public page returns "not found". Offer the WooCommerce preview
+  // (requires a signed-in WooCommerce administrator) until publication is verified.
+  publicPageIssue() {
+    const m = this.selectedMapping();
+    if (!m?.links?.woo_public_url) return 'No verified WooCommerce product.';
+    const r = this.readiness();
+    if (!r) return 'Wait for readiness to load.';
+    return r.storefront?.public_url_issue || '';
+  },
+  previewIssue() {
+    const r = this.readiness();
+    if (!r) return 'Wait for readiness to load.';
+    if (r.storefront?.published) return 'The product is published; use Public Product Page.';
+    return r.storefront?.preview_url ? '' : 'No verified WooCommerce product to preview.';
   },
   async prefillFromUnmapped() {
     const row = tblUnmappedSpecs.selectedRow;
@@ -642,6 +664,7 @@ export default {
       price: this.fieldText(inpNewPrice),
       currency: this.fieldText(inpNewCurrency, 'USD').toUpperCase(),
       weight_oz: weight === '' ? null : weight,
+      catalog_visibility: String(selNewVisibility.selectedOptionValue || '') || null,
       product_type: 'simple'
     };
   },
@@ -718,6 +741,11 @@ export default {
     if (!/^[A-Z]{3}$/.test(p.currency)) missing.push('3-letter currency');
     const weight = this.weightProblem(p.weight_oz === null ? '' : p.weight_oz);
     if (weight) missing.push(weight);
+    if (!p.catalog_visibility) missing.push('intended storefront visibility');
+    const declared = this.selectedVisibility()?.intended_visibility;
+    if (declared && p.catalog_visibility && declared !== p.catalog_visibility) {
+      missing.push(`visibility ${declared} (already declared for this mapping)`);
+    }
     return missing;
   },
   createChecklist() {
@@ -736,7 +764,7 @@ export default {
     const head = 'Create New ERPNext + WooCommerce Products · ' +
       `SKU ${this.fieldText(inpNewSku) || id.suggested_sku || '(generated)'} · ERP Item ${this.fieldText(inpNewErpItem) || 'same as SKU'} · ` +
       `Source key ${id.suggested_source_key || id.source_key || '(generated)'} · Title "${this.productInput().public_title || '—'}"`;
-    return head + '\n' + (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Ready to request. A simple product is created as a draft; nothing is published or sold.') +
+    return head + '\n' + (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Ready to request. A simple product is created as a draft with the chosen visibility (declared now, with your name); nothing is published or sold.') +
       ' For a variation, create it in WooCommerce and use Link Existing.';
   },
   linkChecklist() {
@@ -837,11 +865,17 @@ export default {
         if (!r.ready_to_activate) {
           return 'Not ready: ' + ((r.blockers || []).map(b => b.message).join(' | ') || this.stageLabel(r.stage));
         }
+        if ((r.activation?.acknowledgement_required || []).length && !chkAckAdvisories.isChecked) {
+          return 'Review and acknowledge the advisory items first: ' + this.advisoryText();
+        }
       }
       if (action === 'disable' && !['active'].includes(m.lifecycle_state)) return 'Only an active mapping can be disabled.';
       if (!chkConfirmLiveImpact.isChecked) return 'Confirm live inventory availability impact first.';
       if (!reason) return 'Enter an operator review reason.';
       return '';
+    }
+    if (action === 'request_publication' || action === 'request_editorial_check' || action === 'cancel_publication') {
+      return this.publicationIssue(action);
     }
     if (['pause_sync', 'resume_sync'].includes(action)) {
       if (m.lifecycle_state !== 'active') return 'Only active mappings can pause or resume sync.';
@@ -861,10 +895,20 @@ export default {
         : `Queued creation request ${result.request_id} (SKU ${result.sku}, Item Group ${result.item_group || 'as entered'}). Nothing is created remotely until the catalog request worker runs; then Refresh.`;
     }
     if (action === 'request_link_verification') {
+      if (result.unchanged) return 'These identities are already verified; nothing was changed or queued.';
       return result.duplicate
         ? 'A verification request is already open for this draft; nothing new was queued.'
         : 'Saved locally. Remote verification is queued but NOT yet complete: run the catalog request worker, then Refresh.';
     }
+    if (action === 'request_publication') {
+      return result.duplicate
+        ? 'A publication request is already open; nothing new was queued.'
+        : 'Queued the reviewed publication. WooCommerce is unchanged until the catalog request worker runs and reads it back; then Refresh. The mapping is not activated.';
+    }
+    if (action === 'request_editorial_check') {
+      return result.duplicate ? 'An editorial check is already open.' : 'Queued a read-only editorial check. Run the catalog request worker, then Refresh.';
+    }
+    if (action === 'cancel_publication') return 'Cancelled the pending publication or editorial check.';
     if (action === 'retry_request') return `Queued attempt ${result.attempt} with the same reserved identities. Run the catalog request worker, then Refresh.`;
     if (action === 'cancel_request') return 'Cancelled the pending request.';
     if (action === 'abandon_draft') return `Abandoned draft #${result.ecommerce_id}; its history is retained.`;
@@ -873,7 +917,10 @@ export default {
     }
     if (action === 'disable' && result.local_only) return 'Disabled locally. This mapping never reached WooCommerce, so no remote shutdown is needed.';
     if (action === 'update_draft') return 'Saved the draft locally. Changed identities must be verified again before activation.';
-    if (action === 'activate' || action === 'reenable') return 'Activated. Stock now synchronizes through the existing publication.';
+    if (action === 'activate' || action === 'reenable') {
+      return 'Activated. Stock now synchronizes through the existing stock publication' +
+        (this.readiness()?.storefront?.published ? '.' : '; the product is not published, so it is not yet purchasable.');
+    }
     return `Saved ${action.replace(/_/g, ' ')}.`;
   },
   buildPacket(action) {
@@ -914,7 +961,76 @@ export default {
     if (action === 'request_link_verification') packet.confirm_source_key_write = Boolean(chkConfirmSourceKeyWrite.isChecked);
     if (action === 'reconcile_local_disable') packet.confirm_local_only = Boolean(chkConfirmLocalOnly.isChecked);
     if (action === 'request_creation') packet.product = this.productInput();
+    if (action === 'activate' || action === 'reenable') {
+      packet.acknowledged_warnings = chkAckAdvisories.isChecked ? (r?.activation?.acknowledgement_required || []) : [];
+    }
+    if (action === 'request_publication' || action === 'request_editorial_check' || action === 'cancel_publication') {
+      packet.reason = this.fieldText(inpPubReason);
+      packet.confirm_publication = Boolean(chkConfirmPublication.isChecked);
+    }
     return packet;
+  },
+
+  // ---- Activation advisories: shown and acknowledged, never silently ignored.
+  advisoryText() {
+    const r = this.readiness();
+    const items = r?.activation?.advisory || [];
+    return items.length ? items.map(a => a.message).join(' | ') : 'None.';
+  },
+  advisorySummary() {
+    const r = this.readiness();
+    if (!r) return 'Activation advisories: select a mapping.';
+    const blocking = r.activation?.blocking || r.blockers || [];
+    const parts = [];
+    if (blocking.length) parts.push('Blocking (must be resolved): ' + blocking.map(b => b.message).join(' | '));
+    parts.push('Advisory (acknowledge to activate): ' + this.advisoryText());
+    return parts.join('\n');
+  },
+
+  // ---- Reviewed storefront publication (separate from activation).
+  publicationText() {
+    const m = this.selectedMapping();
+    if (!m) return 'Select a mapping to review its storefront publication.';
+    const r = this.readiness();
+    if (!r?.publication) return 'Refresh to check publication readiness.';
+    const p = r.publication;
+    const lines = [
+      `ERPNext content: ${p.erp_publication_status || 'unknown'} · WooCommerce: ${p.woo_status || 'not verified'} · Editorial: ${p.editorial_drift_status || 'unknown'} · Storefront: ${r.storefront?.detail || ''}`,
+      'Edit title, descriptions and SEO in ERPNext (Item > Commerce > Edit Commerce Content) and set its status to Published there. ' +
+        'Edit images and page layout in Woo Admin. Price and tax stay under their ERPNext reviews.'
+    ];
+    if ((p.blocking || []).length) lines.push('Before publication: ' + p.blocking.map(b => b.message).join(' | '));
+    const q = r.requests?.publication;
+    if (q) lines.push(this.requestStatusText(q));
+    const o = p.observation;
+    if (o) {
+      lines.push(`Last readback ${this.formatTime(o.observed_at)}: price ERPNext ${o.erp_price || '—'} / Woo ${o.woo_price || '—'}` +
+        ` (${o.price_matches ? 'matches' : 'differs'}) · visibility ${o.catalog_visibility || '—'}` +
+        ((o.changed_fields || []).length ? ` · differs on ${o.changed_fields.join(', ')}` : ''));
+    }
+    return lines.join('\n');
+  },
+  publicationIssue(action) {
+    const m = this.selectedMapping();
+    const r = this.readiness();
+    if (!r?.publication) return 'Wait for readiness to load.';
+    const q = r.requests?.publication;
+    const open = q && ['pending', 'claimed', 'uncertain'].includes(q.status);
+    if (action === 'cancel_publication') {
+      if (q?.status !== 'pending') return 'Only a publication or editorial check that the worker has not claimed can be cancelled.';
+      return '';
+    }
+    if (action === 'request_editorial_check') {
+      if (open) return `A ${q.label} request is already ${q.status}.`;
+      return r.publication.can_check ? '' : 'Verify the product identities first.';
+    }
+    if (m.display_status === 'abandoned') return 'This draft was abandoned.';
+    if (open) return `A ${q.label} request is already ${q.status}.`;
+    if (!r.publication.can_request) {
+      return 'Not available: ' + ((r.publication.blocking || []).map(b => b.message).join(' | ') || 'already published.');
+    }
+    if (this.fieldText(inpPubReason).length < 10) return 'Enter a publication review reason of at least 10 characters.';
+    return chkConfirmPublication.isChecked ? '' : 'Confirm that the content, SEO, price, tax and visibility were reviewed.';
   },
 
   // ---- Request feedback: kept per mapping until the next submission.
@@ -926,7 +1042,7 @@ export default {
   },
   requestStatusText(q) {
     if (!q) return '';
-    const id = `${String(q.request_kind || 'request').replace(/_/g, ' ')} ${q.request_id} (attempt ${q.attempt || 1})`;
+    const id = `${q.label || String(q.request_kind || 'request').replace(/_/g, ' ')} ${q.request_id} (attempt ${q.attempt || 1})`;
     const when = t => (t ? this.formatTime(t) : '');
     const text = {
       pending: `Queued: ${id}, requested ${when(q.created_at)}${q.requested_by ? ' by ' + q.requested_by : ''}. Waiting for the catalog request worker (it does not run automatically).`,
@@ -943,7 +1059,8 @@ export default {
     if (!m) return 'Request status: select a draft mapping.';
     const lines = [];
     const f = appsmith.store.catalog_request_feedback;
-    if (f && f.ecommerce_id === m.ecommerce_id && ['request_creation', 'request_link_verification', 'retry_request', 'cancel_request'].includes(f.action)) {
+    if (f && f.ecommerce_id === m.ecommerce_id && ['request_creation', 'request_link_verification', 'retry_request', 'cancel_request',
+      'request_publication', 'request_editorial_check', 'cancel_publication'].includes(f.action)) {
       const label = {validation: 'Not submitted', submission_failed: 'Submission failed', submitted: 'Submitted', duplicate: 'Already open'}[f.kind] || f.kind;
       lines.push(`Last submission (${this.formatTime(f.at)}): ${label}: ${f.message}`);
     }
@@ -1002,6 +1119,9 @@ export default {
       await resetWidget('chkConfirmSourceKeyWrite', true);
       await resetWidget('chkConfirmLocalOnly', true);
       await resetWidget('chkConfirmItemGroup', true);
+      await resetWidget('chkAckAdvisories', true);
+      await resetWidget('chkConfirmPublication', true);
+      await resetWidget('inpPubReason', true);
       await resetWidget('inpCatReason', true);
       return result;
     } catch (error) {

@@ -68,6 +68,14 @@ SPEC_STATUS_OPTIONS = [
     {'label': 'Inoculated lots + matching Products', 'value': 'Inoculated'},
 ]
 
+VISIBILITY_OPTIONS = [
+    {'label': 'Choose visibility', 'value': ''},
+    {'label': 'Visible: shop and search', 'value': 'visible'},
+    {'label': 'Catalog only: shop, not search', 'value': 'catalog'},
+    {'label': 'Search only: search, not shop', 'value': 'search'},
+    {'label': 'Hidden: direct link only', 'value': 'hidden'},
+]
+
 DRILLDOWN_COLUMNS = {
     'kind': 'Kind',
     'code': 'Unit Code',
@@ -358,24 +366,33 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.append(tbl_req)
         row += 17
 
-        # Selected mapping details & 5 direct admin links
+        # Selected mapping details & direct links (public page only once published)
         txt_sel = mk('text', 'txtCatalogSelected', row, 9, 0, 64)
         bind_js(txt_sel, 'text', 'CatalogMapping.selectedDetail()')
         widgets.append(txt_sel)
         row += 10
 
         five_spans = [(0, 13), (13, 26), (26, 39), (39, 52), (52, 64)]
+        six_spans = [(0, 11), (11, 22), (22, 33), (33, 43), (43, 54), (54, 64)]
         for i, (wname, label, lkey) in enumerate([
             ('btnLinkErpItem', 'ERPNext Item', 'erp_item_url'),
             ('btnLinkErpContent', 'Canonical Product Content', 'erp_content_url'),
             ('btnLinkErpMapping', 'ERP Channel Mapping', 'erp_channel_mapping_url'),
             ('btnLinkWooAdmin', 'Woo Admin (Imagery/Layout)', 'woo_admin_edit_url'),
-            ('btnLinkWooPublic', 'Public Product Page', 'woo_public_url'),
         ]):
-            left_c, right_c = five_spans[i]
+            left_c, right_c = six_spans[i]
             btn = mk('button', wname, row, 5, left_c, right_c, text=label)
             bind_js(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
             bind_js(btn, 'isDisabled', f'!CatalogMapping.selectedMapping()?.links?.{lkey}')
+            widgets.append(btn)
+        for (left_c, right_c), (wname, label, lkey, issue) in zip(six_spans[4:], [
+            ('btnLinkWooPublic', 'Public Product Page', 'woo_public_url', 'publicPageIssue'),
+            ('btnLinkWooPreview', 'Preview Draft (Woo sign-in)', 'woo_preview_url', 'previewIssue'),
+        ]):
+            btn = mk('button', wname, row, 5, left_c, right_c, text=label)
+            bind_js(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
+            bind_js(btn, 'isDisabled', f'!!CatalogMapping.{issue}()')
+            bind_js(btn, 'tooltip', f'CatalogMapping.{issue}()')
             widgets.append(btn)
         row += 6
 
@@ -393,10 +410,12 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 5
 
         # Current stage, next action and outstanding requirements (server readiness).
-        txt_flow = mk('text', 'txtCatalogWorkflow', row, 4, 0, 64)
+        # One line per readiness track: identity, content, price, tax, visibility,
+        # publication, activation and storefront availability are separate.
+        txt_flow = mk('text', 'txtCatalogWorkflow', row, 12, 0, 64)
         bind_js(txt_flow, 'text', 'CatalogMapping.workflowText()')
         widgets.append(txt_flow)
-        row += 5
+        row += 13
         txt_stage = mk('text', 'txtCatalogStage', row, 9, 0, 64)
         bind_js(txt_stage, 'text', 'CatalogMapping.stageText()')
         widgets.append(txt_stage)
@@ -408,6 +427,16 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                          label='I reviewed affected stock/orders and confirm live availability change',
                          defaultCheckedState=False, onCheckChange='')
         widgets.extend([inp_reason, chk_confirm])
+        row += 7
+
+        # Advisory items do not block activation but must be acknowledged; the
+        # acknowledgement is recorded in the mapping history.
+        txt_adv = mk('text', 'txtCatAdvisories', row, 6, 0, 40)
+        bind_js(txt_adv, 'text', 'CatalogMapping.advisorySummary()')
+        chk_ack = mk('checkbox', 'chkAckAdvisories', row, 6, 40, 64,
+                     label='I reviewed and acknowledge the advisory items (recorded with the activation)',
+                     defaultCheckedState=False, onCheckChange='')
+        widgets.extend([txt_adv, chk_ack])
         row += 7
 
         def action_buttons(specs, spans):
@@ -520,11 +549,16 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.extend([txt_groups, chk_group, btn_groups])
         row += 6
 
-        inp_nsku = mk('input', 'inpNewSku', row, 6, 0, 22, label='SKU override (optional)', labelText='SKU override (optional)', defaultText='', onTextChanged='', onSubmit='')
+        inp_nsku = mk('input', 'inpNewSku', row, 6, 0, 16, label='SKU override (optional)', labelText='SKU override (optional)', defaultText='', onTextChanged='', onSubmit='')
         bind_js(inp_nsku, 'placeholderText', 'CatalogMapping.readiness()?.identity?.suggested_sku || "Generated from item, strain and mapping"')
-        inp_nerp = mk('input', 'inpNewErpItem', row, 6, 22, 44, label='ERP Item override (optional)', labelText='ERP Item override (optional)', defaultText='', placeholderText='Same as SKU', onTextChanged='', onSubmit='')
-        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 44, 64, label='Weight (oz, optional)', labelText='Weight (oz, optional)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        widgets.extend([inp_nsku, inp_nerp, inp_wt])
+        inp_nerp = mk('input', 'inpNewErpItem', row, 6, 16, 32, label='ERP Item override (optional)', labelText='ERP Item override (optional)', defaultText='', placeholderText='Same as SKU', onTextChanged='', onSubmit='')
+        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 32, 44, label='Weight (oz, optional)', labelText='Weight (oz, optional)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
+        # The creation request declares this as the intended visibility (with the operator's name).
+        sel_new_vis = mk('select', 'selNewVisibility', row, 6, 44, 64, label='Storefront Visibility (declared)',
+                         labelText='Storefront Visibility (declared)', onOptionChange='',
+                         sourceData=json.dumps(VISIBILITY_OPTIONS[1:]))
+        bind_js(sel_new_vis, 'defaultOptionValue', 'CatalogMapping.selectedVisibility()?.intended_visibility || "hidden"')
+        widgets.extend([inp_nsku, inp_nerp, inp_wt, sel_new_vis])
         row += 7
 
         action_buttons([
@@ -572,7 +606,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.append(chk_skey)
         row += 6
 
-        tax_title = mk('text', 'txtCatalogComplianceTitle', row, 4, 0, 64, text='Commercial Compliance (step 9)')
+        tax_title = mk('text', 'txtCatalogComplianceTitle', row, 4, 0, 64, text='Commercial Compliance (tax classification)')
         widgets.append(tax_title)
         row += 5
         tax_info = mk('text', 'txtCatalogTaxStatus', row, 7, 0, 42)
@@ -590,7 +624,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 5
 
         # Storefront visibility: intent is independent of lifecycle and stock.
-        vis_title = mk('text', 'txtCatalogVisibilityTitle', row, 4, 0, 64, text='Storefront Visibility (step 10)')
+        vis_title = mk('text', 'txtCatalogVisibilityTitle', row, 4, 0, 64, text='Storefront Visibility')
         widgets.append(vis_title)
         row += 5
         vis_info = mk('text', 'txtCatalogVisibility', row, 8, 0, 64)
@@ -599,13 +633,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 9
         sel_vis = mk('select', 'selEditVisibility', row, 6, 0, 16, label='WooCommerce Catalog Visibility',
                      labelText='WooCommerce Catalog Visibility', onOptionChange='',
-                     sourceData=json.dumps([
-                         {'label': 'Choose visibility', 'value': ''},
-                         {'label': 'Visible: shop and search', 'value': 'visible'},
-                         {'label': 'Catalog only: shop, not search', 'value': 'catalog'},
-                         {'label': 'Search only: search, not shop', 'value': 'search'},
-                         {'label': 'Hidden: direct link only', 'value': 'hidden'},
-                     ]))
+                     sourceData=json.dumps(VISIBILITY_OPTIONS))
         bind_js(sel_vis, 'defaultOptionValue', 'CatalogMapping.selectedVisibility()?.intended_visibility || ""')
         chk_vis = mk('checkbox', 'chkConfirmVisibility', row, 6, 16, 40,
                      label='I reviewed this storefront visibility change, including every variation of the same Woo parent product',
@@ -626,6 +654,28 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(btn_copy, 'tooltip', 'CatalogMapping.selectedVisibility()?.purchase_url_issue || "Copy the direct add-to-cart link"')
         widgets.append(btn_copy)
         row += 7
+
+        # Reviewed storefront publication: separate from activation and stock.
+        pub_title = mk('text', 'txtCatalogPublicationTitle', row, 4, 0, 64, text='Storefront Publication (reviewed)')
+        widgets.append(pub_title)
+        row += 5
+        pub_info = mk('text', 'txtCatalogPublication', row, 9, 0, 64)
+        bind_js(pub_info, 'text', 'CatalogMapping.publicationText()')
+        widgets.append(pub_info)
+        row += 10
+        inp_pub_reason = mk('input', 'inpPubReason', row, 6, 0, 28, label='Publication Review Reason',
+                            labelText='Publication Review Reason', defaultText='', onTextChanged='', onSubmit='')
+        chk_pub = mk('checkbox', 'chkConfirmPublication', row, 6, 28, 64,
+                     label='I reviewed the ERPNext content and SEO, price, tax and visibility; publish this product in WooCommerce',
+                     defaultCheckedState=False, onCheckChange='')
+        widgets.extend([inp_pub_reason, chk_pub])
+        row += 7
+        action_buttons([
+            ('btnCatRequestPublication', 'Request Publication', 'request_publication'),
+            ('btnCatEditorialCheck', 'Check Editorial Content', 'request_editorial_check'),
+            ('btnCatCancelPublication', 'Cancel Publication Request', 'cancel_publication'),
+        ], [(0, 20), (20, 40), (40, 60)])
+        row += 6
 
         root['children'] = widgets
         root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)
