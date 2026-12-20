@@ -175,7 +175,7 @@ BEGIN
      OR jsonb_array_length(prev->'overlapping_active_ids') <> 0 THEN
     RAISE EXCEPTION 'Preview overlap classification wrong: %', prev;
   END IF;
-  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'activate', 'operator', 'wf-op', 'reason', 'x',
+  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'wf-op', 'reason', 'x',
     'ecommerce_id', ec_dup, 'expected_revision', 2, 'confirmed_live_impact', true), 'Mapping % was abandoned%');
   PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'update_draft', 'operator', 'wf-op',
     'ecommerce_id', ec_dup, 'expected_revision', 2), 'Mapping % was abandoned%');
@@ -229,7 +229,7 @@ BEGIN
      OR NOT ('request_open' = ANY (pg_temp.blocker_codes(ready))) OR NOT ('woo_product' = ANY (pg_temp.blocker_codes(ready))) THEN
     RAISE EXCEPTION 'Queued readiness wrong: %', ready;
   END IF;
-  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'activate', 'operator', 'wf-op', 'reason', 'Too early',
+  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'wf-op', 'reason', 'Too early',
     'ecommerce_id', ec_a, 'expected_revision', 2, 'confirmed_live_impact', true), 'A catalog creation or link request is still open%');
   PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'abandon_draft', 'operator', 'wf-op',
     'ecommerce_id', ec_a, 'expected_revision', 2, 'reason', 'Should not be allowed', 'confirm_abandon', true), '%is still pending%');
@@ -271,7 +271,7 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(ready->'warnings') w WHERE w->>'code' = 'woo_not_published') THEN
     RAISE EXCEPTION 'Post-creation readiness wrong: %', ready;
   END IF;
-  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'activate', 'operator', 'wf-op', 'reason', 'Hidden not verified',
+  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'wf-op', 'reason', 'Hidden not verified',
     'ecommerce_id', ec_a, 'expected_revision', pg_temp.rev(ec_a), 'confirmed_live_impact', true),
     'Verify the intended WooCommerce catalog visibility%');
 
@@ -286,7 +286,7 @@ BEGIN
   IF ready->>'stage' <> 'ready_to_activate' OR NOT (ready->>'ready_to_activate')::boolean THEN
     RAISE EXCEPTION 'Fully reviewed mapping not ready: %', ready;
   END IF;
-  res := public.mp_catalog_operator(jsonb_build_object('action', 'activate', 'operator', 'wf-op',
+  res := public.mp_catalog_operator(jsonb_build_object('action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'wf-op',
     'reason', 'Reviewed synthetic gourmet launch', 'ecommerce_id', ec_a, 'expected_revision', pg_temp.rev(ec_a),
     'confirmed_live_impact', true));
   IF res->>'lifecycle_state' <> 'active' THEN RAISE EXCEPTION 'Activation failed: %', res; END IF;
@@ -354,7 +354,7 @@ BEGIN
   IF ready->>'stage' <> 'identities_unverified' OR NOT ('identity_unverified' = ANY (pg_temp.blocker_codes(ready))) THEN
     RAISE EXCEPTION 'Typed identity change still reported verified: %', ready;
   END IF;
-  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'activate', 'operator', 'wf-op', 'reason', 'Unverified',
+  PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'wf-op', 'reason', 'Unverified',
     'ecommerce_id', ec_b, 'expected_revision', pg_temp.rev(ec_b), 'confirmed_live_impact', true),
     'Verified ERPNext and WooCommerce identities are required%');
 

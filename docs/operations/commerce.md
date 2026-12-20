@@ -728,10 +728,30 @@ until their status is corrected in inventory.
 
 #### Create a new product
 
-The page shows a numbered workflow line and a readiness panel. The panel names the
-current stage, the next action, the latest request and every requirement still
-outstanding before activation. Buttons stay unavailable until their prerequisites
-pass, and the missing items are shown as text beside each section.
+The page shows a product workflow checklist and a readiness panel for the selected
+mapping. Each line of the checklist is a separate track, marked ✓ done, ▶ ready,
+⚠ advisory, ! needs attention, ✗ blocking or ○ outstanding:
+
+| Track | Done when |
+| --- | --- |
+| Create or link products | A WooCommerce product is recorded for the mapping |
+| Verify identities | The catalog worker read the SKU, IDs and source key back from ERPNext and WooCommerce |
+| Canonical content | ERPNext content is Published and WooCommerce shows the same title, descriptions and SEO |
+| Price | The ERPNext Item Price equals the WooCommerce regular price at the last readback |
+| Tax classification | ERPNext and WooCommerce tax readback is verified (otherwise advisory, see below) |
+| Storefront visibility | The declared visibility was read back from WooCommerce |
+| Publish storefront product | A reviewed publication was read back: WooCommerce status *publish* |
+| Activate mapping (stock sync) | The mapping is active |
+| Storefront availability | Active, published and with verified stock: customers can buy it |
+
+**Blocking** requirements prevent activation (for example unverified identities or an
+open request). **Advisory** items, such as unverified tax classification while the
+channel does not enforce tax policy, do not block activation but must each be
+acknowledged when activating; the acknowledgement is recorded in the mapping history.
+Unverified tax is never an approved tax exemption. Activation and publication are
+separate: activating starts stock synchronization and does not publish the product,
+and publishing never activates the mapping. Buttons stay unavailable until their
+prerequisites pass, and the missing items are shown as text beside each section.
 
 1. **Select an unmapped specification.** In **Unmapped Inventory**, select the row and
    choose **Inspect Physical Units** to see eligible and excluded units with reasons.
@@ -749,6 +769,10 @@ pass, and the missing items are shown as text beside each section.
    public title (defaults to the ERP title, or item and strain), reviewed price (a
    positive number with at most two decimals), currency (USD) and unit of measure (Nos).
    Weight in ounces is optional; when entered it must be positive.
+   **Storefront Visibility (declared)** defaults to *Hidden*. The creation request
+   records this choice, with your name, as the mapping's intended visibility and
+   creates the product with it. If a visibility was already saved for the draft, the
+   request must use it.
    **Choose the ERPNext Item Group** from the list. It lists ERPNext's leaf Item Groups as
    last read by the catalog request worker; the status line beside it shows when they
    were read, marks the list *stale* after 24 hours and says when it is unavailable. The
@@ -766,18 +790,44 @@ pass, and the missing items are shown as text beside each section.
    mapping stays selected.
 7. **Run the catalog request worker.** It is not automatic. The RootedOps operator runs
    `scripts/commerce_catalog_requests.py` (see the RootedOps commerce guide). It creates
-   the ERPNext Item and draft WooCommerce product (hidden unless another visibility was
-   saved), then reads both back.
-8. Refresh. When the read-back identities match, the panel reports them as verified.
-9. **Review content, price, tax and geographic restrictions** in ERPNext and the
-   Commercial Compliance section. Run the reviewed tax readiness procedure for the new
-   mapping. Publish the reviewed ERPNext content and the Woo product.
-10. **Verify visibility.** Save the intended visibility and choose **Apply to Woo** (see
-    below) until it reports *verified on Woo*.
-11. **Activate** once the panel reports that all activation safeguards pass. Activation
-    is refused while a request is open, identities are unverified, tax readiness or
-    visibility is outstanding, or another active mapping already sells the pool.
-12. Stock then synchronizes through the existing stock publication.
+   the ERPNext Item, draft content and Item Price, and a draft WooCommerce product with
+   the declared visibility, then reads both back.
+8. Refresh. When the read-back identities match, *Verify identities* and *Storefront
+   visibility* are ✓. Content, price and publication remain outstanding.
+9. **Edit the canonical content in ERPNext.** Open **ERPNext Item** and use
+   **Commerce > Edit Commerce Content**, or open **Canonical Product Content**. Edit the
+   public title, short and full description, SEO title and SEO description. When the
+   content is approved, set **Publication Status** to *Published* there. Saving in
+   ERPNext never changes or publishes WooCommerce.
+10. **Configure images and layout** with **Woo Admin (Imagery/Layout)**. WooCommerce owns
+    product images, gallery and page layout. Do not edit the title, descriptions or
+    status there: publication replaces them with ERPNext's content.
+11. **Review price, tax and visibility.** The ERPNext Item Price must equal the
+    WooCommerce regular price. Record the tax classification in ERPNext (*Commercial
+    Compliance* below); until it is verified it is an advisory item. Check the
+    visibility in **Storefront Visibility**.
+12. **Preview the draft** with **Preview Draft (Woo sign-in)**; it needs a browser signed
+    in to WooCommerce as an administrator. **Public Product Page** stays unavailable
+    until publication is verified, because WooCommerce answers "not found" for drafts.
+13. **Request publication.** Under **Storefront Publication (reviewed)**, enter a review
+    reason, confirm the review and choose **Request Publication**, then run the catalog
+    request worker. It requires ERPNext content marked Published and a matching price,
+    then writes only the ERPNext title, descriptions and SEO, status *publish* and the
+    declared visibility, and reads them back. Price, tax, stock, images and categories are
+    not changed. If it fails, the publication section shows why (for example *ERPNext
+    content is Draft*); correct it and request again. If the worker loses WooCommerce's
+    response, it reconciles by readback on its next runs. After five attempts without a
+    definite answer, the section reports that reconciliation stopped: check the product in
+    WooCommerce, check **I checked the product in WooCommerce** and choose **Cancel
+    Publication Request**, then request again if needed. **Check Editorial Content** queues
+    a read-only comparison at any time.
+14. **Activate** once *Activate mapping* is ▶. Activation is refused while any blocking
+    requirement remains: an open request, unverified identities, failed or pending tax
+    readback, unverified visibility, or another active mapping already selling the pool.
+    Review the advisory list, check **I reviewed and acknowledge the advisory items** and
+    choose **Activate Mapping**.
+15. Stock then synchronizes through the existing stock publication. *Storefront
+    availability* is ✓ once the product is published, active and its stock verified.
 
 **Identity strategy.** Unless an operator enters an override, the request uses:
 
@@ -811,6 +861,11 @@ source key** so the worker may add it; without that confirmation the link fails
 instead of changing the product. The values are saved locally at once but are *not verified*: the
 worker reads the Woo product and ERP Item and confirms they match before the panel
 reports them as verified. Editing linked identities later requires verification again.
+Submitting **Save Link + Request Verification** with exactly the identities already
+verified changes nothing and queues no request; the page reports that they are already
+verified. Linked products have no declared visibility: save one in **Storefront
+Visibility** before requesting publication. MushroomProcess never infers it from
+WooCommerce.
 
 #### Abandon a duplicate or mistaken draft
 
@@ -898,17 +953,17 @@ confirmation.
 To create a hidden product sold only through a direct link:
 
 1. Create and preview the draft mapping for the exact inventory specification.
-2. [Create new draft products](#create-a-new-product) or link the reviewed existing
-   ones. A new product request carries the saved visibility; without one it remains
-   a hidden draft.
-3. In **Storefront Visibility**, choose **Hidden: direct link only**, enter a
-   reason, confirm the review and choose **Save Visibility**.
-4. Publish the Woo product in Woo admin. Leave its catalog visibility as Hidden.
-5. Choose **Apply to Woo**. The catalog worker writes only the catalog visibility
-   and records Woo's readback. The status shows *verified on Woo* when it matches.
-6. Activate the mapping as usual. Activation is refused while a declared
+2. [Create new draft products](#create-a-new-product) with **Storefront Visibility
+   (declared)** set to *Hidden*, which declares the intent; or link the reviewed
+   existing ones, then in **Storefront Visibility** choose **Hidden: direct link
+   only**, enter a reason, confirm the review and choose **Save Visibility**.
+3. Complete the content review and **Request Publication**. Publication sets the
+   declared visibility with the status and reads both back. To change visibility
+   later, save the new intent and choose **Apply to Woo**; the worker writes only the
+   catalog visibility and records Woo's readback (*verified on Woo*).
+4. Activate the mapping as usual. Activation is refused while a declared
    visibility is unverified, pending, failed or different on Woo.
-7. After the next stock publication, choose **Copy Purchase Link**. The link uses
+5. After the next stock publication, choose **Copy Purchase Link**. The link uses
    the configured storefront origin and the verified Woo ID:
    `https://<storefront>/?add-to-cart=<id>&quantity=1`.
 
@@ -920,8 +975,8 @@ produces a link with a warning, because checkout refuses it until stock publishe
 Stock and editorial publication never change visibility. When a Woo readback
 reports a visibility other than the saved intent, the status shows **WOO DIFFERS**
 and the activity view records the change once. Correct it with **Apply to Woo**
-or save the new intent; nothing is changed back automatically. Mappings without a
-declared visibility are reported but not enforced.
+or save the new intent; nothing is changed back automatically. A mapping without a
+declared visibility is an advisory item at activation; publication requires one.
 
 The panel distinguishes the saved intent, Woo's observed value, a pending change, drift
 and a failed readback. Visibility is a storefront listing setting, not access control:

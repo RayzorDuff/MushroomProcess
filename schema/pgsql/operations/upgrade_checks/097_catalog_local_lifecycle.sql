@@ -15,8 +15,11 @@ SELECT CASE
          AND item_groups IS NULL AND readiness_097 IS NULL THEN 'pending'
     WHEN snapshots IS NOT NULL AND operator_096 IS NOT NULL AND worker_096 IS NOT NULL AND evidence IS NOT NULL
          AND item_groups IS NOT NULL AND readiness_097 IS NOT NULL
-         AND pg_get_functiondef('public.mp_catalog_operator(jsonb)'::regprocedure) LIKE '%mp_catalog_operator_096%'
-         AND pg_get_functiondef('public.mp_catalog_worker(jsonb)'::regprocedure) LIKE '%mp_catalog_worker_096%'
+         -- 098 renames the 097 wrappers to *_097 behind new wrappers.
+         AND pg_get_functiondef(coalesce(to_regprocedure('public.mp_catalog_operator_097(jsonb)'),
+                                         'public.mp_catalog_operator(jsonb)'::regprocedure)) LIKE '%mp_catalog_operator_096%'
+         AND pg_get_functiondef(coalesce(to_regprocedure('public.mp_catalog_worker_097(jsonb)'),
+                                         'public.mp_catalog_worker(jsonb)'::regprocedure)) LIKE '%mp_catalog_worker_096%'
          THEN 'applied'
     ELSE 'unknown'
 END

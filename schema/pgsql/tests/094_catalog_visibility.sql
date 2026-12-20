@@ -122,7 +122,7 @@ BEGIN
 
   -- 3. A declared intent must be verified before activation.
   BEGIN
-    PERFORM public.mp_catalog_operator(jsonb_build_object('action', 'activate', 'operator', 'vis-op',
+    PERFORM public.mp_catalog_operator(jsonb_build_object('action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'vis-op',
       'reason', 'Go live', 'ecommerce_id', ec_simple, 'expected_revision', rev_before, 'confirmed_live_impact', true));
     RAISE data_exception USING MESSAGE = 'unverified visibility activated';
   EXCEPTION WHEN raise_exception THEN
@@ -216,7 +216,7 @@ BEGIN
   IF st->>'purchase_url' IS NOT NULL OR st->>'purchase_url_issue' NOT LIKE 'Activate the reviewed mapping%' THEN
     RAISE EXCEPTION 'Draft mapping produced a purchase link: %', st;
   END IF;
-  res := public.mp_catalog_operator(jsonb_build_object('action', 'activate', 'operator', 'vis-op',
+  res := public.mp_catalog_operator(jsonb_build_object('action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'vis-op',
     'reason', 'Hidden go live', 'ecommerce_id', ec_simple, 'expected_revision', rev_before, 'confirmed_live_impact', true));
   IF res->>'lifecycle_state' <> 'active' THEN RAISE EXCEPTION 'Activation failed: %', res; END IF;
   st := public.mp_catalog_visibility(jsonb_build_object('action', 'get', 'ecommerce_id', ec_simple));
@@ -304,7 +304,7 @@ BEGIN
     jsonb_build_array(jsonb_build_object('ecommerce_id', ec_var_a, 'woo_product_id', '3100', 'woo_variation_id', '3101',
       'catalog_visibility', 'hidden', 'product_type', 'variation', 'status', 'publish', 'parent_status', 'publish',
       'purchasable', true, 'attributes_complete', false))));
-  res := public.mp_catalog_operator(jsonb_build_object('action', 'activate', 'operator', 'vis-op',
+  res := public.mp_catalog_operator(jsonb_build_object('action', 'activate', 'acknowledged_warnings', '["tax_unverified", "tax_not_enforced", "visibility_undeclared", "woo_not_published", "erp_content_draft"]'::jsonb, 'operator', 'vis-op',
     'reason', 'Variation go live', 'ecommerce_id', ec_var_a,
     'expected_revision', (SELECT revision FROM public.mp_catalog_mappings WHERE ecommerce_id = ec_var_a),
     'confirmed_live_impact', true));

@@ -129,7 +129,11 @@ const ctx = {
         return [{ result: { ok: true, ecommerce_id: 100, revision: 1, duplicate: exists } }];
       }
       if (packet.action === 'request_creation') return [{ result: { ok: true, request_id: 'r-1', sku: 'MP-DRIED-2OZ-LM-100', duplicate: false } }];
+      if (packet.action === 'request_link_verification' && packet.ecommerce_id === 101) {
+        return [{ result: { ok: true, duplicate: true, unchanged: true, verified: true, request_id: 'r-c', status: 'completed' } }];
+      }
       if (packet.action === 'request_link_verification') return [{ result: { ok: true, request_id: 'r-2', saved_locally: true, verified: false, status: 'pending' } }];
+      if (packet.action === 'request_publication') return [{ result: { ok: true, request_id: 'p-1', status: 'pending', attempt: 1, duplicate: false } }];
       if (packet.action === 'retry_request') return [{ result: { ok: true, request_id: 'r-3', attempt: 2 } }];
       if (packet.action === 'item_groups') return [{ result: itemGroupState }];
       if (packet.action === 'reconcile_local_disable') return [{ result: { ok: true, ecommerce_id: packet.ecommerce_id, revision: 3, disable_pending: false, cancelled_requests: ['sd-1'] } }];
@@ -172,6 +176,11 @@ const ctx = {
   selNewProductType: { selectedOptionValue: 'simple' },
   inpCatReason: { text: '' },
   chkConfirmLiveImpact: { isChecked: false },
+  selNewVisibility: { selectedOptionValue: 'hidden' },
+  chkAckAdvisories: { isChecked: false },
+  chkConfirmPublication: { isChecked: false },
+  inpPubReason: { text: '' },
+  chkConfirmPubRemoteReviewed: { isChecked: false },
 };
 
 // The JSObject must not read tblCatalogMappings: it is deliberately absent from
@@ -299,11 +308,11 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   ctx.chkConfirmLiveImpact.isChecked = true;
   ctx.inpCatReason.text = 'Go live';
   assert(CatalogMapping.issue('reenable').startsWith('Not ready: Commerce tax readiness'));
-  assert(CatalogMapping.stageText().includes('Outstanding before activation: Commerce tax readiness'));
+  assert(CatalogMapping.stageText().includes('Blocking activation: Commerce tax readiness'));
   readinessById[99] = { ...readinessById[99], stage: 'ready_to_reenable', ready_to_activate: true, blockers: [] };
   await CatalogMapping.loadReadiness();
   assert.strictEqual(CatalogMapping.issue('reenable'), '');
-  assert(CatalogMapping.stageText().includes('All activation safeguards pass'));
+  assert(CatalogMapping.stageText().includes('Activation safeguards pass. Activation starts stock synchronization; it does not publish the product.'));
 
   // 8. Specification semantics are labelled the same everywhere.
   assert.strictEqual(CatalogMapping.statusLabel(''), 'Products only (no lots)');
@@ -369,7 +378,8 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     blockers: [{ code: 'woo_product', message: 'Numeric WooCommerce product ID is missing.' }], warnings: [],
     identity: { suggested_sku: 'MP-DRIED-2OZ-LM-100', suggested_source_key: 'mushroomprocess:danks.store:ecommerce:100' } };
   await CatalogMapping.loadReadiness();
-  assert.strictEqual(CatalogMapping.workflowStep(), 5);
+  // Selected mappings show server readiness tracks, never an inferred step number.
+  assert.strictEqual(CatalogMapping.workflowText(), 'Product workflow: Local draft');
   assert(CatalogMapping.stageText().includes('Stage: Local draft'));
   ctx.inpNewTitle.text = '';
   ctx.inpNewPrice.text = undefined; // an empty Appsmith Number input
@@ -463,7 +473,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'pending', attempt: 1 },
     blockers: [{ code: 'request_open', message: 'The create new product request is pending; wait for the catalog request worker.' }] };
   await CatalogMapping.loadReadiness();
-  assert.strictEqual(CatalogMapping.workflowStep(), 7);
+  assert(CatalogMapping.workflowText().startsWith('Product workflow: '));
   assert(CatalogMapping.stageText().includes('Latest request: create new product attempt 1 · pending'));
   ctx.chkConfirmLiveImpact.isChecked = true;
   ctx.inpCatReason.text = 'Too early';
@@ -492,7 +502,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   readinessById[100] = { ...readinessById[100], stage: 'request_failed',
     latest_request: { request_id: 'r-1', request_kind: 'create_new_product', status: 'failed', attempt: 1, error: 'product_invalid_sku' } };
   await CatalogMapping.loadReadiness();
-  assert.strictEqual(CatalogMapping.workflowStep(), 6);
+  assert(CatalogMapping.workflowText().startsWith('Product workflow: '));
   ctx.inpCatReason.text = 'SKU conflict resolved';
   assert.strictEqual(CatalogMapping.issue('retry_request'), '');
   await CatalogMapping.run('retry_request');
@@ -595,6 +605,99 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.selectedMapping(), null);
   assert.strictEqual(defaultIndex(), -1);
   assert.strictEqual(await CatalogMapping.loadReadiness(), null);
+
+  // 18. Readiness tracks, advisory acknowledgement, reviewed publication and draft preview.
+  const advisory = [{ code: 'tax_unverified', message: 'Tax classification is not verified. This is not an approved tax exemption.' },
+    { code: 'erp_content_draft', message: 'ERPNext content is Draft.' }];
+  listMappings.push({
+    ecommerce_id: 101, item_id: 14, item_name: 'Chestnut Block', strain_name: 'Chestnut', lot_status: '', provider: 'woocommerce',
+    site_key: 'danks.store', display_status: 'draft', lifecycle_state: 'draft', revision: 4, external_sku: 'MP-CH-101',
+    external_product_id: '5101', external_variation_id: '', erp_item_code: 'MP-CH-101', identity_verified: true,
+    links: { woo_public_url: 'https://dankmushrooms.net/?p=5101', woo_admin_edit_url: 'https://dankmushrooms.net/wp-admin/post.php?post=5101&action=edit' },
+  });
+  readinessById[101] = {
+    stage: 'ready_to_activate', next_action: 'Activate the mapping with a review reason and confirmation.', ready_to_activate: true,
+    can_request_creation: false, can_request_link: true, can_abandon: false, blockers: [], warnings: advisory,
+    identity: { sku: 'MP-CH-101', verified: true },
+    workflow: [
+      { key: 'identity', label: 'Verify identities', state: 'done', detail: 'Verified 2026-12-20 14:17 UTC' },
+      { key: 'content', label: 'Canonical content', state: 'pending', detail: 'ERPNext content is Draft.' },
+      { key: 'tax', label: 'Tax classification', state: 'advisory', detail: 'Not verified.' },
+      { key: 'publication', label: 'Publish storefront product', state: 'pending', detail: 'WooCommerce status draft.' },
+      { key: 'activation', label: 'Activate mapping (stock sync)', state: 'ready_with_advisories', detail: 'Acknowledge 2 advisory item(s).' },
+    ],
+    activation: { ready: true, blocking: [], advisory, acknowledgement_required: ['tax_unverified', 'erp_content_draft'] },
+    publication: { state: 'pending', can_request: true, can_check: true, blocking: [], erp_publication_status: 'Draft', woo_status: 'draft',
+      editorial_drift_status: 'pending_projection', observation: null },
+    storefront: { state: 'pending', published: false, detail: 'Not purchasable: the WooCommerce product is not published.',
+      preview_url: 'https://dankmushrooms.net/?post_type=product&p=5101&preview=true',
+      public_url_issue: 'The WooCommerce product is draft; its public page returns "not found" until publication is verified.' },
+    requests: { creation: { label: 'Product creation', request_id: 'r-c', status: 'completed', attempt: 1, completed_at: '2026-12-20T14:00:00Z' }, link: null, publication: null },
+  };
+  await CatalogMapping.refresh(true);
+  await CatalogMapping.selectMapping(101);
+  const flow = CatalogMapping.workflowText();
+  assert(flow.includes('✓ Verify identities: Verified'));
+  assert(flow.includes('○ Canonical content: ERPNext content is Draft.'));
+  assert(flow.includes('⚠ Tax classification'));
+  assert(!flow.includes('✓ Publish storefront product'));
+  assert(CatalogMapping.stageText().includes('Advisory (acknowledge when activating): Tax classification is not verified'));
+  assert(CatalogMapping.stageText().includes('Product creation: attempt 1 · completed'));
+  // Draft products: the public page is disabled with the reason; the preview opens instead.
+  assert(CatalogMapping.publicPageIssue().includes('returns "not found"'));
+  assert.strictEqual(CatalogMapping.previewIssue(), '');
+  CatalogMapping.openLink('woo_preview_url');
+  assert.strictEqual(navigated[navigated.length - 1].url, 'https://dankmushrooms.net/?post_type=product&p=5101&preview=true');
+  // Activation requires acknowledging the advisory items, which are sent with the request.
+  ctx.chkConfirmLiveImpact.isChecked = true;
+  ctx.inpCatReason.text = 'Reviewed for launch';
+  ctx.chkAckAdvisories.isChecked = false;
+  assert(CatalogMapping.issue('activate').startsWith('Review and acknowledge the advisory items first: Tax classification'));
+  ctx.chkAckAdvisories.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('activate'), '');
+  await CatalogMapping.run('activate');
+  const act = actionCalls.filter(c => c.action === 'activate').pop();
+  assert.deepStrictEqual(act.acknowledged_warnings, ['tax_unverified', 'erp_content_draft']);
+  assert(alerts[alerts.length - 1].msg.includes('the product is not published, so it is not yet purchasable'));
+  // Publication needs its own reason and confirmation.
+  ctx.inpPubReason.text = 'short';
+  assert.strictEqual(CatalogMapping.issue('request_publication'), 'Enter a publication review reason of at least 10 characters.');
+  ctx.inpPubReason.text = 'Reviewed content, SEO and price';
+  assert(CatalogMapping.issue('request_publication').startsWith('Confirm that the content'));
+  ctx.chkConfirmPublication.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('request_publication'), '');
+  await CatalogMapping.run('request_publication');
+  const pub = actionCalls.filter(c => c.action === 'request_publication').pop();
+  assert.deepStrictEqual({ id: pub.ecommerce_id, rev: pub.expected_revision, reason: pub.reason, c: pub.confirm_publication },
+    { id: 101, rev: 4, reason: 'Reviewed content, SEO and price', c: true });
+  assert(alerts[alerts.length - 1].msg.includes('The mapping is not activated.'));
+  assert(CatalogMapping.publicationText().includes('Edit title, descriptions and SEO in ERPNext'));
+  readinessById[101].publication = { ...readinessById[101].publication, can_request: false,
+    blocking: [{ code: 'identity_unverified', message: 'Verify the product identities first.' }] };
+  readinessById[101].requests.publication = { label: 'Storefront publication', request_id: 'p-1', status: 'pending', attempt: 1, created_at: '2026-12-20T15:00:00Z' };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(CatalogMapping.issue('request_publication'), 'A Storefront publication request is already pending.');
+  assert.strictEqual(CatalogMapping.issue('cancel_publication'), '');
+  assert(CatalogMapping.publicationText().includes('Queued: Storefront publication p-1'));
+  // A publication whose reconciliation stopped can be cancelled only after review.
+  readinessById[101].requests.publication = { label: 'Storefront publication', request_id: 'p-1', status: 'uncertain', attempt: 1,
+    reconcile_attempts: 5, needs_review: true, error: 'Woo timeout' };
+  await CatalogMapping.loadReadiness();
+  assert(CatalogMapping.publicationText().includes('reconciliation stopped after 5 attempts (Woo timeout)'));
+  assert(CatalogMapping.issue('cancel_publication').startsWith('Check the product in WooCommerce'));
+  ctx.chkConfirmPubRemoteReviewed.isChecked = true;
+  assert.strictEqual(CatalogMapping.issue('cancel_publication'), '');
+  await CatalogMapping.run('cancel_publication');
+  assert.strictEqual(actionCalls.filter(c => c.action === 'cancel_publication').pop().confirm_remote_reviewed, true);
+
+  // Link Existing with already-verified identities reports a no-op.
+  ctx.inpEditWooProductId.text = '5101';
+  ctx.inpEditSku.text = 'MP-CH-101';
+  ctx.inpEditErpItem.text = 'MP-CH-101';
+  await CatalogMapping.run('request_link_verification');
+  assert.strictEqual(alerts[alerts.length - 1].msg, 'These identities are already verified; nothing was changed or queued.');
+  // Creation declares the chosen visibility.
+  assert.strictEqual(CatalogMapping.productInput().catalog_visibility, 'hidden');
 
   console.log('CatalogMapping Appsmith smoke tests passed.');
 })().catch((error) => { console.error(error); process.exit(1); });
