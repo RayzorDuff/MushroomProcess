@@ -453,7 +453,14 @@ DECLARE
   outcome text := nullif(btrim(coalesce(p->>'outcome', '')), '');
   err text := nullif(left(btrim(coalesce(p->>'error', '')), 500), '');
   stale integer := greatest(coalesce((p->>'stale_minutes')::integer, 15), 5);
+  -- A reconcile claim waits this long after the request's previous claim, so a run that
+  -- loops over its batch reconciles each request at most once (five attempts span five runs).
+  spacing interval := make_interval(secs => least(greatest(
+    CASE WHEN coalesce(p->>'reconcile_spacing_seconds', '') ~ '^[0-9]{1,5}$'
+         THEN (p->>'reconcile_spacing_seconds')::integer ELSE 45 END, 0), 3600));
   v public.mp_catalog_visibility_requests%ROWTYPE;
+  cr public.mp_catalog_requests%ROWTYPE;
+  pq public.mp_catalog_publication_requests%ROWTYPE;
   e public.ecommerce%ROWTYPE;
   m public.mp_catalog_mappings%ROWTYPE;
   md public.mp_catalog_metadata_requests%ROWTYPE;
@@ -463,8 +470,44 @@ DECLARE
   max_age numeric;
 BEGIN
   IF act NOT IN ('record_automation_run', 'recover_visibility', 'claim_visibility',
-                 'claim_metadata_refresh', 'complete_metadata_refresh', 'fail_metadata_refresh') THEN
+                 'claim_metadata_refresh', 'complete_metadata_refresh', 'fail_metadata_refresh')
+     AND NOT (act IN ('claim_request', 'claim_publication') AND coalesce(p->>'mode', 'pending') = 'reconcile') THEN
     RETURN public.mp_catalog_worker_098(p);
+  END IF;
+
+  -- Reconcile claims keep the 096 and 098 selection and result, adding the spacing above.
+  IF act = 'claim_request' THEN
+    SELECT * INTO cr FROM public.mp_catalog_requests
+    WHERE status = 'uncertain' AND reconcile_only AND provider = prov AND site_key = site
+      AND request_kind IN ('create_new_product', 'link_existing')
+      AND (p->>'request_kind' IS NULL OR request_kind = p->>'request_kind')
+      AND reconcile_attempts < 5
+      AND (claimed_at IS NULL OR claimed_at <= clock_timestamp() - spacing)
+    ORDER BY created_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN RETURN '{}'::jsonb; END IF;
+    tok := gen_random_uuid();
+    UPDATE public.mp_catalog_requests
+    SET status = 'claimed', claim_token = tok, claimed_at = clock_timestamp(),
+        reconcile_attempts = reconcile_attempts + 1
+    WHERE request_id = cr.request_id
+    RETURNING * INTO cr;
+    RETURN to_jsonb(cr);
+  END IF;
+
+  IF act = 'claim_publication' THEN
+    SELECT * INTO pq FROM public.mp_catalog_publication_requests
+    WHERE status = 'uncertain' AND provider = prov AND site_key = site AND reconcile_attempts < 5
+      AND (claimed_at IS NULL OR claimed_at <= clock_timestamp() - spacing)
+    ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN RETURN '{}'::jsonb; END IF;
+    tok := gen_random_uuid();
+    UPDATE public.mp_catalog_publication_requests
+    SET status = 'claimed', claim_token = tok, claimed_at = clock_timestamp(),
+        reconcile_attempts = reconcile_attempts + 1
+    WHERE request_id = pq.request_id;
+    RETURN to_jsonb(pq) || jsonb_build_object('status', 'claimed', 'claim_token', tok, 'reconcile_only', true);
   END IF;
 
   IF act = 'record_automation_run' THEN
@@ -518,6 +561,7 @@ BEGIN
     END IF;
     SELECT * INTO v FROM public.mp_catalog_visibility_requests
     WHERE status = 'uncertain' AND provider = prov AND site_key = site AND reconcile_attempts < 5
+      AND (claimed_at IS NULL OR claimed_at <= clock_timestamp() - spacing)
     ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED;
     IF NOT FOUND THEN RETURN '{}'::jsonb; END IF;
     SELECT * INTO e FROM public.ecommerce WHERE nocopk = v.ecommerce_id;

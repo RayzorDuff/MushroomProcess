@@ -60,7 +60,7 @@ DECLARE c jsonb; skipped jsonb := '[]'; r jsonb;
 BEGIN
   LOOP
     c := public.mp_catalog_worker(jsonb_build_object('action', 'claim_request', 'mode', p_mode,
-      'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c4-worker'));
+      'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c4-worker', 'reconcile_spacing_seconds', 0));
     EXIT WHEN c = '{}'::jsonb OR (c->>'ecommerce_id')::bigint = p_ec;
     skipped := skipped || jsonb_build_array(c);
   END LOOP;
@@ -94,7 +94,7 @@ CREATE FUNCTION pg_temp.claim_publication(p_ec bigint, p_mode text) RETURNS json
 DECLARE c jsonb;
 BEGIN
   c := public.mp_catalog_worker(jsonb_build_object('action', 'claim_publication', 'mode', p_mode,
-    'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c4-worker'));
+    'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c4-worker', 'reconcile_spacing_seconds', 0));
   IF c = '{}'::jsonb OR (c->>'ecommerce_id')::bigint <> p_ec THEN
     RAISE EXCEPTION 'Expected a % publication claim for %, got %', p_mode, p_ec, c;
   END IF;
@@ -113,7 +113,7 @@ CREATE FUNCTION pg_temp.claim_visibility(p_ec bigint, p_mode text) RETURNS jsonb
 DECLARE c jsonb;
 BEGIN
   c := public.mp_catalog_worker(jsonb_build_object('action', 'claim_visibility', 'mode', p_mode,
-    'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c4-worker'));
+    'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c4-worker', 'reconcile_spacing_seconds', 0));
   IF c = '{}'::jsonb OR (c->>'ecommerce_id')::bigint <> p_ec THEN
     RAISE EXCEPTION 'Expected a % visibility claim for %, got %', p_mode, p_ec, c;
   END IF;
@@ -331,8 +331,14 @@ BEGIN
     END IF;
     PERFORM public.mp_catalog_visibility_worker(jsonb_build_object('action', 'uncertain', 'request_id', claim->>'request_id',
       'claim_token', claim->>'claim_token', 'actor', 'c4-worker', 'error', 'Woo readback timed out'));
+    -- By default a request just reconciled is not claimed again by the same run (one attempt per run).
+    IF n = 1 AND (public.mp_catalog_worker('{"action":"claim_visibility","mode":"reconcile"}') <> '{}'::jsonb
+                  OR public.mp_catalog_worker('{"action":"claim_request","mode":"reconcile","request_kind":"link_existing","site_key":"c4.none"}') <> '{}'::jsonb
+                  OR public.mp_catalog_worker('{"action":"claim_publication","mode":"reconcile","site_key":"c4.none"}') <> '{}'::jsonb) THEN
+      RAISE EXCEPTION 'A request was reconciled twice within one run';
+    END IF;
   END LOOP;
-  IF public.mp_catalog_worker('{"action":"claim_visibility","mode":"reconcile"}') <> '{}'::jsonb THEN
+  IF public.mp_catalog_worker('{"action":"claim_visibility","mode":"reconcile","reconcile_spacing_seconds":0}') <> '{}'::jsonb THEN
     RAISE EXCEPTION 'Visibility reconciliation must stop after five attempts';
   END IF;
   ready := pg_temp.ready(ec_b);
