@@ -391,7 +391,7 @@ BEGIN
   WHERE request_id = req_c2;
   PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'cancel_request', 'operator', 'wf-op',
     'request_id', req_c2, 'reason', 'Listing postponed', 'confirm_remote_reviewed', true),
-    'The catalog request worker is still reconciling this request (attempt 2 of 5)%');
+    'Automatic reconciliation is still in progress for this request (attempt 2 of 5)%');
   UPDATE public.mp_catalog_requests SET reconcile_attempts = 5 WHERE request_id = req_c2;
   IF public.mp_catalog_worker('{"action":"claim_request","mode":"reconcile","provider":"woocommerce","site_key":"danks.store"}'::jsonb) <> '{}'::jsonb THEN
     RAISE EXCEPTION 'Exhausted reconcile request was claimed again';

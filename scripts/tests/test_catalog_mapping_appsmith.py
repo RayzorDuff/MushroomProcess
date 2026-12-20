@@ -307,7 +307,9 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             self.assertNotIn('selNewItemGroup', sel['defaultOptionValue'])
             self.assertEqual(w['chkConfirmItemGroup']['type'], 'CHECKBOX_WIDGET')
             self.assertIn('itemGroupText()', w['txtCatItemGroups']['text'])
-            self.assertIn('loadItemGroups()', w['btnCatReloadItemGroups']['onClick'])
+            self.assertNotIn('btnCatReloadItemGroups', w)
+            self.assertIn('requestItemGroupRefresh()', w['btnCatRefreshItemGroups']['onClick'])
+            self.assertIn('itemGroupRefreshIssue()', w['btnCatRefreshItemGroups']['isDisabled'])
             self.assertIn('requestFeedbackText()', w['txtCatRequestFeedback']['text'])
             self.assertIn('run("reconcile_local_disable")', w['btnCatClearShutdown']['onClick'])
             self.assertIn('CatalogMapping.issue("reconcile_local_disable")', w['btnCatClearShutdown']['isDisabled'])
@@ -353,6 +355,25 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertIn('packet.confirm_publication = Boolean(chkConfirmPublication.isChecked)', js)
         self.assertIn("catalog_visibility: String(selNewVisibility.selectedOptionValue || '') || null", js)
         self.assertIn('result.unchanged', js)
+
+
+    def test_automatic_processing_status_and_controls(self):
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            self.assertIn('CatalogMapping.automationText()', w['txtCatalogAutomation']['text'])
+            self.assertIn('CatalogMapping.refreshStatus()', w['btnCatRefreshStatus']['onClick'])
+            self.assertIn('cancelVisibilityRequest()', w['btnCatCancelVisibility']['onClick'])
+            self.assertIn('visibilityCancelIssue()', w['btnCatCancelVisibility']['isDisabled'])
+            self.assertEqual(w['chkConfirmVisRemoteReviewed']['type'], 'CHECKBOX_WIDGET')
+        js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        # Polling is bounded, keyed and cleared; it reloads by mapping ID and never runs remote work.
+        self.assertIn("setInterval(() => CatalogMapping.autoRefreshTick(), 15000, 'catalogAutoRefresh')", js)
+        self.assertIn("clearInterval('catalogAutoRefresh')", js)
+        self.assertIn('10 * 60 * 1000', js)
+        for action in ('request_item_group_refresh', 'cancel_visibility_request'):
+            self.assertIn(f"action: '{action}'", js)
+        # No operator text asks for a terminal command.
+        self.assertNotRegex(js, r'(?i)catalog request worker|run the worker|--refresh-item-groups|--confirm-live')
 
 
 if __name__ == '__main__':

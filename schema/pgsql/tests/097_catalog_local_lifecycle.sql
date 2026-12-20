@@ -72,7 +72,7 @@ BEGIN
 
   -- 1. Item Groups: unavailable until the worker records them; validated, de-duplicated, stale-aware.
   res := public.mp_catalog_operator('{"action":"item_groups"}'::jsonb);
-  IF (res->>'available')::boolean OR res->>'message' NOT LIKE '%--refresh-item-groups%' THEN
+  IF (res->>'available')::boolean OR res->>'message' NOT LIKE '%Refresh Item Groups%' THEN
     RAISE EXCEPTION 'Item groups must report unavailable before a refresh: %', res;
   END IF;
   PERFORM pg_temp.expect_worker_error('{"action":"record_item_groups","item_groups":[]}'::jsonb, 'A non-empty item_groups array%');

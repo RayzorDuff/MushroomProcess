@@ -60,7 +60,7 @@ DECLARE c jsonb; skipped jsonb := '[]'; r jsonb;
 BEGIN
   LOOP
     c := public.mp_catalog_worker(jsonb_build_object('action', 'claim_request', 'mode', p_mode,
-      'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c3-worker'));
+      'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c3-worker', 'reconcile_spacing_seconds', 0));
     EXIT WHEN c = '{}'::jsonb OR (c->>'ecommerce_id')::bigint = p_ec;
     skipped := skipped || jsonb_build_array(c);
   END LOOP;
@@ -94,7 +94,7 @@ CREATE FUNCTION pg_temp.claim_publication(p_ec bigint, p_mode text) RETURNS json
 DECLARE c jsonb;
 BEGIN
   c := public.mp_catalog_worker(jsonb_build_object('action', 'claim_publication', 'mode', p_mode,
-    'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c3-worker'));
+    'provider', 'woocommerce', 'site_key', 'danks.store', 'actor', 'c3-worker', 'reconcile_spacing_seconds', 0));
   IF c = '{}'::jsonb OR (c->>'ecommerce_id')::bigint <> p_ec THEN
     RAISE EXCEPTION 'Expected a % publication claim for %, got %', p_mode, p_ec, c;
   END IF;
@@ -408,7 +408,7 @@ BEGIN
     'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v), 'reason', 'Not needed'));
   IF res->>'status' <> 'cancelled' THEN RAISE EXCEPTION 'Cancel failed: %', res; END IF;
   PERFORM pg_temp.expect_operator_error(jsonb_build_object('action', 'cancel_publication', 'operator', 'c3-op',
-    'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v)), 'Only a publication or editorial check that the worker has not claimed%');
+    'ecommerce_id', ec_v, 'expected_revision', pg_temp.rev(ec_v)), 'Only a publication or editorial check that is still queued%');
 
   -- 11b. A publication whose reconciliation stopped is surfaced and can be cancelled after review.
   PERFORM public.mp_catalog_operator(jsonb_build_object('action', 'request_editorial_check', 'operator', 'c3-op',
@@ -421,7 +421,7 @@ BEGIN
     PERFORM public.mp_catalog_worker(jsonb_build_object('action', 'mark_publication_uncertain', 'request_id', claim->>'request_id',
       'claim_token', claim->>'claim_token', 'error', 'Woo timeout'));
   END LOOP;
-  IF public.mp_catalog_worker('{"action":"claim_publication","mode":"reconcile"}'::jsonb) <> '{}'::jsonb THEN
+  IF public.mp_catalog_worker('{"action":"claim_publication","mode":"reconcile","reconcile_spacing_seconds":0}'::jsonb) <> '{}'::jsonb THEN
     RAISE EXCEPTION 'Reconciliation must stop after five attempts';
   END IF;
   ready := pg_temp.ready(ec_v);
