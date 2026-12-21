@@ -18,7 +18,7 @@ The ordered registry `schema/pgsql/migrations.json` names every numbered file's 
 
 Heat treatment (095): `sterilization_runs.process_type` is the actual treatment and, with the recorded configured treatment, its source, override reason and confirming operator, is immutable after creation. A run completes once and a cancelled run never completes. Lot treatment status changes after completion only through `mp_lot_treatment_correction`, which records append-only correction rows and lot events and never alters the run, Lot identity, quantities or commerce relations.
 
-Invoker functions need appropriate function, table and sequence rights; commerce entry helpers revoke PUBLIC execution. Review `operations/*grants.sql` and `ops/commerce_role_grants.sql` with actual existing roles. Appsmith identity helpers normalize/record operator email/name; they do not implement application authentication or complete row-level authorization.
+Invoker functions need appropriate function, table and sequence rights; commerce entry helpers revoke PUBLIC execution. Review `operations/*grants.sql`, `ops/commerce_role_grants.sql` and `ops/commerce_stock_read_grants.sql` with actual existing roles. Appsmith identity helpers normalize/record operator email/name; they do not implement application authentication or complete row-level authorization.
 
 ## Sources and validation
 

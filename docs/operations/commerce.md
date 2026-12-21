@@ -65,6 +65,14 @@ Shared inventory uses reviewed specification pools and a selected owner. Keep gr
 
 Lot status decides which treatment pool a heat-treated Lot belongs to: a mapping for **Sterilized** stock counts Sterilized (or Sealed) Lots and a mapping for **Pasteurized** stock counts Pasteurized Lots. A reviewed [treatment correction](cultivation.md#correct-historical-treatment-status) moves a Lot between those pools when inventory is next read. Before correcting Lots, check in **Inventory & Commerce Mapping** which mapping covers the corrected status. If none does, the Lots appear in the unmapped review list rather than in any listing. A correction refuses reserved, assigned and dispatched Lots, and never creates products, activates mappings, publishes listings or changes ERPNext. Stock reaches WooCommerce only through the existing reviewed publication.
 
+The RootedOps stock publisher reads the inventory snapshot directly as the reviewed commerce worker role. After `ops/commerce_role_grants.sql`, grant that role the read-only snapshot tables as the schema owner:
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -v worker_role="$WORKER_ROLE" -f schema/pgsql/ops/commerce_stock_read_grants.sql
+```
+
+The grant is read-only and adds no write path; the publisher still changes WooCommerce only through its reviewed publication.
+
 Woo order snapshots and payment/accounting evidence arrive through trusted adapters. A Woo completed flag does not create inventory movement; a refund does not restock a Product. Partial refunds, changed commercial lines, ambiguous mapping and identity drift require review. Keep outstanding holds and assignments while diagnosing a failed worker.
 
 ## Legacy and financial boundaries
