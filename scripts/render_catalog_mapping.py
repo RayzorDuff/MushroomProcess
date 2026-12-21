@@ -564,7 +564,9 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 6
 
         # Steps 5-7: create new ERPNext + WooCommerce products.
-        info('txtCatCreateStatus', 'CatalogMapping.createChecklist()', row, 8, 0, 64)
+        # Only for a mapping that can still request new products (its button has the same rule).
+        show_when(info('txtCatCreateStatus', 'CatalogMapping.createChecklist()', row, 8, 0, 64),
+                  'CatalogMapping.relevant("request_creation")')
         row += 9
 
         inp_title = mk('input', 'inpNewTitle', row, 6, 0, 20, label='Public Title (ERP)', labelText='Public Title (ERP)', onTextChanged='', onSubmit='')
@@ -733,9 +735,67 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.append(chk_pub_remote)
         row += 7
 
+        def spacer(name, top):
+            widget = mk('text', name, top, 1, 0, 64, text='')
+            widget['rootedopsSpacer'] = True
+            return widget
+        row += anchor_hidden_bands(widgets, spacer)
+        for widget in widgets:
+            widget.pop('rootedopsSpacer', None)
         root['children'] = widgets
         root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)
         configure_page_load(app, layout, state, PAGE_NAME, 'CatalogMapping.loadCatalog', 'qCatalogList')
+
+
+def anchor_hidden_bands(widgets, make_spacer):
+    """Keep layout aligned when Appsmith collapses hidden widgets in view mode.
+
+    In view mode Appsmith removes the space of an invisible widget, and widgets
+    below it in the same columns move up; widgets under visible neighbours stay.
+    A band with one conditionally hidden widget would therefore shift only part
+    of the content below it (for example half of a filter row). After every
+    vertical band (widgets whose rows overlap) that contains a widget with a
+    bound ``isVisible``, a full-width, always-visible, empty one-row spacer is
+    inserted and the content below is moved down one row, so content below a
+    band can only move as a whole. Returns the number of spacers added.
+    """
+    def hideable(widget):
+        return isinstance(widget.get('isVisible'), str) and '{{' in widget['isVisible']
+
+    added = 0
+    position = 0
+    while True:
+        ordered = sorted(widgets, key=lambda w: (w['topRow'], w['leftColumn']))
+        bands, current = [], None
+        for widget in ordered:
+            if current and widget['topRow'] < current['bottom']:
+                current['members'].append(widget)
+                current['bottom'] = max(current['bottom'], widget['bottomRow'])
+            else:
+                current = {'top': widget['topRow'], 'bottom': widget['bottomRow'], 'members': [widget]}
+                bands.append(current)
+        target = None
+        for index, band in enumerate(bands[:-1]):
+            if band['bottom'] <= position:
+                continue
+            following = bands[index + 1]
+            # A following band that starts with an always-visible full-width widget anchors itself.
+            anchored = any(w.get('rootedopsSpacer') or (not hideable(w) and w['leftColumn'] == 0 and
+                                                        w['rightColumn'] == 64 and w['topRow'] == following['top'])
+                           for w in following['members'])
+            if any(hideable(w) for w in band['members']) and not anchored:
+                target = band
+                break
+        if target is None:
+            return added
+        at = target['bottom']
+        for widget in widgets:
+            if widget['topRow'] >= at:
+                height = widget['bottomRow'] - widget['topRow']
+                place(widget, widget['topRow'] + 1, height, widget['leftColumn'], widget['rightColumn'])
+        added += 1
+        widgets.append(make_spacer(f'spcCatBand{added:02d}', at))
+        position = at + 1
 
 
 def render_catalog_mapping(original):

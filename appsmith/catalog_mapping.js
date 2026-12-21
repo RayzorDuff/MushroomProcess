@@ -1156,7 +1156,9 @@ export default {
     const q = state.request;
     if (q?.progress?.outstanding) parts.push(`Refresh ${q.trigger === 'operator' ? 'requested' + (q.requested_by ? ' by ' + q.requested_by : '') : 'scheduled'}: ${q.progress.label}`);
     if (state.last_failure) parts.push(`Last refresh failed ${this.formatTime(state.last_failure.failed_at)}: ${state.last_failure.error || 'no detail'}. The previous list stays in use; choose Refresh Item Groups to try again.`);
-    if (state.automation && state.automation.state !== 'active') parts.push(state.automation.label);
+    // The processing status line at the top already shows the full automation label; point to it.
+    if (state.automation && state.automation.state === 'failing') parts.push('Automatic refresh is failing; see the processing status at the top.');
+    else if (state.automation && state.automation.state !== 'active') parts.push('Automatic refresh is not running; see the processing status at the top.');
     return parts.join(' ');
   },
   itemGroupRefreshIssue() {

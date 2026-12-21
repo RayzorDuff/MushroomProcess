@@ -971,7 +971,10 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(!lifecycleReason.includes('Activate') && !lifecycleReason.includes('Pause'));
   const reasonWidget = pageWidgets.find(w => w.widgetName === 'txtCatLifecycleReason');
   const disableWidget = pageWidgets.find(w => w.widgetName === 'btnCatDisable');
-  assert.strictEqual(reasonWidget.topRow, disableWidget.bottomRow + 1, 'lifecycle reason sits directly below its buttons');
+  // Directly below the buttons, allowing one layout spacer row (spcCatBand*) in between.
+  const spacerBetween = pageWidgets.some(w => w.widgetName.startsWith('spcCatBand') &&
+    w.topRow >= disableWidget.bottomRow && w.bottomRow <= reasonWidget.topRow);
+  assert.strictEqual(reasonWidget.topRow, disableWidget.bottomRow + 1 + (spacerBetween ? 1 : 0), 'lifecycle reason sits directly below its buttons');
   assert(visibleSet().has('txtCatLifecycleReason'));
   ctx.chkConfirmLiveImpact.isChecked = true;
   ctx.inpCatReason.text = 'Seasonal';

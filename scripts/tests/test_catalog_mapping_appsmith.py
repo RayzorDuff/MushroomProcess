@@ -165,6 +165,29 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         page = next(p for p in self.app['pageList'] if p['publishedPage']['name'] == 'Inventory - Commerce Mapping')
         return {w['widgetName']: w for w in page[state]['layouts'][0]['dsl']['children']}
 
+    def test_hidden_widgets_never_shift_part_of_a_row(self):
+        # Appsmith collapses hidden widgets in view mode and moves only the widgets
+        # beneath them; every band holding a conditionally visible widget must be
+        # followed by an always-visible full-width anchor so content moves as a whole.
+        def hideable(w):
+            return isinstance(w.get('isVisible'), str) and '{{' in w['isVisible']
+        for state in ('publishedPage', 'unpublishedPage'):
+            widgets = sorted(self._widgets(state).values(), key=lambda w: (w['topRow'], w['leftColumn']))
+            bands = []
+            for w in widgets:
+                if bands and w['topRow'] < bands[-1]['bottom']:
+                    bands[-1]['members'].append(w)
+                    bands[-1]['bottom'] = max(bands[-1]['bottom'], w['bottomRow'])
+                else:
+                    bands.append({'top': w['topRow'], 'bottom': w['bottomRow'], 'members': [w]})
+            for band, following in zip(bands, bands[1:]):
+                if not any(hideable(w) for w in band['members']):
+                    continue
+                anchors = [w for w in following['members'] if not hideable(w) and w['leftColumn'] == 0
+                           and w['rightColumn'] == 64 and w['topRow'] == following['top']]
+                self.assertTrue(anchors, f"{state}: no full-width anchor after band at row {band['top']} "
+                                         f"({[w['widgetName'] for w in band['members']]})")
+
     def test_no_two_widgets_overlap(self):
         for state in ('publishedPage', 'unpublishedPage'):
             widgets = list(self._widgets(state).values())
@@ -445,7 +468,12 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
                 self.assertIn(f'CatalogMapping.groupReason("{group}")', w[reason]['text'], reason)
                 self.assertIn(f'!!CatalogMapping.groupReason("{group}")', w[reason]['isVisible'], reason)
                 # Adjacent: on the same rows as one of its buttons, or directly below the group.
-                gap = min(abs(w[reason]['topRow'] - w[b]['bottomRow'] - 1) if w[reason]['topRow'] > w[b]['topRow']
+                # A one-row layout spacer (spcCatBand*, see anchor_hidden_bands) may sit between them.
+                spacer_rows = {x['topRow'] for name, x in w.items() if name.startswith('spcCatBand')}
+                def below_gap(b):
+                    gap = w[reason]['topRow'] - w[b]['bottomRow'] - 1
+                    return gap - 1 if gap >= 1 and (w[b]['bottomRow'] in spacer_rows or w[b]['bottomRow'] + 1 in spacer_rows) else gap
+                gap = min(abs(below_gap(b)) if w[reason]['topRow'] > w[b]['topRow']
                           else abs(w[reason]['topRow'] - w[b]['topRow']) for b in buttons)
                 self.assertLessEqual(gap, 1, f'{reason} is not beside its buttons')
                 for b in buttons:
