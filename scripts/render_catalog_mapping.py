@@ -241,31 +241,62 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.append(nav)
         row += 6
 
-        banner = mk('text', 'txtCatalogSummary', row, 6, 0, 64)
-        bind_js(banner, 'text', 'CatalogMapping.summaryBanner()')
-        widgets.append(banner)
-        row += 7
+        # Text bound to page logic can grow with the data: it scrolls instead of clipping.
+        def info(name, expression, top, height, left, right):
+            widget = mk('text', name, top, height, left, right, overflow='SCROLL')
+            bind_js(widget, 'text', expression)
+            widgets.append(widget)
+            return widget
+
+        # Normal view vs admin view (presentation only; see CatalogMapping.adminView).
+        admin = 'CatalogMapping.adminView()'
+
+        def show_when(widget, expression, admin_only=False):
+            bind_js(widget, 'isVisible', f'{admin} && {expression}' if admin_only else expression)
+
+        def action_buttons(specs, spans, top, admin_actions=()):
+            for (wname, label, act), (left_c, right_c) in zip(specs, spans):
+                btn = mk('button', wname, top, 5, left_c, right_c, text=label)
+                bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
+                bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
+                bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
+                show_when(btn, f'CatalogMapping.relevant("{act}")', act in admin_actions)
+                widgets.append(btn)
+
+        # Why a button group is unavailable, placed directly beside that group.
+        def group_reason(name, group, top, height, left, right, admin_only=False):
+            widget = info(name, f'CatalogMapping.groupReason("{group}")', top, height, left, right)
+            show_when(widget, f'!!CatalogMapping.groupReason("{group}")', admin_only)
+            return widget
+
+        info('txtCatalogSummary', 'CatalogMapping.summaryBanner()', row, 7, 0, 64)
+        row += 8
 
         # Automatic processing (MushroomProcess 099): status only; n8n runs the requests.
-        automation = mk('text', 'txtCatalogAutomation', row, 5, 0, 52)
-        bind_js(automation, 'text', 'CatalogMapping.automationText()')
+        info('txtCatalogAutomation', 'CatalogMapping.automationText()', row, 6, 0, 52)
         btn_status = mk('button', 'btnCatRefreshStatus', row, 5, 52, 64, text='Refresh Status',
                         tooltip='Reload request status without changing the selected mapping')
         bind_js(btn_status, 'onClick', 'CatalogMapping.refreshStatus()', 'dynamicTriggerPathList')
-        widgets.extend([automation, btn_status])
-        row += 6
+        widgets.append(btn_status)
+        row += 7
 
-        for i, (wname, label, vname) in enumerate([
-            ('btnViewMappings', 'Inventory Mappings', 'mappings'),
-            ('btnViewUnmapped', 'Unmapped Inventory', 'unmapped'),
-            ('btnViewActivity', 'Synchronization & Activity', 'activity'),
-        ]):
-            btn = mk('button', wname, row, 5, i * 16, (i + 1) * 16, text=label)
+        for wname, label, vname, (left_c, right_c) in (
+            ('btnViewMappings', 'Inventory Mappings', 'mappings', (0, 14)),
+            ('btnViewUnmapped', 'Unmapped Inventory', 'unmapped', (14, 28)),
+            ('btnViewActivity', 'Synchronization & Activity', 'activity', (28, 42)),
+        ):
+            btn = mk('button', wname, row, 5, left_c, right_c, text=label)
             bind_js(btn, 'onClick', f'CatalogMapping.switchView("{vname}")', 'dynamicTriggerPathList')
+            if vname == 'activity':
+                bind_js(btn, 'isVisible', admin)
             widgets.append(btn)
-        btn_refresh = mk('button', 'btnCatalogRefresh', row, 5, 48, 64, text='Refresh')
+        # Store-backed and persisted, so the chosen view survives a page refresh.
+        chk_admin = mk('checkbox', 'chkCatAdminView', row, 5, 42, 54, label='View Admin Options')
+        bind_js(chk_admin, 'defaultCheckedState', 'CatalogMapping.adminView()')
+        bind_js(chk_admin, 'onCheckChange', 'CatalogMapping.setAdminView(chkCatAdminView.isChecked)', 'dynamicTriggerPathList')
+        btn_refresh = mk('button', 'btnCatalogRefresh', row, 5, 54, 64, text='Refresh')
         bind_js(btn_refresh, 'onClick', 'CatalogMapping.refresh()', 'dynamicTriggerPathList')
-        widgets.append(btn_refresh)
+        widgets.extend([chk_admin, btn_refresh])
         row += 6
 
         # Search and filter bar
@@ -347,12 +378,12 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
 
         row += 29
 
-        # View 3: Synchronization & Activity
+        # View 3: Synchronization & Activity (raw audit history; admin view only)
         tbl_act = mk('table', 'tblCatalogActivity', row, 28, 0, 64, multiRowSelection=False,
                      defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_act, ACTIVITY_COLUMNS)
         bind_js(tbl_act, 'tableData', 'CatalogMapping.activityRows()')
-        bind_js(tbl_act, 'isVisible', 'CatalogMapping.view() === "activity"')
+        show_when(tbl_act, 'CatalogMapping.view() === "activity"', admin_only=True)
         widgets.append(tbl_act)
         row += 29
 
@@ -371,15 +402,16 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                      defaultSelectedRowIndex=-1, isLoading=False)
         tables(tbl_req, REQUEST_COLUMNS, hidden=('request_id',))
         bind_js(tbl_req, 'tableData', 'CatalogMapping.requestRows()')
-        bind_js(tbl_req, 'isVisible', 'CatalogMapping.view() === "activity"')
+        show_when(tbl_req, 'CatalogMapping.view() === "activity"', admin_only=True)
         widgets.append(tbl_req)
         row += 17
 
         # Selected mapping details & direct links (public page only once published)
-        txt_sel = mk('text', 'txtCatalogSelected', row, 9, 0, 64)
-        bind_js(txt_sel, 'text', 'CatalogMapping.selectedDetail()')
-        widgets.append(txt_sel)
-        row += 10
+        info('txtCatalogSelected', 'CatalogMapping.selectedDetail()', row, 12, 0, 64)
+        row += 13
+        # Declared, pending and verified state per track.
+        info('txtCatalogState', 'CatalogMapping.stateText()', row, 11, 0, 64)
+        row += 12
 
         five_spans = [(0, 13), (13, 26), (26, 39), (39, 52), (52, 64)]
         six_spans = [(0, 11), (11, 22), (22, 33), (33, 43), (43, 54), (54, 64)]
@@ -421,14 +453,19 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         # Current stage, next action and outstanding requirements (server readiness).
         # One line per readiness track: identity, content, price, tax, visibility,
         # publication, activation and storefront availability are separate.
-        txt_flow = mk('text', 'txtCatalogWorkflow', row, 12, 0, 64)
-        bind_js(txt_flow, 'text', 'CatalogMapping.workflowText()')
-        widgets.append(txt_flow)
-        row += 13
-        txt_stage = mk('text', 'txtCatalogStage', row, 9, 0, 64)
-        bind_js(txt_stage, 'text', 'CatalogMapping.stageText()')
-        widgets.append(txt_stage)
-        row += 10
+        info('txtCatalogWorkflow', 'CatalogMapping.workflowText()', row, 22, 0, 64)
+        row += 23
+        info('txtCatalogStage', 'CatalogMapping.stageText()', row, 14, 0, 64)
+        row += 15
+
+        # An operation the situation needs is only in the admin view: one line and a direct way to show it.
+        hint = info('txtCatAdminHint', 'CatalogMapping.adminHint()', row, 5, 0, 50)
+        show_when(hint, '!!CatalogMapping.adminHint()')
+        btn_hint = mk('button', 'btnCatShowAdmin', row, 5, 50, 64, text='Show admin option')
+        bind_js(btn_hint, 'onClick', 'CatalogMapping.revealAdmin()', 'dynamicTriggerPathList')
+        show_when(btn_hint, '!!CatalogMapping.adminHint()')
+        widgets.append(btn_hint)
+        row += 6
 
         inp_reason = mk('input', 'inpCatReason', row, 6, 0, 36, label='Operator Review Reason', labelText='Operator Review Reason',
                         defaultText='', onTextChanged='', onSubmit='')
@@ -440,21 +477,12 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
 
         # Advisory items do not block activation but must be acknowledged; the
         # acknowledgement is recorded in the mapping history.
-        txt_adv = mk('text', 'txtCatAdvisories', row, 6, 0, 40)
-        bind_js(txt_adv, 'text', 'CatalogMapping.advisorySummary()')
-        chk_ack = mk('checkbox', 'chkAckAdvisories', row, 6, 40, 64,
+        info('txtCatAdvisories', 'CatalogMapping.advisorySummary()', row, 8, 0, 40)
+        chk_ack = mk('checkbox', 'chkAckAdvisories', row, 8, 40, 64,
                      label='I reviewed and acknowledge the advisory items (recorded with the activation)',
                      defaultCheckedState=False, onCheckChange='')
-        widgets.extend([txt_adv, chk_ack])
-        row += 7
-
-        def action_buttons(specs, spans):
-            for (wname, label, act), (left_c, right_c) in zip(specs, spans):
-                btn = mk('button', wname, row, 5, left_c, right_c, text=label)
-                bind_js(btn, 'onClick', f'CatalogMapping.run("{act}")', 'dynamicTriggerPathList')
-                bind_js(btn, 'isDisabled', f'!!CatalogMapping.issue("{act}")')
-                bind_js(btn, 'tooltip', f'CatalogMapping.issue("{act}")')
-                widgets.append(btn)
+        widgets.append(chk_ack)
+        row += 9
 
         action_buttons([
             ('btnCatActivate', 'Activate Mapping', 'activate'),
@@ -462,19 +490,23 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             ('btnCatResume', 'Resume Sync', 'resume_sync'),
             ('btnCatDisable', 'Disable Sellability', 'disable'),
             ('btnCatReenable', 'Re-enable Mapping', 'reenable'),
-        ], five_spans)
+        ], five_spans, row, admin_actions=('pause_sync', 'resume_sync'))
+        row += 6
+        group_reason('txtCatLifecycleReason', 'lifecycle', row, 5, 0, 64)
         row += 6
 
         # A mapping that never reached WooCommerce cannot have its shutdown
-        # confirmed by the stock readback; clear it with evidence instead.
-        chk_local = mk('checkbox', 'chkConfirmLocalOnly', row, 5, 0, 40,
+        # confirmed by the stock readback; clear it with evidence instead (admin view).
+        chk_local = mk('checkbox', 'chkConfirmLocalOnly', row, 6, 0, 28,
                        label='I confirm this mapping never reached ERPNext or WooCommerce (evidence above)',
                        defaultCheckedState=False, onCheckChange='')
+        show_when(chk_local, 'CatalogMapping.relevant("reconcile_local_disable")', admin_only=True)
         widgets.append(chk_local)
         action_buttons([
             ('btnCatClearShutdown', 'Clear Stale Shutdown', 'reconcile_local_disable'),
-        ], [(40, 64)])
-        row += 6
+        ], [(28, 40)], row, admin_actions=('reconcile_local_disable',))
+        group_reason('txtCatShutdownReason', 'shutdown', row, 6, 40, 64, admin_only=True)
+        row += 7
 
         # Steps 1-4: specification, preview and local draft.
         spec_title = mk('text', 'txtCatalogSpecTitle', row, 4, 0, 64,
@@ -508,32 +540,32 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         inp_site = mk('input', 'inpEditSiteKey', row, 6, 12, 24, label='Ledger Site Key', labelText='Ledger Site Key', onTextChanged='', onSubmit='')
         bind_js(inp_site, 'defaultText', 'CatalogMapping.selectedMapping()?.site_key || "danks.store"')
         chk_dup = mk('checkbox', 'chkAllowDuplicateDraft', row, 6, 24, 44,
-                     label='Create another draft for a specification that already has one (reason required)',
+                     label='Create another draft for this specification (reason required)',
                      defaultCheckedState=False, onCheckChange='')
+        show_when(chk_dup, 'CatalogMapping.relevant("allow_duplicate_draft")', admin_only=True)
         chk_abandon = mk('checkbox', 'chkConfirmAbandon', row, 6, 44, 64,
                          label='Abandon this unlinked draft (history is kept)',
                          defaultCheckedState=False, onCheckChange='')
+        show_when(chk_abandon, 'CatalogMapping.relevant("abandon_draft")', admin_only=True)
         widgets.extend([sel_prov, inp_site, chk_dup, chk_abandon])
         row += 7
 
-        txt_prev = mk('text', 'txtCatalogPreview', row, 5, 0, 64)
-        bind_js(txt_prev, 'text', 'CatalogMapping.previewSummary()')
-        widgets.append(txt_prev)
-        row += 6
+        info('txtCatalogPreview', 'CatalogMapping.previewSummary()', row, 6, 0, 64)
+        row += 7
 
         action_buttons([
             ('btnCatPreview', 'Preview Inventory', 'preview'),
             ('btnCatCreateDraft', 'Create Draft', 'create_draft'),
             ('btnCatUpdateDraft', 'Save Draft Edit', 'update_draft'),
             ('btnCatAbandon', 'Abandon Draft', 'abandon_draft'),
-        ], five_spans[:4])
+        ], five_spans[:4], row, admin_actions=('abandon_draft',))
+        row += 6
+        group_reason('txtCatDraftReason', 'draft', row, 5, 0, 64)
         row += 6
 
         # Steps 5-7: create new ERPNext + WooCommerce products.
-        txt_create = mk('text', 'txtCatCreateStatus', row, 6, 0, 64)
-        bind_js(txt_create, 'text', 'CatalogMapping.createChecklist()')
-        widgets.append(txt_create)
-        row += 7
+        info('txtCatCreateStatus', 'CatalogMapping.createChecklist()', row, 8, 0, 64)
+        row += 9
 
         inp_title = mk('input', 'inpNewTitle', row, 6, 0, 20, label='Public Title (ERP)', labelText='Public Title (ERP)', onTextChanged='', onSubmit='')
         bind_js(inp_title, 'defaultText', 'CatalogMapping.suggestedTitle()')
@@ -549,16 +581,15 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.extend([inp_title, inp_cat, inp_price, inp_cur, inp_uom])
         row += 7
 
-        txt_groups = mk('text', 'txtCatItemGroups', row, 5, 0, 36)
-        bind_js(txt_groups, 'text', 'CatalogMapping.itemGroupText()')
+        info('txtCatItemGroups', 'CatalogMapping.itemGroupText()', row, 6, 0, 36)
         chk_group = mk('checkbox', 'chkConfirmItemGroup', row, 5, 36, 54,
                        label='I confirm this ERPNext Item Group', defaultCheckedState=False, onCheckChange='')
         btn_groups = mk('button', 'btnCatRefreshItemGroups', row, 5, 54, 64, text='Refresh Item Groups')
         bind_js(btn_groups, 'onClick', 'CatalogMapping.requestItemGroupRefresh()', 'dynamicTriggerPathList')
         bind_js(btn_groups, 'isDisabled', '!!CatalogMapping.itemGroupRefreshIssue()')
         bind_js(btn_groups, 'tooltip', 'CatalogMapping.itemGroupRefreshIssue() || "Ask for a fresh read-only Item Group list from ERPNext"')
-        widgets.extend([txt_groups, chk_group, btn_groups])
-        row += 6
+        widgets.extend([chk_group, btn_groups])
+        row += 7
 
         inp_nsku = mk('input', 'inpNewSku', row, 6, 0, 16, label='SKU override (optional)', labelText='SKU override (optional)', defaultText='', onTextChanged='', onSubmit='')
         bind_js(inp_nsku, 'placeholderText', 'CatalogMapping.readiness()?.identity?.suggested_sku || "Generated from item, strain and mapping"')
@@ -576,24 +607,23 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             ('btnCatRequestNew', 'Request New ERP + Woo Drafts', 'request_creation'),
             ('btnCatRetryRequest', 'Retry Failed Request', 'retry_request'),
             ('btnCatCancelRequest', 'Cancel Request', 'cancel_request'),
-        ], [(0, 17), (17, 31), (31, 43)])
-        chk_remote = mk('checkbox', 'chkConfirmRemoteReviewed', row, 5, 43, 64,
+        ], [(0, 17), (17, 31), (31, 43)], row, admin_actions=('retry_request', 'cancel_request'))
+        chk_remote = mk('checkbox', 'chkConfirmRemoteReviewed', row, 6, 43, 64,
                         label='I checked ERPNext and Woo for the reserved SKU (stopped reconciliation only)',
                         defaultCheckedState=False, onCheckChange='')
+        show_when(chk_remote, 'CatalogMapping.relevant("confirm_remote_reviewed")', admin_only=True)
         widgets.append(chk_remote)
+        row += 7
+        group_reason('txtCatRequestReason', 'request', row, 5, 0, 64)
         row += 6
 
         # Persistent request feedback: last submission and live request status.
-        txt_feedback = mk('text', 'txtCatRequestFeedback', row, 6, 0, 64)
-        bind_js(txt_feedback, 'text', 'CatalogMapping.requestFeedbackText()')
-        widgets.append(txt_feedback)
-        row += 7
+        info('txtCatRequestFeedback', 'CatalogMapping.requestFeedbackText()', row, 8, 0, 64)
+        row += 9
 
         # Separate workflow: link products that already exist, then verify them remotely.
-        txt_link = mk('text', 'txtCatLinkStatus', row, 5, 0, 64)
-        bind_js(txt_link, 'text', 'CatalogMapping.linkChecklist()')
-        widgets.append(txt_link)
-        row += 6
+        info('txtCatLinkStatus', 'CatalogMapping.linkChecklist()', row, 7, 0, 64)
+        row += 8
 
         inp_sku = mk('input', 'inpEditSku', row, 6, 0, 12, label='Existing SKU', labelText='Existing SKU', onTextChanged='', onSubmit='')
         bind_js(inp_sku, 'defaultText', 'CatalogMapping.selectedMapping()?.external_sku || ""')
@@ -610,43 +640,40 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
 
         action_buttons([
             ('btnCatLinkExisting', 'Save Link + Request Verification', 'request_link_verification'),
-        ], [(0, 22)])
+        ], [(0, 22)], row)
         chk_skey = mk('checkbox', 'chkConfirmSourceKeyWrite', row, 5, 22, 64,
                       label='Write the canonical source key to the Woo product if it has none',
                       defaultCheckedState=False, onCheckChange='')
         widgets.append(chk_skey)
         row += 6
+        group_reason('txtCatLinkReason', 'link', row, 4, 0, 64)
+        row += 5
 
         tax_title = mk('text', 'txtCatalogComplianceTitle', row, 4, 0, 64, text='Commercial Compliance (tax classification)')
         widgets.append(tax_title)
         row += 5
-        tax_info = mk('text', 'txtCatalogTaxStatus', row, 7, 0, 42)
-        bind_js(tax_info, 'text', 'CatalogMapping.taxStatusText()')
+        info('txtCatalogTaxStatus', 'CatalogMapping.taxStatusText()', row, 7, 0, 42)
         review_tax = mk('button', 'btnCatalogReviewTax', row, 5, 42, 56, text='Review in ERPNext')
         bind_js(review_tax, 'onClick', 'CatalogMapping.openLink("erp_item_url")', 'dynamicTriggerPathList')
         bind_js(review_tax, 'isDisabled', '!CatalogMapping.selectedMapping()?.links?.erp_item_url')
         refresh_tax = mk('button', 'btnCatalogRefreshTax', row, 5, 56, 64, text='Refresh')
         bind_js(refresh_tax, 'onClick', 'CatalogMapping.loadTaxStatus()', 'dynamicTriggerPathList')
-        widgets.extend([tax_info, review_tax, refresh_tax])
+        widgets.extend([review_tax, refresh_tax])
         row += 8
-        eligibility = mk('text', 'txtCatalogGeoEligibility', row, 4, 0, 64)
-        bind_js(eligibility, 'text', 'CatalogMapping.geoStatusText()')
-        widgets.append(eligibility)
+        info('txtCatalogGeoEligibility', 'CatalogMapping.geoStatusText()', row, 4, 0, 64)
         row += 5
 
         # Storefront visibility: intent is independent of lifecycle and stock.
         vis_title = mk('text', 'txtCatalogVisibilityTitle', row, 4, 0, 64, text='Storefront Visibility')
         widgets.append(vis_title)
         row += 5
-        vis_info = mk('text', 'txtCatalogVisibility', row, 8, 0, 64)
-        bind_js(vis_info, 'text', 'CatalogMapping.visibilityText()')
-        widgets.append(vis_info)
-        row += 9
-        sel_vis = mk('select', 'selEditVisibility', row, 6, 0, 16, label='WooCommerce Catalog Visibility',
+        info('txtCatalogVisibility', 'CatalogMapping.visibilityText()', row, 10, 0, 64)
+        row += 11
+        sel_vis = mk('select', 'selEditVisibility', row, 7, 0, 16, label='WooCommerce Catalog Visibility',
                      labelText='WooCommerce Catalog Visibility', onOptionChange='',
                      sourceData=json.dumps(VISIBILITY_OPTIONS))
         bind_js(sel_vis, 'defaultOptionValue', 'CatalogMapping.selectedVisibility()?.intended_visibility || ""')
-        chk_vis = mk('checkbox', 'chkConfirmVisibility', row, 6, 16, 40,
+        chk_vis = mk('checkbox', 'chkConfirmVisibility', row, 7, 16, 40,
                      label='I reviewed this storefront visibility change, including every variation of the same Woo parent product',
                      defaultCheckedState=False, onCheckChange='')
         widgets.extend([sel_vis, chk_vis])
@@ -658,49 +685,53 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             bind_js(btn, 'onClick', f'CatalogMapping.runVisibility("{act}")', 'dynamicTriggerPathList')
             bind_js(btn, 'isDisabled', f'!!CatalogMapping.visibilityIssue("{act}")')
             bind_js(btn, 'tooltip', f'CatalogMapping.visibilityIssue("{act}")')
+            show_when(btn, f'CatalogMapping.relevant("{act}")')
             widgets.append(btn)
         btn_copy = mk('button', 'btnCatCopyPurchaseLink', row, 6, 56, 64, text='Copy Purchase Link')
         bind_js(btn_copy, 'onClick', 'CatalogMapping.copyPurchaseLink()', 'dynamicTriggerPathList')
         bind_js(btn_copy, 'isDisabled', '!CatalogMapping.selectedVisibility()?.purchase_url')
         bind_js(btn_copy, 'tooltip', 'CatalogMapping.selectedVisibility()?.purchase_url_issue || "Copy the direct add-to-cart link"')
         widgets.append(btn_copy)
-        row += 7
-        chk_vis_remote = mk('checkbox', 'chkConfirmVisRemoteReviewed', row, 5, 0, 48,
-                            label='I checked the catalog visibility in WooCommerce (only to cancel a change whose reconciliation stopped)',
+        row += 8
+        group_reason('txtCatVisibilityReason', 'visibility', row, 6, 0, 30)
+        chk_vis_remote = mk('checkbox', 'chkConfirmVisRemoteReviewed', row, 6, 30, 50,
+                            label='I checked the catalog visibility in WooCommerce (stopped reconciliation only)',
                             defaultCheckedState=False, onCheckChange='')
-        btn_cancel_vis = mk('button', 'btnCatCancelVisibility', row, 5, 48, 64, text='Cancel Visibility Change')
+        show_when(chk_vis_remote, 'CatalogMapping.relevant("confirm_vis_remote_reviewed")', admin_only=True)
+        btn_cancel_vis = mk('button', 'btnCatCancelVisibility', row, 5, 50, 64, text='Cancel Visibility Change')
         bind_js(btn_cancel_vis, 'onClick', 'CatalogMapping.cancelVisibilityRequest()', 'dynamicTriggerPathList')
         bind_js(btn_cancel_vis, 'isDisabled', '!!CatalogMapping.visibilityCancelIssue()')
         bind_js(btn_cancel_vis, 'tooltip', 'CatalogMapping.visibilityCancelIssue()')
+        show_when(btn_cancel_vis, 'CatalogMapping.relevant("cancel_visibility_request")', admin_only=True)
         widgets.extend([chk_vis_remote, btn_cancel_vis])
-        row += 6
+        row += 7
 
         # Reviewed storefront publication: separate from activation and stock.
         pub_title = mk('text', 'txtCatalogPublicationTitle', row, 4, 0, 64, text='Storefront Publication (reviewed)')
         widgets.append(pub_title)
         row += 5
-        pub_info = mk('text', 'txtCatalogPublication', row, 9, 0, 64)
-        bind_js(pub_info, 'text', 'CatalogMapping.publicationText()')
-        widgets.append(pub_info)
-        row += 10
-        inp_pub_reason = mk('input', 'inpPubReason', row, 6, 0, 28, label='Publication Review Reason',
+        info('txtCatalogPublication', 'CatalogMapping.publicationText()', row, 12, 0, 64)
+        row += 13
+        inp_pub_reason = mk('input', 'inpPubReason', row, 7, 0, 28, label='Publication Review Reason',
                             labelText='Publication Review Reason', defaultText='', onTextChanged='', onSubmit='')
-        chk_pub = mk('checkbox', 'chkConfirmPublication', row, 6, 28, 64,
+        chk_pub = mk('checkbox', 'chkConfirmPublication', row, 7, 28, 64,
                      label='I reviewed the ERPNext content and SEO, price, tax and visibility; publish this product in WooCommerce',
                      defaultCheckedState=False, onCheckChange='')
         widgets.extend([inp_pub_reason, chk_pub])
-        row += 7
+        row += 8
         action_buttons([
             ('btnCatRequestPublication', 'Request Publication', 'request_publication'),
             ('btnCatEditorialCheck', 'Check Editorial Content', 'request_editorial_check'),
             ('btnCatCancelPublication', 'Cancel Publication Request', 'cancel_publication'),
-        ], [(0, 20), (20, 40), (40, 60)])
+        ], [(0, 20), (20, 40), (40, 60)], row, admin_actions=('cancel_publication',))
         row += 6
-        chk_pub_remote = mk('checkbox', 'chkConfirmPubRemoteReviewed', row, 5, 0, 64,
+        group_reason('txtCatPublicationReason', 'publication', row, 6, 0, 36)
+        chk_pub_remote = mk('checkbox', 'chkConfirmPubRemoteReviewed', row, 6, 36, 64,
                             label='I checked the product in WooCommerce (only to cancel a publication whose reconciliation stopped)',
                             defaultCheckedState=False, onCheckChange='')
+        show_when(chk_pub_remote, 'CatalogMapping.relevant("confirm_pub_remote_reviewed")', admin_only=True)
         widgets.append(chk_pub_remote)
-        row += 6
+        row += 7
 
         root['children'] = widgets
         root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)
