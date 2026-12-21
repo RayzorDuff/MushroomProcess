@@ -737,7 +737,10 @@ confirmations and readiness blockers are always shown.
 
 Buttons that do not apply to the selected mapping's state are hidden (for example
 **Activate Mapping** on an active mapping). A button that applies but is not yet
-available is shown disabled, with the reason directly beside its button group. The
+available is shown disabled, with the reason directly beside its button group. Links
+to ERPNext and WooCommerce appear only once the record they open exists; **Public
+Product Page** and **Preview Draft** appear with the WooCommerce product and show why
+they are unavailable as text below them. The
 **State** panel under the selected mapping shows each track (identities, visibility,
 publication, stock) as *Declared* (MushroomProcess intends it), *Pending* (a request
 is queued, processing or uncertain) or *Verified* (confirmed by readback). The
