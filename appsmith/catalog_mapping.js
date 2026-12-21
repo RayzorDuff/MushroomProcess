@@ -947,6 +947,16 @@ export default {
     if (!r) return 'Wait for readiness to load.';
     return r.storefront?.public_url_issue || '';
   },
+  linksReason() {
+    // Reasons for the storefront link buttons, shown beside them (only once a Woo product exists).
+    if (!this.selectedMapping()?.links?.woo_admin_edit_url) return '';
+    const parts = [];
+    const pub = this.publicPageIssue();
+    const preview = this.previewIssue();
+    if (pub) parts.push(`Public Product Page: ${pub}`);
+    if (preview) parts.push(`Preview Draft: ${preview}`);
+    return parts.join(' · ');
+  },
   previewIssue() {
     const r = this.readiness();
     if (!r) return 'Wait for readiness to load.';
@@ -1140,7 +1150,7 @@ export default {
     if (appsmith.store.catalog_item_groups_error) return appsmith.store.catalog_item_groups_error;
     const g = appsmith.store.catalog_item_groups;
     if (!g) return 'ERPNext Item Groups: not loaded yet. Choose Refresh Status.';
-    const refresh = this.itemGroupRefreshText(g.refresh);
+    const refresh = this.itemGroupRefreshText(g.refresh, g.observed_at);
     if (!g.available) return ['ERPNext Item Groups: unavailable. ' + (g.message || ''), refresh].filter(Boolean).join(' ');
     const when = this.formatTime(g.observed_at);
     const parts = [`ERPNext Item Groups: ${(g.groups || []).length} leaf groups, last refreshed from ERPNext ${when}` + (g.observed_by ? ` by ${g.observed_by}` : '') + '.'];
@@ -1150,12 +1160,14 @@ export default {
     parts.push('Confirm the selection before requesting new products.');
     return parts.join(' ');
   },
-  itemGroupRefreshText(state) {
+  itemGroupRefreshText(state, observedAt) {
     if (!state) return '';
+    // A failure older than the list currently in use was superseded by a later successful refresh.
+    const superseded = (f) => observedAt && f?.failed_at && new Date(observedAt) >= new Date(f.failed_at);
     const parts = [];
     const q = state.request;
     if (q?.progress?.outstanding) parts.push(`Refresh ${q.trigger === 'operator' ? 'requested' + (q.requested_by ? ' by ' + q.requested_by : '') : 'scheduled'}: ${q.progress.label}`);
-    if (state.last_failure) parts.push(`Last refresh failed ${this.formatTime(state.last_failure.failed_at)}: ${state.last_failure.error || 'no detail'}. The previous list stays in use; choose Refresh Item Groups to try again.`);
+    if (state.last_failure && !superseded(state.last_failure)) parts.push(`Last refresh failed ${this.formatTime(state.last_failure.failed_at)}: ${state.last_failure.error || 'no detail'}. The previous list stays in use; choose Refresh Item Groups to try again.`);
     // The processing status line at the top already shows the full automation label; point to it.
     if (state.automation && state.automation.state === 'failing') parts.push('Automatic refresh is failing; see the processing status at the top.');
     else if (state.automation && state.automation.state !== 'active') parts.push('Automatic refresh is not running; see the processing status at the top.');

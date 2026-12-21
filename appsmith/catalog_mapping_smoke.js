@@ -705,6 +705,9 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   // Draft products: the public page is disabled with the reason; the preview opens instead.
   assert(CatalogMapping.publicPageIssue().includes('returns "not found"'));
   assert.strictEqual(CatalogMapping.previewIssue(), '');
+  // The reason is shown as text beside the storefront link buttons, naming only the unavailable one.
+  assert(CatalogMapping.linksReason().startsWith('Public Product Page: '));
+  assert(!CatalogMapping.linksReason().includes('Preview Draft'));
   CatalogMapping.openLink('woo_preview_url');
   assert.strictEqual(navigated[navigated.length - 1].url, 'https://dankmushrooms.net/?post_type=product&p=5101&preview=true');
   // Activation requires acknowledging the advisory items, which are sent with the request.
@@ -852,6 +855,16 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(CatalogMapping.itemGroupText().includes('Refresh requested by op@example.test: Submitted'));
   assert.strictEqual(CatalogMapping.itemGroupRefreshIssue(), 'An Item Group refresh is already queued.');
   assert(CatalogMapping.outstandingRequests().includes('item_groups'));
+  // A failure older than the list in use was superseded by a later successful refresh (test3 finding):
+  // a new queued request must not bring it back.
+  itemGroupState = { ...itemGroupState, observed_at: '2026-12-20T14:00:00Z', refresh: { ...itemGroupState.refresh,
+    last_failure: { failed_at: '2026-12-20T13:00:00Z', error: 'HTTP 401: UNAUTHORIZED' } } };
+  await CatalogMapping.loadItemGroups();
+  assert(!CatalogMapping.itemGroupText().includes('Last refresh failed'), 'superseded failure is not shown');
+  assert(CatalogMapping.itemGroupText().includes('Refresh requested by op@example.test'));
+  itemGroupState = { ...itemGroupState, observed_at: '2026-12-17T09:00:00Z' };
+  await CatalogMapping.loadItemGroups();
+  assert(CatalogMapping.itemGroupText().includes('Last refresh failed 2026-12-20 13:00 UTC: HTTP 401'), 'newer failure stays visible');
   await CatalogMapping.stopAutoRefresh(false);
 
   // 21. Normal view and admin view (presentation only), evaluated from the exported isVisible bindings.

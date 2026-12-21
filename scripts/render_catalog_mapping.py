@@ -425,6 +425,8 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             btn = mk('button', wname, row, 5, left_c, right_c, text=label)
             bind_js(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
             bind_js(btn, 'isDisabled', f'!CatalogMapping.selectedMapping()?.links?.{lkey}')
+            # Shown only when its target exists (no unavailable link buttons).
+            bind_js(btn, 'isVisible', f'!!CatalogMapping.selectedMapping()?.links?.{lkey}')
             widgets.append(btn)
         for (left_c, right_c), (wname, label, lkey, issue) in zip(six_spans[4:], [
             ('btnLinkWooPublic', 'Public Product Page', 'woo_public_url', 'publicPageIssue'),
@@ -434,8 +436,13 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             bind_js(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
             bind_js(btn, 'isDisabled', f'!!CatalogMapping.{issue}()')
             bind_js(btn, 'tooltip', f'CatalogMapping.{issue}()')
+            # Once a WooCommerce product exists, shown with the reason beside it while unavailable.
+            bind_js(btn, 'isVisible', '!!CatalogMapping.selectedMapping()?.links?.woo_admin_edit_url')
             widgets.append(btn)
         row += 6
+        links_reason = info('txtCatLinksReason', 'CatalogMapping.linksReason()', row, 4, 0, 64)
+        bind_js(links_reason, 'isVisible', '!!CatalogMapping.linksReason()')
+        row += 5
 
         # Physical unit drill-down table (eligible & excluded units with reasons)
         tbl_drill = mk('table', 'tblCatalogDrilldown', row, 24, 0, 64, multiRowSelection=False,

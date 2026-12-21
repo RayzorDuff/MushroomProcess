@@ -372,6 +372,13 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             self.assertIn('previewIssue()', w['btnLinkWooPreview']['isDisabled'])
             for name in ('btnLinkErpItem', 'btnLinkErpContent', 'btnLinkErpMapping', 'btnLinkWooAdmin'):
                 self.assertIn('links?.', w[name]['isDisabled'], name)
+                self.assertIn('links?.', w[name]['isVisible'], name)
+            # Storefront links appear once a Woo product exists; their reasons sit directly below.
+            for name in ('btnLinkWooPublic', 'btnLinkWooPreview'):
+                self.assertIn('woo_admin_edit_url', w[name]['isVisible'], name)
+            self.assertIn('linksReason()', w['txtCatLinksReason']['text'])
+            self.assertGreaterEqual(w['txtCatLinksReason']['topRow'], w['btnLinkWooPublic']['bottomRow'])
+            self.assertLessEqual(w['txtCatLinksReason']['topRow'] - w['btnLinkWooPublic']['bottomRow'], 2)
         js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
         self.assertIn('r.workflow.map(', js)
         self.assertIn("packet.acknowledged_warnings = chkAckAdvisories.isChecked", js)
