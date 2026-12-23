@@ -510,6 +510,28 @@ exist. Never restore an old whole database over live inventory to undo this feat
 
 Verify actual Appsmith import/browser navigation, installed Woo API compatibility, isolated restore, physical 4 × 6 barcode output and Zebra regression. Native PostgreSQL lifecycle/concurrency and synthetic renderer tests do not establish those gates. Carrier account, OAuth, payment arrangement, Labels/Payments privileges and TEM/production approval are separate. Automated pickup and tracking polling are not included.
 
+### Carton selection and USPS Ground Advantage Cubic
+
+Choose a carton that fits the assigned items, required orientation, and protective
+packing. Pack first, then enter the filled parcel's maximum outside length, width,
+height, and total weight. Catalog dimensions can guide carton selection. Save the
+measured parcel values before requesting a quote. If the fit or carton changes,
+update the measurements and obtain fresh approval before purchasing the label.
+
+USPS Ground Advantage Commercial Cubic permits eligible parcels up to 20 lb,
+22 inches along the longest side, and 1 cubic foot across ten tiers. Rolls and tubes
+are excluded. For rigid parcels, USPS floors each outside dimension to a quarter
+inch for the cubic tier calculation. Soft packs use separate measurement rules.
+See [USPS DMM 283 §1.3](https://pe.usps.com/Text/DMM300/283.htm).
+
+The carrier worker currently requests ordinary machinable single-piece pricing.
+Keep `MP_SHIPPING_USPS_RATE_INDICATOR=SP` and
+`MP_SHIPPING_USPS_PROCESSING_CATEGORY=MACHINABLE` in the private RootedOps
+configuration. The worker sends measured dimensions to USPS and binds the label
+request to the approved quote. Cubic selection would require separate verification
+of account eligibility, exact USPS pricing and label request behavior, and postage
+reconciliation in TEM. Keep carton-fit checks and any cubic estimates local.
+
 ## USPS carrier adapter (TEM staging)
 
 Manual shipment recording remains independent of USPS. Reuse an approved developer application and private credentials without changing Woo checkout rates. Default Access supports quote development; label purchases and cancellations require additional API privileges and confirmed payment arrangements. Use the [RootedOps commerce guide](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md) for credential-presence inventory when available. Do not expose keys in Appsmith, logs or issue comments.

@@ -67,6 +67,23 @@ class Tests(unittest.TestCase):
             with self.assertRaises(RateSelectionError):
                 select_single_piece({'rateOptions':options},service,desc)
 
+    def test_unsupported_rate_candidate_never_contacts_usps(self):
+        for overrides in ({'rate_indicator': 'CP'}, {'processing_category': 'NON_MACHINABLE'}):
+            with self.subTest(overrides=overrides):
+                carrier = USPS(self.config | overrides | {'address_validation_enabled': True}, send=self.http)
+                with self.assertRaisesRegex(RateSelectionError, 'single-piece'):
+                    carrier.quote(self.box)
+                self.assertEqual(self.http.requests, [])
+
+    def test_measured_dimensions_are_preserved_in_quote_and_purchase(self):
+        self.box['details'].update(length='12.37', width='9.12', height='7.24')
+        self.box['quote'] = self.carrier.quote(self.box)
+        self.carrier.purchase(self.box)
+        pricing = next(payload for _, url, _, payload in self.http.requests if '/prices/' in url)
+        label = self.http.requests[-1][3]['packageDescription']
+        for dimensions in (pricing, label):
+            self.assertEqual([dimensions[key] for key in ('length', 'width', 'height')], [12.37, 9.12, 7.24])
+
     def test_three_services_and_measurements(self):
         for service in ['USPS_GROUND_ADVANTAGE','PRIORITY_MAIL','PRIORITY_MAIL_EXPRESS']:
             self.box['details']['service']=service
