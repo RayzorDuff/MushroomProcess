@@ -4,6 +4,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Fix **Change box method** in Shipment Preparation (#127). The confirming click was ignored because Appsmith had reset the selected method after the prompt; it now uses the method that the prompt named.
 - Publish a product with one action (#145, RootedOps #235, migration 105). **Publish & Activate Product** in Inventory & Commerce Mapping takes the inventory, title and descriptions, price, visibility and tax classification once, then creates or verifies the products, publishes, activates and waits for the storefront readback. It works for new products and linked drafts, shows each step, and continues after a failure without repeating completed work. The individual operations are now under **Advanced Administration**.
 - Choose the ERPNext tax classification in Inventory & Commerce Mapping (#145, migration 105). The choices, the current classification and the review history come from ERPNext, and the operator is recorded there as the reviewer. An unclassified product, an unavailable ERPNext and checkout tax enforcement are shown as different things; nothing is preselected.
 - Recognise content that WooCommerce stores with different HTML (#145, migration 105). A formatted description no longer stops publication reconciliation or shows as drift when only the markup was cleaned; lost or changed text still does. The page shows the last verified state separately from the latest check.

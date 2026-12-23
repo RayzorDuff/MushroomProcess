@@ -105,8 +105,12 @@ async function main() {
   selOperationalMethod.selectedOptionValue = 'pickup';
   await shipping.run('change_method', 'preparation');
   assert.equal(calls.length, 2);
+  selOperationalMethod.selectedOptionValue = 'shipping';  // Appsmith resets the selector after the prompt
+  assert.equal(shipping.issue('change_method', 'preparation'), '');
   await shipping.run('change_method', 'preparation');
   assert.equal(calls[2].method, 'pickup');
+  selOperationalMethod.selectedOptionValue = shipping.box().method;
+  assert.match(shipping.issue('change_method', 'preparation'), /different operational method/);
   assert.equal(calls[2].expected_method, 'shipping');
   assert.equal(calls[2].id, shipping.box().id);
   assert.equal(calls[2].reason, 'Synthetic reason');
