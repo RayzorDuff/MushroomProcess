@@ -22,6 +22,9 @@ SELECT format('GRANT SELECT ON public.ecommerce, public.products, public.lots, p
 SELECT format('GRANT INSERT, UPDATE, DELETE ON public.mp_commerce_orders, public.mp_commerce_reservations,
  public.mp_commerce_events, public.mp_commerce_payment_matches, public.mp_commerce_erp_links TO %I', :'worker_role') \gexec
 SELECT format('GRANT UPDATE ON public.mp_commerce_packages, public.mp_commerce_shipment_delivery TO %I', :'worker_role') \gexec
+-- Read by mp_commerce_ingest since migration 077 when a partly fulfilled order changes.
+SELECT format('GRANT SELECT ON public.mp_catalog_mappings TO %I', :'worker_role')
+ WHERE to_regclass('public.mp_catalog_mappings') IS NOT NULL \gexec
 SELECT format('GRANT DELETE ON public.mp_commerce_picks, public.mp_commerce_lot_picks TO %I', :'worker_role') \gexec
 SELECT format('GRANT USAGE ON SEQUENCE public.mp_commerce_inventory_revision TO %I', :'worker_role') \gexec
 SELECT format('GRANT EXECUTE ON FUNCTION public.mp_commerce_ingest(jsonb), public.mp_commerce_match_payment(jsonb),

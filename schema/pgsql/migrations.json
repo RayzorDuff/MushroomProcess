@@ -719,6 +719,36 @@
       ]
     },
     {
+      "id": "103_order_completion",
+      "kind": "migration",
+      "path": "schema/pgsql/103_order_completion.sql",
+      "sha256": "0b0bd505f1d72a247ae87a23b58651b5a9e0137ff82857e6fe419b553425c6c7",
+      "released": false,
+      "requires": [
+        "102_manual_shipment_correction"
+      ]
+    },
+    {
+      "id": "104_stock_publisher",
+      "kind": "migration",
+      "path": "schema/pgsql/104_stock_publisher.sql",
+      "sha256": "de2014d2fd59d620deff34d62c8947cbf05f783573f8bb26392b1a9f55ff5246",
+      "released": false,
+      "requires": [
+        "103_order_completion"
+      ]
+    },
+    {
+      "id": "105_publish_and_activate",
+      "kind": "migration",
+      "path": "schema/pgsql/105_publish_and_activate.sql",
+      "sha256": "578aeedcb49ee9a881ed7ac69fa66f0c168d1da125d333ad7867edbf38e8af74",
+      "released": false,
+      "requires": [
+        "104_stock_publisher"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",

@@ -192,6 +192,68 @@ grants that function to the roles that can already execute `mp_shipping_action`.
 restore without privileges, rerun the shipping grants. Boxes saved earlier with another
 carrier are unchanged and can be corrected in the shipping pages.
 
+### Order completion status (103)
+
+`103_order_completion.sql` requires 102. It adds the evidence check for orders that need no
+payment and an audited completion record. It changes no order and completes nothing.
+**Delivery and Completion** shows the status to the roles that can already open the shipping
+pages; without the migration the page works and reports the status as unavailable.
+
+The RootedOps notifications login needs three functions. Apply the grants as the migration
+owner before activating automatic completion in RootedOps:
+
+```bash
+psql -v ON_ERROR_STOP=1 -v notifications_role=<login> -f schema/pgsql/ops/commerce_completion_grants.sql
+```
+
+The migration also lets every role that can admit orders read `mp_catalog_mappings`. Admission
+has read that table since migration 077 when an order that is not completely fulfilled changes,
+but `ops/commerce_role_grants.sql` did not include it, so a worker with only the maintained
+grants retried such a change and then dropped it. After the upgrade, check the order inbox for
+changes that stopped with `target_error` and replay them.
+
+After a restore without privileges, rerun this file, `ops/commerce_role_grants.sql` and the
+shipping grants. To roll back, disable the RootedOps completion policy and restore the previous Appsmith export; the
+tables and functions can stay.
+
+### Stock publisher identity (104)
+
+`104_stock_publisher.sql` requires 103. It adds `mp_stock_publisher(jsonb)`, the only function the
+RootedOps stock publisher login may execute. The function reads the reviewed cohort and the stock of
+mapped products, allocates a publication revision, and records the stock and visibility that
+WooCommerce showed afterwards. It cannot admit orders, record payments, change fulfillment or
+physical inventory, or use the other actions of the catalog workers. The login is restricted but not
+read-only.
+
+RootedOps creates the login `mp_stock_publisher`, stores its credential and checks it with
+`scripts/provision_stock_publisher.py`, which runs
+`schema/pgsql/operations/104_stock_publisher_provision.sql`. Provisioning removes every other grant
+the login received and stops when it can still do more, including through `PUBLIC` or another role.
+`scripts/deploy_latest_migrations.sh` repeats that check after each upgrade once the login exists.
+
+After a restore without privileges, run the RootedOps tool again. To roll back, stop the publisher
+and drop the login; the function can stay. `ops/commerce_stock_read_grants.sql` remains only for a
+publisher that still uses the order worker's login.
+
+### Publish and activate (105)
+
+`105_publish_and_activate.sql` requires 099 and 104. It adds the single operator action behind
+**Publish & Activate Product**, the ERPNext tax classification choices and readbacks, and a comparison
+that accepts the HTML WooCommerce stores for the same content. It changes no mapping, price,
+classification or order, and starts nothing by itself. The individual catalog operations keep working.
+
+Install these together, with catalog processing and the stock publisher paused: this migration, the
+RootedOps release with the matching workers and ERPNext commerce app, and the Appsmith export. The
+workers use actions that exist only from 105, and the new page needs both. RootedOps
+`docs/operations/commerce.md` has the deployment steps.
+
+An operator who classifies products needs an enabled ERPNext user with the same email address and the
+role Accounts Manager or System Manager. ERPNext records that person as the reviewer.
+
+A publication whose reconciliation stopped before the upgrade is kept. Select the product and choose
+**Check WooCommerce Again**. To roll back, restore the previous Appsmith export and RootedOps release.
+Cancel publications that are still in progress first; the tables and functions can stay.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

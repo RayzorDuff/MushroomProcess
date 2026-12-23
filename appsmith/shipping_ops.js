@@ -37,6 +37,12 @@ export default {
     const selection = appsmith.store.shipping_selected_box;
     return selection?.scope === this.scope() ? selection.id : appsmith.URL?.queryParams?.box_id || '';
   },
+  // Appsmith resets the selector to the box's method when the confirmation is stored, so the
+  // confirming click uses the method that the prompt named.
+  wantedMethod(box) {
+    const chosen = selOperationalMethod.selectedOptionValue, pending = appsmith.store.shipping_method_confirmation;
+    return chosen === box.method && pending?.box_id === box.id && pending.until >= Date.now() ? pending.method : chosen;
+  },
   box() {
     return this.boxes().find(box => box.id === this.selectedBoxId()) || {};
   },
@@ -232,7 +238,8 @@ export default {
     if (action === 'add_units') return draft ? this.selectionIssue(true) : 'Open an unpurchased draft box with no pending print.';
     if (action === 'change_method') {
       if (!draft) return 'Open an unpurchased draft box with no pending print.';
-      if (!selOperationalMethod.selectedOptionValue || box.method === selOperationalMethod.selectedOptionValue) {
+      const method = this.wantedMethod(box);
+      if (!method || box.method === method) {
         return 'Choose a different operational method.';
       }
       return this.reasonIssue();
@@ -743,7 +750,7 @@ export default {
       return this.action('internal_label', {kind: action === 'local_label' ? 'local_delivery' : 'test'});
     }
     if (action === 'change_method') {
-      const box = this.box(), method = selOperationalMethod.selectedOptionValue;
+      const box = this.box(), method = this.wantedMethod(box);
       const reason = inpShipNote.text.trim();
       const context = this.context();
       const target = {id: box.id, site_key: context.site_key, external_order_id: box.external_order_id || context.order_id,
@@ -751,7 +758,7 @@ export default {
       const key = JSON.stringify([this.scope(), target]);
       const pending = appsmith.store.shipping_method_confirmation;
       if (pending?.key !== key || pending.until < Date.now()) {
-        await storeValue('shipping_method_confirmation', {key, until: Date.now() + 30000}, false);
+        await storeValue('shipping_method_confirmation', {key, box_id: box.id, method, until: Date.now() + 30000}, false);
         return showAlert('Order #' + box.external_order_id + ' · ' + box.reference + ' — change ' +
           this.words(box.method) + ' to ' + this.words(method) + '? Click Change box method again within 30 seconds to confirm.', 'warning');
       }

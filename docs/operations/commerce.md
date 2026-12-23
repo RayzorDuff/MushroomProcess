@@ -59,7 +59,7 @@ Pause zero-balance processing for investigation and preserve receipt evidence.
 
 ## Maintain catalogs and availability
 
-Maintain reviewed ERP Item/SKU and MP ecommerce mappings before enabling publication. A MushroomProcess Item alone cannot identify every sellable strain/packaging variant. Use **Inventory & Commerce Mapping** to map an inventory specification and then either [create new ERPNext and WooCommerce draft products](#create-a-new-product) or link products that already exist. ERPNext remains the authority for content, price and tax review; MushroomProcess remains the authority for physical inventory.
+Maintain reviewed ERP Item/SKU and MP ecommerce mappings before enabling publication. A MushroomProcess Item alone cannot identify every sellable strain/packaging variant. Use **Inventory & Commerce Mapping** to map an inventory specification and then either [create new ERPNext and WooCommerce draft products](#publish-and-activate-a-product) or link products that already exist. ERPNext remains the authority for content, price and tax review; MushroomProcess remains the authority for physical inventory.
 
 Shared inventory uses reviewed specification pools and a selected owner. Keep gross physical counts, ledger reservations, legacy holds and published provider stock distinct. The current Ecwid compatibility path uses initialized finite-stock readback and durable delta receipts. Do not reset its baseline after sales, resend uncertain deltas or enable an old absolute-stock writer beside it. Unknown provider outcome requires reconciliation against its existing receipt. Switching a pool owner is a guarded reviewed operation, not an operator stock adjustment.
 
@@ -130,6 +130,15 @@ The old and new values, reason and operator are kept in the box audit.
 
 Purchased USPS labels cannot be corrected. A number for which the carrier has
 already reported scans needs an administrator's review.
+
+### Check automatic completion of $0 orders
+
+An order that needs no payment is completed in WooCommerce without further action when
+its ERPNext invoice, reservation, delivery or collection of every unit and both shipment
+updates are recorded. RootedOps does this only while its reviewed completion policy is
+active. In Delivery and Completion, select **Show costs, activity and sync** to see the
+status and what a waiting order still needs. **Needs review** means an administrator must
+look at the order; repeating the shipping action does not help.
 
 ### Prepare and label a box
 
@@ -744,41 +753,79 @@ or altering the `058`/`059` shared-pool inventory functions.
   activation; `editorial_sync_mode` defaults to `staging_draft_only` and reports
   observed canonical-versus-channel drift read-only.
 
-#### Normal view and admin options
+#### Publish and activate a product
 
-The page opens in the normal view, which shows the controls for everyday product
-work. Check **View Admin Options** (beside the view buttons) to also show the
-exceptional operations; the choice is remembered when the page is refreshed:
+**Publish & Activate Product** is the ordinary way to sell a product. It works for a new product
+and for a draft that is already linked to ERPNext and WooCommerce.
 
-- **Pause Sync Only** and **Resume Sync**;
-- **Clear Stale Shutdown** and its evidence confirmation;
-- **Retry Failed Request**, **Cancel Request**, **Cancel Publication Request** and
-  **Cancel Visibility Change**, with their "I checked … in WooCommerce" confirmations
-  for stopped reconciliation;
-- **Create another draft** for a specification that already has a draft;
-- **Abandon Draft** and its confirmation;
-- the **Synchronization & Activity** view (raw mapping history and request list).
+1. Choose the inventory. For a new product, select a row in **Unmapped Inventory** and choose **Start
+   New Product from Selected Inventory**, or choose **New Product** and pick the inventory item. For an
+   existing product, select its row in **Inventory Mappings**.
+2. For a new product, enter the title, ERPNext Item Group and descriptions. A blank line starts a new
+   paragraph. ERPNext keeps this content; later changes are made there.
+3. Enter the price, storefront visibility and tax classification.
+4. Check the approval of the title and description. If the page lists points under *To decide*, read
+   them and accept them, or correct their cause.
+5. Choose **Publish & Activate Product**. If something is missing, the text below the button names it.
 
-When the selected mapping needs one of these (for example, a request whose
-reconciliation stopped, a failed request, a stale shutdown or paused synchronization),
-the normal view shows a one-line explanation under the readiness panel and a **Show
-admin option** button that turns the admin options on and says where the control is.
-Admin options change only what is shown: every action keeps the same reviews,
-confirmations and server-side checks, and access is unchanged. Review reasons,
-live-impact confirmation, advisory acknowledgement, publication and visibility
-confirmations and readiness blockers are always shown.
+*Accepted* means that the request was stored. Automatic processing then works through six steps, and
+the page refreshes while it runs. Only the last step, *Available to customers*, means that customers can buy
+the product: it is active, published and has stock that was read back from WooCommerce.
 
-Buttons that do not apply to the selected mapping's state are hidden (for example
-**Activate Mapping** on an active mapping). A button that applies but is not yet
-available is shown disabled, with the reason directly beside its button group. Links
-to ERPNext and WooCommerce appear only once the record they open exists; **Public
-Product Page** and **Preview Draft** appear with the WooCommerce product and show why
-they are unavailable as text below them. The
-**State** panel under the selected mapping shows each track (identities, visibility,
-publication, stock) as *Declared* (MushroomProcess intends it), *Pending* (a request
-is queued, processing or uncertain) or *Verified* (confirmed by readback). The
-automatic processing line reports whether processing is active, idle, failing or not
-running even when no mapping is selected.
+| Status | What to do |
+| --- | --- |
+| Processing, Waiting | Nothing. The text says what it waits for, for example ERPNext or stock |
+| Your decision is needed | Approve or correct what is named, then choose the button again |
+| Stopped | Correct the cause that is shown, then choose the button again. Completed steps are not repeated |
+| Active, no stock | Nothing. It becomes available when sellable stock is added |
+| Expired | The product was not active after seven days. Review the inputs and submit again |
+
+Submitting twice does not create a second product. An existing draft for the same inventory is reused;
+if there are several, select the right one. **Cancel Publication** withdraws steps that have not
+started and leaves completed ones as they are. When price in ERPNext and WooCommerce differ, the page
+asks you to correct the wrong one; it never picks one.
+
+*Technical readiness* covers identities, stock and open requests. *Commercial readiness* covers content,
+price, classification and publication. **Check WooCommerce Again** appears when automatic checks of a
+publication stopped. It reads the product and writes nothing that is already correct. Your own
+publication then continues from there. *Last verified* is the last state
+that matched; *Latest check* is what WooCommerce showed most recently, with the difference.
+
+WooCommerce removes some markup from descriptions when it saves them. The page reports this and treats
+the content as equal when the text, links, images and formatting are the same.
+
+##### Tax classification
+
+The list comes from ERPNext and includes classifications added there later; **Refresh Lists** loads it again.
+The text below shows what ERPNext returned: the classification, its effective date and reviewer.
+*Not classified*, *not read yet* and *ERPNext not available* are different states. The page never
+chooses a classification itself.
+
+**Save Classification** records a review in ERPNext in your name, effective today, and reads it back.
+If the product already has a review from today, the correction takes effect tomorrow. Saving the same
+classification again changes nothing. You need an ERPNext user with your email address and the role
+Accounts Manager or System Manager. Other effective dates and the full history are in ERPNext under
+**Item > Commerce > Tax Classification**.
+
+A classification is not a tax exemption. The last line says whether checkout enforces it.
+
+#### Advanced Administration
+
+Check **Advanced Administration** (beside the view buttons) to show the individual operations below the
+ordinary section. The choice is remembered. Use them for troubleshooting, reconciliation and
+exceptions: editing or linking a draft, separate creation, visibility, publication and activation,
+pausing, disabling or re-enabling a mapping, cancelling or retrying a request, clearing a stale
+shutdown, and the raw history in **Synchronization & Activity**. The sections below describe them.
+
+When the selected product needs one of these operations, the ordinary view explains it in one line and
+offers **Show Advanced**. The switch changes only what is shown. Every operation keeps its own review,
+confirmation and server-side checks, and access is unchanged.
+
+Buttons that do not apply to the selected mapping are hidden. A button that applies but is not yet
+available is disabled, with the reason beside its group. **Public Product Page** and **Preview Draft**
+show why they are unavailable as text below them. The **State** panel shows each track as *Declared*
+(MushroomProcess intends it), *Pending* (a request is open) or *Verified* (confirmed by readback). The
+automatic processing line reports whether processing is active, idle, failing or not running.
 
 #### What a specification sells
 
@@ -795,7 +842,9 @@ Lots without a supported status are listed in **Unmapped Inventory** as
 *unsupported lot status*. They are not counted with Products and cannot be mapped
 until their status is corrected in inventory.
 
-#### Create a new product
+#### Create a new product step by step (Advanced Administration)
+
+Use this only when the single action above does not fit.
 
 The page shows a product workflow checklist and a readiness panel for the selected
 mapping. Each line of the checklist is a separate track, marked ✓ done, ▶ ready,
@@ -824,7 +873,7 @@ prerequisites pass, and the missing items are shown as text beside each button g
 
 1. **Select an unmapped specification.** In **Unmapped Inventory**, select the row and
    choose **Inspect Physical Units** to see eligible and excluded units with reasons.
-2. Choose **Start New Product Draft from Selected Spec**. Nothing is selected in the
+2. Choose **Start New Product from Selected Inventory**. Nothing is selected in the
    mappings table while the new draft is prepared.
 3. Choose **Preview Inventory**. The preview names the specification it evaluated, its
    eligible Products and Lots, and any active mapping or draft that already covers it.
@@ -833,7 +882,7 @@ prerequisites pass, and the missing items are shown as text beside each button g
    response is lost and you choose **Create Draft** again, the same request is
    recognised and the existing draft is selected instead of creating a second one.
    When a draft already covers the specification, select that draft instead. To
-   create another deliberately, choose **Show admin option**, check **Create another
+   create another deliberately, choose **Show Advanced**, check **Create another
    draft** and enter a reason.
 5. **Enter product information** under *Create New ERPNext + WooCommerce Products*:
    public title (defaults to the ERP title, or item and strain), reviewed price (a
@@ -849,7 +898,7 @@ prerequisites pass, and the missing items are shown as text beside each button g
    and says when it is unavailable. The page preselects the group used by this mapping,
    by other products of the same inventory item, or most often on the channel. Check
    **I confirm this ERPNext Item Group**. If the group you need is missing (for example
-   it was just added in ERPNext) or the list is stale, choose **Refresh Item Groups**;
+   it was just added in ERPNext) or the list is stale, choose **Refresh Lists**;
    the list updates within about five minutes. MushroomProcess refuses a group that is
    not in the latest list.
 6. Choose **Request New ERP + Woo Drafts**. MushroomProcess reserves the identities
@@ -890,7 +939,7 @@ prerequisites pass, and the missing items are shown as text beside each button g
     content is Draft*); correct it and request again. If WooCommerce's response is lost,
     automatic reconciliation reads the product back on the following runs. After five attempts without a
     definite answer, the section reports that reconciliation stopped: check the product in
-    WooCommerce, choose **Show admin option**, check **I checked the product in WooCommerce** and choose **Cancel
+    WooCommerce, choose **Show Advanced**, check **I checked the product in WooCommerce** and choose **Cancel
     Publication Request**, then request again if needed. **Check Editorial Content** queues
     a read-only comparison at any time.
 14. **Activate** once *Activate mapping* is ▶. Activation is refused while any blocking
@@ -916,12 +965,12 @@ reserved on the draft when the request is queued and stay the same on every retr
 
 | Panel shows | Meaning and action |
 | --- | --- |
-| Submitted / Queued | Automatic processing picks it up on its next run (about every minute). **Cancel Request** (admin options) withdraws it while it is still queued. |
+| Submitted / Queued | Automatic processing picks it up on its next run (about every minute). **Cancel Request** (Advanced Administration) withdraws it while it is still queued. |
 | Processing now | Wait; the page updates itself. |
 | Retry scheduled (attempt n of 5) | A response was lost or processing was interrupted. Automatic reconciliation searches by source key and SKU and never creates a second product. Do not resubmit. |
 | Queued, but automatic processing is not running | Processing is disabled in this environment or unavailable. The request stays queued and runs when processing resumes; tell the administrator. The banner under the summary shows the same state. |
-| Reconciliation stopped; review ERPNext and Woo | Five automatic attempts gave no definite answer. Search ERPNext and WooCommerce for the reserved SKU and source key. Then, with admin options shown, check the confirmation, enter a reason and choose **Cancel Request**, and either **Retry Failed Request** (it searches before creating) or abandon the draft. |
-| Request failed | Read the error, correct the product information, then show admin options and **Retry Failed Request** (same identities) or abandon the draft. |
+| Reconciliation stopped; review ERPNext and Woo | Five automatic attempts gave no definite answer. Search ERPNext and WooCommerce for the reserved SKU and source key. Then, with Advanced Administration shown, check the confirmation, enter a reason and choose **Cancel Request**, and either **Retry Failed Request** (it searches before creating) or abandon the draft. |
+| Request failed | Read the error, correct the product information, then show Advanced Administration and **Retry Failed Request** (same identities) or abandon the draft. |
 
 New products are created as simple products. To sell a variation, create it in WooCommerce
 and use **Link existing products**.
@@ -942,7 +991,7 @@ WooCommerce.
 
 #### Abandon a duplicate or mistaken draft
 
-**Abandon Draft** (admin options) retires an unlinked draft without deleting it. It requires a reason of
+**Abandon Draft** (Advanced Administration) retires an unlinked draft without deleting it. It requires a reason of
 at least ten characters and confirmation, and is refused for a draft with a WooCommerce
 product, a created or open request, or any order history. The draft keeps its record and
 audit history, is listed as *Abandoned (audit only)* and no longer counts as a draft that
@@ -990,7 +1039,7 @@ Correct it only through the page, never by editing mapping rows or flags:
    never reached WooCommerce* and every local-only evidence item is ✓. Compare the
    mapping with ERPNext and WooCommerce: no Item or product should exist for its title,
    SKU or source key.
-2. Show admin options. Enter a reason of at least ten characters (for example, *Never-linked draft; stale
+2. Show Advanced Administration. Enter a reason of at least ten characters (for example, *Never-linked draft; stale
    shutdown from disable before 097*), check **I confirm this mapping never reached
    ERPNext or WooCommerce** and choose **Clear Stale Shutdown**.
 3. MushroomProcess re-checks the evidence in the same transaction, cancels the
@@ -1026,7 +1075,7 @@ confirmation.
 To create a hidden product sold only through a direct link:
 
 1. Create and preview the draft mapping for the exact inventory specification.
-2. [Create new draft products](#create-a-new-product) with **Storefront Visibility
+2. [Create new draft products](#publish-and-activate-a-product) with **Storefront Visibility
    (declared)** set to *Hidden*, which declares the intent; or link the reviewed
    existing ones, then in **Storefront Visibility** choose **Hidden: direct link
    only**, enter a reason, confirm the review and choose **Save Visibility**.

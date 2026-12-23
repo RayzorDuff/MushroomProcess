@@ -146,6 +146,7 @@ export default {
       if (!Array.isArray(rows)) throw new Error('Invalid package-state response.');
       await storeValue('shipping_delivery_snapshot', {scope, rows}, false);
       await removeValue('shipping_list_error');
+      await this.loadCompletions(scope);
       return rows;
     } catch (error) {
       const detail = error?.message || String(error);
@@ -166,6 +167,59 @@ export default {
   },
   async loadDelivery() {
     return this.refresh();
+  },
+  // Read only. The shipping pages work without it, for example before migration 103 is installed.
+  async loadCompletions(scope) {
+    let rows = [], error = '';
+    try {
+      const result = this.result(await qOrderCompletion.run());
+      rows = Array.isArray(result) ? result : [];
+    } catch (failure) {
+      error = 'Order completion status is unavailable. Shipping is not affected.';
+    }
+    if (scope === this.scope()) await storeValue('order_completion', {scope, rows, error}, false);
+  },
+  completion() {
+    const saved = appsmith.store.order_completion;
+    return saved?.scope === this.scope() ? saved : {rows: [], error: ''};
+  },
+  completionSummary() {
+    return this.completion().error || 'Automatic completion of orders that need no payment. ' +
+      'Waiting orders need no action unless a review is shown.';
+  },
+  completionReason(reason) {
+    const reasons = {
+      order_status_review: 'The WooCommerce order status needs review.',
+      payment_evidence_required: 'This is a paid order. It is completed after the payment review.',
+      unexpected_payment_evidence: 'A payment is recorded for an order that needs none. Review it in ERPNext.',
+      refund_or_dispute_review: 'A refund or dispute is recorded. Review it before completion.',
+      order_totals_review: 'The order total, tax, shipping or currency is not an exact $0.00 USD.',
+      erp_financial_evidence: 'Waiting for the ERPNext order and invoice.',
+      erp_financial_mismatch: 'ERPNext evidence does not match this order. Review the invoice and treatment.',
+      reservation_confirmation: 'Waiting for the reservation confirmation.',
+      delivery_or_collection: 'Waiting for every unit to be delivered or collected.',
+      erp_shipment_acknowledgment: 'Waiting for ERPNext to accept the shipment.',
+      woo_shipment_acknowledgment: 'Waiting for WooCommerce to accept the shipment.',
+      policy_exception: 'Held by a reviewed exception in the completion policy.',
+      policy_treatment: 'The completion policy does not cover this accounting treatment.',
+      policy_not_current: 'The completion policy is not valid today. An administrator must renew it.',
+      policy_order_predates: 'The order is older than the completion policy. An administrator reviews it individually.',
+      woo_package_receipts: 'Waiting for WooCommerce to record every package.',
+      woo_policy_not_ready: 'WooCommerce does not hold the same completion policy yet.',
+      woo_refused: 'WooCommerce refused the completion. An administrator must review it.',
+      woo_partial_completion: 'WooCommerce started a completion that did not finish. An administrator must review it.',
+      completion_conflict: 'WooCommerce holds a different completion record. An administrator must review it.'
+    };
+    return reason ? reasons[reason] || this.words(reason) : '';
+  },
+  completionRows() {
+    const states = {waiting: 'Waiting', authorized: 'Completing', completed: 'Completed', review: 'Needs review'};
+    return this.completion().rows.map(row => ({
+      order_id: row.order_id,
+      state: states[row.state] || this.words(row.state),
+      reason: this.completionReason(row.reason),
+      updated_at: row.updated_at
+    }));
   },
   reasonIssue(box = this.box(), kind = 'note') {
     if (inpShipNote.text?.trim()) return '';

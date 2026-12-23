@@ -249,6 +249,9 @@ class NativeShippingExport(unittest.TestCase):
                 self.assertIn(f'public.mp_shipping_{fn}(',d['actionConfiguration']['body'])
                 if fn in ('action','correct_manual') or query=='qFulfillmentStage':
                     self.assertEqual(d['runBehaviour'],'MANUAL')
+        completion=actions['Delivery and Completion_qOrderCompletion']['unpublishedAction']
+        self.assertEqual((completion['datasource']['name'],completion['runBehaviour']),(SHIPPING_DATASOURCE,'MANUAL'))
+        self.assertIn('public.mp_commerce_completion_status(',completion['actionConfiguration']['body'])
         stage_sources = {
             'Shipment Preparation': 'shipping_ops.js',
             'Carrier Pickup': 'shipping_carrier_ops.js',

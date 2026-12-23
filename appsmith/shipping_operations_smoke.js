@@ -105,8 +105,12 @@ async function main() {
   selOperationalMethod.selectedOptionValue = 'pickup';
   await shipping.run('change_method', 'preparation');
   assert.equal(calls.length, 2);
+  selOperationalMethod.selectedOptionValue = 'shipping';  // Appsmith resets the selector after the prompt
+  assert.equal(shipping.issue('change_method', 'preparation'), '');
   await shipping.run('change_method', 'preparation');
   assert.equal(calls[2].method, 'pickup');
+  selOperationalMethod.selectedOptionValue = shipping.box().method;
+  assert.match(shipping.issue('change_method', 'preparation'), /different operational method/);
   assert.equal(calls[2].expected_method, 'shipping');
   assert.equal(calls[2].id, shipping.box().id);
   assert.equal(calls[2].reason, 'Synthetic reason');
@@ -319,7 +323,18 @@ async function main() {
   // Delivery & Completion retains facility scope and distinguishes carrier event time vs recorded-at time
   const deliveryOps = load('shipping_delivery_ops.js');
   global.ShippingOps = deliveryOps;
+  // Completion status is read-only administrator information. A missing function never stops shipping.
+  global.qOrderCompletion = {run: async () => { throw new Error('function does not exist'); }};
   await deliveryOps.loadDelivery();
+  assert.match(deliveryOps.completionSummary(), /status is unavailable. Shipping is not affected/);
+  assert.deepEqual(deliveryOps.completionRows(), []);
+  qOrderCompletion.run = async () => [{result: [
+    {order_id: '44', state: 'waiting', reason: 'delivery_or_collection', updated_at: '2026-12-23T10:00:00Z'},
+    {order_id: '45', state: 'review', reason: 'a_new_reason', updated_at: '2026-12-23T10:00:00Z'}]}];
+  await deliveryOps.loadDelivery();
+  assert.match(deliveryOps.completionSummary(), /need no action unless a review is shown/);
+  assert.deepEqual(deliveryOps.completionRows().map(row => [row.order_id, row.state, row.reason]), [
+    ['44', 'Waiting', 'Waiting for every unit to be delivered or collected.'], ['45', 'Needs review', 'A new reason']]);
   assert.match(deliveryOps.scopeSummary(), /Facility queue \(all orders/);
   assert.equal(deliveryOps.boxes('delivery').some(b => b.id === 'box-order-2'), true);
   await deliveryOps.selectBox(boxOrder2, 'delivery');

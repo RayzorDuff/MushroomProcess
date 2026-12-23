@@ -28,6 +28,7 @@ MAPPING_COLUMNS = {
     'woo_identity': 'Woo ID / Variation',
     'erp_item_code': 'ERP Item',
     'display_status': 'State',
+    'publish_display': 'Publish & Activate',
     'identity_display': 'Identities',
     'request_display': 'Latest Request',
     'visibility_display': 'Storefront Visibility',
@@ -291,7 +292,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                 bind_js(btn, 'isVisible', admin)
             widgets.append(btn)
         # Store-backed and persisted, so the chosen view survives a page refresh.
-        chk_admin = mk('checkbox', 'chkCatAdminView', row, 5, 42, 54, label='View Admin Options')
+        chk_admin = mk('checkbox', 'chkCatAdminView', row, 5, 42, 54, label='Advanced Administration')
         bind_js(chk_admin, 'defaultCheckedState', 'CatalogMapping.adminView()')
         bind_js(chk_admin, 'onCheckChange', 'CatalogMapping.setAdminView(chkCatAdminView.isChecked)', 'dynamicTriggerPathList')
         btn_refresh = mk('button', 'btnCatalogRefresh', row, 5, 54, 64, text='Refresh')
@@ -388,7 +389,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 29
 
         # Unmapped quick actions / Activity requests table
-        btn_prefill = mk('button', 'btnPrefillDraft', row, 5, 0, 32, text='Start New Product Draft from Selected Spec')
+        btn_prefill = mk('button', 'btnPrefillDraft', row, 5, 0, 32, text='Start New Product from Selected Inventory')
         bind_js(btn_prefill, 'onClick', 'CatalogMapping.prefillFromUnmapped()', 'dynamicTriggerPathList')
         bind_js(btn_prefill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
         btn_unmap_drill = mk('button', 'btnUnmappedDrilldown', row, 5, 32, 64, text='Inspect Physical Units for Selected Spec')
@@ -406,12 +407,105 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.append(tbl_req)
         row += 17
 
-        # Selected mapping details & direct links (public page only once published)
-        info('txtCatalogSelected', 'CatalogMapping.selectedDetail()', row, 12, 0, 64)
-        row += 13
-        # Declared, pending and verified state per track.
-        info('txtCatalogState', 'CatalogMapping.stateText()', row, 11, 0, 64)
-        row += 12
+        # Publish & Activate Product: the ordinary workflow (MushroomProcess 105).
+        # Business inputs and approvals only; the server runs the technical operations.
+        new_only = 'CatalogMapping.newProduct()'
+        widgets.append(mk('title', 'txtPublishTitle', row, 4, 0, 64, text='Publish & Activate Product'))
+        row += 5
+        info('txtPublishHeading', 'CatalogMapping.publishHeading()', row, 5, 0, 50)
+        btn_new = mk('button', 'btnPubNewProduct', row, 5, 50, 64, text='New Product')
+        bind_js(btn_new, 'onClick', 'CatalogMapping.startNewProduct()', 'dynamicTriggerPathList')
+        widgets.append(btn_new)
+        row += 6
+
+        def select(name, label, top, left, right, source=None, default=None, options=None, visible=None):
+            widget = mk('select', name, top, 6, left, right, label=label, labelText=label, onOptionChange='',
+                        **({'sourceData': json.dumps(options)} if options is not None else {}))
+            if source:
+                bind_js(widget, 'sourceData', source)
+            bind_js(widget, 'defaultOptionValue', default)
+            if visible:
+                show_when(widget, visible)
+            widgets.append(widget)
+
+        def field(name, label, top, height, left, right, default, visible=None, **props):
+            widget = mk('input', name, top, height, left, right, label=label, labelText=label, onTextChanged='', onSubmit='', **props)
+            bind_js(widget, 'defaultText', default)
+            if visible:
+                show_when(widget, visible)
+            widgets.append(widget)
+
+        # Inventory specification: chosen once for a new product; an existing mapping keeps its own.
+        no_mapping = '!CatalogMapping.selectedMapping()'
+        lookup = '[{{label: "{}", value: ""}}].concat((CatalogMapping.data().lookups?.{} || []).map(x => ({{label: {}, value: String(x.id)}})))'
+        select('selPubItem', 'Inventory Item', row, 0, 16, visible=no_mapping,
+               source=lookup.format('Select inventory item', 'items', 'x.name + " (" + x.code + ")"'),
+               default='String(appsmith.store.catalog_draft_prefill?.item_id || "")')
+        select('selPubStrain', 'Strain (optional)', row, 16, 32, visible=no_mapping,
+               source=lookup.format('(None)', 'strains', 'x.name'),
+               default='String(appsmith.store.catalog_draft_prefill?.strain_id || "")')
+        select('selPubStatus', 'Sellable Inventory', row, 32, 48, visible=no_mapping, options=SPEC_STATUS_OPTIONS,
+               default='appsmith.store.catalog_draft_prefill?.status || ""')
+        select('selPubRecipe', 'Recipe (optional)', row, 48, 64, visible=no_mapping,
+               source=lookup.format('(Any)', 'recipes', 'x.name + " (" + x.code + ")"'), default='""')
+        row += 7
+
+        field('inpPubTitle', 'Title', row, 6, 0, 30, 'CatalogMapping.publishDefault("title")', new_only)
+        select('selPubItemGroup', 'ERPNext Item Group', row, 30, 50, source='CatalogMapping.itemGroupOptions()',
+               default='CatalogMapping.publishDefault("item_group")', visible=new_only)
+        field('inpPubWeight', 'Weight (oz, optional)', row, 6, 50, 64, '""', new_only, inputType='NUMBER')
+        row += 7
+        field('inpPubShort', 'Short Description', row, 9, 0, 24, 'CatalogMapping.publishDefault("short_description")', new_only,
+              inputType='MULTI_LINE_TEXT')
+        field('inpPubFull', 'Full Description (blank line starts a paragraph)', row, 9, 24, 64,
+              'CatalogMapping.publishDefault("full_description")', new_only, inputType='MULTI_LINE_TEXT')
+        row += 10
+
+        # Price, visibility and the ERPNext tax classification: the inputs for every product.
+        field('inpPubPrice', 'Price (USD)', row, 6, 0, 12, 'CatalogMapping.publishDefault("price")', inputType='NUMBER')
+        select('selPubVisibility', 'Storefront Visibility', row, 12, 28, options=VISIBILITY_OPTIONS,
+               default='CatalogMapping.publishDefault("visibility")')
+        select('selPubTax', 'Tax Classification', row, 28, 44, source='CatalogMapping.taxOptions()',
+               default='CatalogMapping.savedClassification()')
+
+        def action_button(name, label, top, left, right, call, issue=None, visible=None):
+            btn = mk('button', name, top, 5, left, right, text=label)
+            bind_js(btn, 'onClick', f'CatalogMapping.{call}()', 'dynamicTriggerPathList')
+            if issue:
+                bind_js(btn, 'isDisabled', f'!!CatalogMapping.{issue}()')
+                bind_js(btn, 'tooltip', f'CatalogMapping.{issue}()')
+            if visible:
+                show_when(btn, visible)
+            widgets.append(btn)
+        action_button('btnPubSaveTax', 'Save Classification', row + 1, 44, 54, 'saveClassification', 'saveClassificationIssue',
+                      'CatalogMapping.selectedMapping() !== null')
+        action_button('btnPubRefreshLists', 'Refresh Lists', row + 1, 54, 64, 'requestItemGroupRefresh', 'itemGroupRefreshIssue')
+        row += 7
+        info('txtPubClassification', 'CatalogMapping.classificationText()', row, 9, 0, 64)
+        row += 10
+
+        info('txtPubReview', 'CatalogMapping.publishReviewText()', row, 9, 0, 40)
+        chk_ok = mk('checkbox', 'chkPubApprove', row, 4, 40, 64, label='I approve this title and description for the store',
+                    defaultCheckedState=False, onCheckChange='')
+        show_when(chk_ok, 'CatalogMapping.needsContentApproval()')
+        chk_ack_pub = mk('checkbox', 'chkPubAcknowledge', row + 4, 5, 40, 64, label='I accept the points listed under "To decide"',
+                         defaultCheckedState=False, onCheckChange='')
+        show_when(chk_ack_pub, 'CatalogMapping.publishDecisions("acknowledge").length > 0')
+        widgets.extend([chk_ok, chk_ack_pub])
+        row += 10
+
+        action_button('btnPublishActivate', 'Publish & Activate Product', row, 0, 24, 'publishAndActivate', 'publishIssue')
+        action_button('btnPubCancel', 'Cancel Publication', row, 24, 38, 'cancelPublish', visible='CatalogMapping.publishOpen()')
+        action_button('btnPubCheckAgain', 'Check WooCommerce Again', row, 38, 54, 'recheckPublication', visible='CatalogMapping.canRecheck()')
+        row += 6
+        why = info('txtPubIssue', 'CatalogMapping.publishIssue()', row, 5, 0, 64)
+        show_when(why, '!!CatalogMapping.publishIssue()')
+        row += 6
+        info('txtPubProgress', 'CatalogMapping.publishProgressText()', row, 18, 0, 32)
+        info('txtPubReadiness', 'CatalogMapping.publishReadinessText()', row, 18, 32, 64)
+        row += 19
+
+        # Direct links (public page only once published).
 
         five_spans = [(0, 13), (13, 26), (26, 39), (39, 52), (52, 64)]
         six_spans = [(0, 11), (11, 22), (22, 33), (33, 43), (43, 54), (54, 64)]
@@ -444,6 +538,26 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(links_reason, 'isVisible', '!!CatalogMapping.linksReason()')
         row += 5
 
+        # An operation the situation needs is only in the admin view: one line and a direct way to show it.
+        hint = info('txtCatAdminHint', 'CatalogMapping.adminHint()', row, 5, 0, 50)
+        show_when(hint, '!!CatalogMapping.adminHint()')
+        btn_hint = mk('button', 'btnCatShowAdmin', row, 5, 50, 64, text='Show Advanced')
+        bind_js(btn_hint, 'onClick', 'CatalogMapping.revealAdmin()', 'dynamicTriggerPathList')
+        show_when(btn_hint, '!!CatalogMapping.adminHint()')
+        widgets.append(btn_hint)
+        row += 6
+
+        # Everything below is Advanced Administration: the individual operations with their own
+        # reviews and confirmations, for troubleshooting, reconciliation and exceptions.
+        advanced = len(widgets)
+        widgets.append(mk('title', 'txtAdvancedTitle', row, 4, 0, 64, text='Advanced Administration'))
+        row += 5
+        info('txtCatalogSelected', 'CatalogMapping.selectedDetail()', row, 12, 0, 64)
+        row += 13
+        # Declared, pending and verified state per track.
+        info('txtCatalogState', 'CatalogMapping.stateText()', row, 11, 0, 64)
+        row += 12
+
         # Physical unit drill-down table (eligible & excluded units with reasons)
         tbl_drill = mk('table', 'tblCatalogDrilldown', row, 24, 0, 64, multiRowSelection=False,
                        defaultSelectedRowIndex=-1, isLoading=False)
@@ -464,15 +578,6 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 23
         info('txtCatalogStage', 'CatalogMapping.stageText()', row, 14, 0, 64)
         row += 15
-
-        # An operation the situation needs is only in the admin view: one line and a direct way to show it.
-        hint = info('txtCatAdminHint', 'CatalogMapping.adminHint()', row, 5, 0, 50)
-        show_when(hint, '!!CatalogMapping.adminHint()')
-        btn_hint = mk('button', 'btnCatShowAdmin', row, 5, 50, 64, text='Show admin option')
-        bind_js(btn_hint, 'onClick', 'CatalogMapping.revealAdmin()', 'dynamicTriggerPathList')
-        show_when(btn_hint, '!!CatalogMapping.adminHint()')
-        widgets.append(btn_hint)
-        row += 6
 
         inp_reason = mk('input', 'inpCatReason', row, 6, 0, 36, label='Operator Review Reason', labelText='Operator Review Reason',
                         defaultText='', onTextChanged='', onSubmit='')
@@ -593,10 +698,10 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         info('txtCatItemGroups', 'CatalogMapping.itemGroupText()', row, 6, 0, 36)
         chk_group = mk('checkbox', 'chkConfirmItemGroup', row, 5, 36, 54,
                        label='I confirm this ERPNext Item Group', defaultCheckedState=False, onCheckChange='')
-        btn_groups = mk('button', 'btnCatRefreshItemGroups', row, 5, 54, 64, text='Refresh Item Groups')
+        btn_groups = mk('button', 'btnCatRefreshItemGroups', row, 5, 54, 64, text='Refresh Lists')
         bind_js(btn_groups, 'onClick', 'CatalogMapping.requestItemGroupRefresh()', 'dynamicTriggerPathList')
         bind_js(btn_groups, 'isDisabled', '!!CatalogMapping.itemGroupRefreshIssue()')
-        bind_js(btn_groups, 'tooltip', 'CatalogMapping.itemGroupRefreshIssue() || "Ask for a fresh read-only Item Group list from ERPNext"')
+        bind_js(btn_groups, 'tooltip', 'CatalogMapping.itemGroupRefreshIssue() || "Ask ERPNext for fresh Item Groups and tax classifications"')
         widgets.extend([chk_group, btn_groups])
         row += 7
 
@@ -741,6 +846,16 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         show_when(chk_pub_remote, 'CatalogMapping.relevant("confirm_pub_remote_reviewed")', admin_only=True)
         widgets.append(chk_pub_remote)
         row += 7
+
+        for widget in widgets[advanced:]:
+            if widget['widgetName'] == 'tblCatalogDrilldown':  # also shown for "Inspect Physical Units"
+                show_when(widget, f'{admin} || CatalogMapping.view() === "unmapped"')
+                continue
+            shown = widget.get('isVisible')
+            if not isinstance(shown, str):
+                show_when(widget, admin)
+            elif 'CatalogMapping.adminView()' not in shown:
+                show_when(widget, f'{admin} && ({shown.strip()[2:-2].strip()})')
 
         def spacer(name, top):
             widget = mk('text', name, top, 1, 0, 64, text='')

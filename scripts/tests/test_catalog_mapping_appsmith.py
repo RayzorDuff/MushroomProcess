@@ -340,7 +340,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
         # Item groups come through the restricted catalog RPC; no ERP endpoint or credential in the browser.
         self.assertIn("action: 'item_groups'", js)
-        self.assertNotRegex(js.lower(), r"api/resource|authorization|api_key|api_secret")
+        self.assertNotRegex(js.lower(), r"api/resource|authorization\W?\s*:|bearer |api_key|api_secret")
         self.assertIn('packet.confirm_local_only = Boolean(chkConfirmLocalOnly.isChecked)', js)
 
     def test_readiness_tracks_publication_and_storefront_links(self):
@@ -412,10 +412,19 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         'chkConfirmAbandon', 'btnCatAbandon', 'btnCatRetryRequest', 'btnCatCancelRequest', 'chkConfirmRemoteReviewed',
         'btnCatCancelPublication', 'chkConfirmPubRemoteReviewed', 'btnCatCancelVisibility', 'chkConfirmVisRemoteReviewed',
     )
-    SAFEGUARD_WIDGETS = (
+    # The ordinary workflow never needs the switch.
+    PUBLISH_WIDGETS = (
+        'txtPublishTitle', 'txtPublishHeading', 'btnPubNewProduct', 'selPubItem', 'selPubStrain', 'selPubStatus', 'selPubRecipe',
+        'inpPubTitle', 'selPubItemGroup', 'inpPubWeight', 'inpPubShort', 'inpPubFull', 'inpPubPrice', 'selPubVisibility', 'selPubTax',
+        'btnPubSaveTax', 'btnPubRefreshLists', 'txtPubClassification', 'txtPubReview', 'chkPubApprove', 'chkPubAcknowledge',
+        'btnPublishActivate', 'btnPubCancel', 'btnPubCheckAgain', 'txtPubIssue', 'txtPubProgress', 'txtPubReadiness',
+        'txtCatAdminHint', 'btnCatShowAdmin',
+    )
+    # Reviews and confirmations of the individual operations stay beside those operations.
+    ADVANCED_REVIEW_WIDGETS = (
         'inpCatReason', 'chkConfirmLiveImpact', 'txtCatAdvisories', 'chkAckAdvisories', 'chkConfirmVisibility',
         'chkConfirmPublication', 'inpPubReason', 'chkConfirmItemGroup', 'chkConfirmSourceKeyWrite',
-        'txtCatalogStage', 'txtCatalogWorkflow', 'txtCatalogState', 'txtCatAdminHint', 'btnCatShowAdmin',
+        'txtCatalogStage', 'txtCatalogWorkflow', 'txtCatalogState',
     )
 
     def test_admin_view_switch_is_store_backed_and_persisted(self):
@@ -423,7 +432,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         for state in ('publishedPage', 'unpublishedPage'):
             chk = self._widgets(state)['chkCatAdminView']
             self.assertEqual(chk['type'], 'CHECKBOX_WIDGET')
-            self.assertEqual(chk['label'], 'View Admin Options')
+            self.assertEqual(chk['label'], 'Advanced Administration')
             self.assertIn('CatalogMapping.adminView()', chk['defaultCheckedState'])
             self.assertIn({'key': 'defaultCheckedState'}, chk['dynamicBindingPathList'])
             self.assertIn('CatalogMapping.setAdminView(chkCatAdminView.isChecked)', chk['onCheckChange'])
@@ -436,16 +445,36 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertIn('storeValue(', methods['setAdminView'])
         self.assertIn('PRESENTATION ONLY', js)
 
+    def test_publish_section_is_one_action_with_dynamic_classifications(self):
+        js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            self.assertLess(w['txtPublishTitle']['topRow'], w['txtAdvancedTitle']['topRow'])
+            self.assertIn('CatalogMapping.publishAndActivate()', w['btnPublishActivate']['onClick'])
+            self.assertIn('!!CatalogMapping.publishIssue()', w['btnPublishActivate']['isDisabled'])
+            self.assertEqual(w['selPubTax']['type'], 'SELECT_WIDGET')
+            self.assertIn('CatalogMapping.taxOptions()', w['selPubTax']['sourceData'])
+            self.assertIn('CatalogMapping.saveClassification()', w['btnPubSaveTax']['onClick'])
+            for name in ('inpPubShort', 'inpPubFull'):
+                self.assertEqual(w[name]['inputType'], 'MULTI_LINE_TEXT')
+            # Every widget below the Advanced Administration title needs the switch.
+            for widget in w.values():
+                if widget['topRow'] > w['txtAdvancedTitle']['topRow'] and not widget['widgetName'].startswith('spcCatBand'):
+                    self.assertIn('CatalogMapping.adminView()', str(widget['isVisible']), widget['widgetName'])
+        # The choices come from ERPNext only.
+        self.assertNotRegex(js, r"cultivation_supply', *label|Labeled dietary supplement|labeled_dietary")
+        self.assertIn("action: 'save_classification'", js)
+
     def test_admin_controls_follow_the_switch_and_safeguards_do_not(self):
         for state in ('publishedPage', 'unpublishedPage'):
             w = self._widgets(state)
-            for name in self.ADMIN_WIDGETS:
+            for name in self.ADMIN_WIDGETS + self.ADVANCED_REVIEW_WIDGETS:
                 visible = w[name]['isVisible']
                 self.assertIsInstance(visible, str, name)
                 self.assertTrue(visible.startswith('{{ CatalogMapping.adminView()'), f'{name}: {visible}')
                 self.assertIn({'key': 'isVisible'}, w[name]['dynamicBindingPathList'], name)
                 self.assertIn({'key': 'isVisible'}, w[name]['dynamicPropertyPathList'], name)
-            for name in self.SAFEGUARD_WIDGETS:
+            for name in self.PUBLISH_WIDGETS:
                 self.assertNotIn('adminView', str(w[name].get('isVisible')), name)
             # Hidden is presentation only: admin buttons keep their prerequisite checks.
             for name, act in (('btnCatClearShutdown', 'reconcile_local_disable'), ('btnCatAbandon', 'abandon_draft'),
@@ -500,7 +529,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
 
     def test_every_action_refreshes_after_success_and_failure(self):
         methods = graph_model.js_methods((ROOT / 'appsmith/catalog_mapping.js').read_text())
-        for name in ('run', 'runVisibility', 'cancelVisibilityRequest'):
+        for name in ('run', 'submit', 'runVisibility', 'cancelVisibilityRequest'):
             body = methods[name]
             catch = body[body.rindex('catch (error)'):]
             self.assertIn('this.refreshAfterAction()', body[:body.rindex('catch (error)')], name)

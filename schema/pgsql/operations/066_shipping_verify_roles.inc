@@ -46,7 +46,8 @@ BEGIN
                       OR (expected.name = 'mp_shipping_operator'
                           AND p.oid IN (
                               to_regprocedure('public.mp_pickup_operator(jsonb)'),
-                              to_regprocedure('public.mp_shipping_correct_manual(jsonb)')
+                              to_regprocedure('public.mp_shipping_correct_manual(jsonb)'),
+                              to_regprocedure('public.mp_commerce_completion_status(text,text)')
                           ))
                       OR (expected.name = 'mp_shipping_worker'
                           AND p.oid IN (
