@@ -29,5 +29,12 @@ REVOKE ALL ON FUNCTION public.mp_shipping_correct_manual(jsonb) FROM PUBLIC, mp_
 GRANT EXECUTE ON FUNCTION public.mp_shipping_correct_manual(jsonb) TO mp_shipping_operator;
 \endif
 
+-- Installed by migration 103.
+SELECT to_regprocedure('public.mp_commerce_completion_status(text,text)') IS NOT NULL AS has_completion \gset
+\if :has_completion
+REVOKE ALL ON FUNCTION public.mp_commerce_completion_status(text, text) FROM PUBLIC, mp_shipping_print, mp_shipping_worker;
+GRANT EXECUTE ON FUNCTION public.mp_commerce_completion_status(text, text) TO mp_shipping_operator;
+\endif
+
 \ir 066_shipping_verify_roles.inc
 COMMIT;

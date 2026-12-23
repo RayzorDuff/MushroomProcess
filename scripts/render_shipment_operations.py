@@ -563,6 +563,9 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             if key in columns:
                 bind_column(widget, key, 'computedValue', f'ShippingOps.words(currentRow.{key})')
         rows.append((30 if name == 'tblShippingAudit' else 20, [name]))
+    if stage == 'delivery':
+        completion_status(children, page)
+        rows += [(5, ['txtOrderCompletion']), (20, ['tblOrderCompletion'])]
     top = 0
     for height, names in rows:
         count = len(names)
@@ -574,6 +577,22 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
     if page == PAGES[0]:
         named(children, 'inpShipZip')['placeholderText'] = '01234 or 01234-0056'
     root['bottomRow'] = max(root['bottomRow'], top * 10)
+
+
+COMPLETION_COLUMNS = {'order_id': 'Order', 'state': 'Completion', 'reason': 'Reason', 'updated_at': 'Updated'}
+
+
+def completion_status(children, page):
+    """Read-only completion status (migration 103) with the other administrator details."""
+    children[:] = [w for w in children if w['widgetName'] not in ('txtOrderCompletion', 'tblOrderCompletion')]
+    text = clone(named(children, 'txtShipScope'), page, 'txtOrderCompletion')
+    bind(text, 'text', 'ShippingOps.completionSummary()')
+    table = clone(named(children, 'tblShippingSync'), page, 'tblOrderCompletion')
+    for widget in (text, table):
+        bind(widget, 'isVisible', 'chkShipDetails.isChecked')
+        children.append(widget)
+    tables(table, COMPLETION_COLUMNS, native_columns=True)
+    table_rows(table, 'ShippingOps.completionRows()', COMPLETION_COLUMNS)
 
 
 def update_pickup(root, service_select):
@@ -923,6 +942,12 @@ SELECT CASE WHEN NULLIF(packet->>'id', '') IS NOT NULL
             configure_query(correction, 'qShippingCorrect', page, """SELECT public.mp_shipping_correct_manual({{ this.params.payload }}::jsonb || jsonb_build_object(
         'operator',{{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;""")
             app['actionList'].append(correction)
+    if not any(action['id'] == f'{PAGES[2]}_qOrderCompletion' for action in app['actionList']):
+        completion = copy.deepcopy(action_template)
+        configure_query(completion, 'qOrderCompletion', PAGES[2], """SELECT public.mp_commerce_completion_status(
+        {{ String(appsmith.store.shipping_context?.site_key || '') }}::text,
+        {{ String(appsmith.store.shipping_context?.order_id || '') }}::text) AS result;""")
+        app['actionList'].append(completion)
     if not any(action['id'] == 'Carrier Pickup_qCarrierPickup' for action in app['actionList']):
         pickup_query = copy.deepcopy(action_template)
         configure_query(pickup_query, 'qCarrierPickup', 'Carrier Pickup', """SELECT public.mp_pickup_operator(

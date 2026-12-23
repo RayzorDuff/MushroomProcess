@@ -131,6 +131,15 @@ The old and new values, reason and operator are kept in the box audit.
 Purchased USPS labels cannot be corrected. A number for which the carrier has
 already reported scans needs an administrator's review.
 
+### Check automatic completion of $0 orders
+
+An order that needs no payment is completed in WooCommerce without further action when
+its ERPNext invoice, reservation, delivery or collection of every unit and both shipment
+updates are recorded. RootedOps does this only while its reviewed completion policy is
+active. In Delivery and Completion, select **Show costs, activity and sync** to see the
+status and what a waiting order still needs. **Needs review** means an administrator must
+look at the order; repeating the shipping action does not help.
+
 ### Prepare and label a box
 
 Select the order in Product Fulfillment. In Shipment Preparation, use the

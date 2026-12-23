@@ -192,6 +192,24 @@ grants that function to the roles that can already execute `mp_shipping_action`.
 restore without privileges, rerun the shipping grants. Boxes saved earlier with another
 carrier are unchanged and can be corrected in the shipping pages.
 
+### Order completion status (103)
+
+`103_order_completion.sql` requires 102. It adds the evidence check for orders that need no
+payment and an audited completion record. It changes no order and completes nothing.
+**Delivery and Completion** shows the status to the roles that can already open the shipping
+pages; without the migration the page works and reports the status as unavailable.
+
+The RootedOps notifications login needs two functions. Apply the grants as the migration
+owner before activating automatic completion in RootedOps:
+
+```bash
+psql -v ON_ERROR_STOP=1 -v notifications_role=<login> -f schema/pgsql/ops/commerce_completion_grants.sql
+```
+
+After a restore without privileges, rerun this file and the shipping grants. To roll back,
+disable the RootedOps completion policy and restore the previous Appsmith export; the
+tables and functions can stay.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

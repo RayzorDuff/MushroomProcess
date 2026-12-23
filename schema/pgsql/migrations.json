@@ -719,6 +719,16 @@
       ]
     },
     {
+      "id": "103_order_completion",
+      "kind": "migration",
+      "path": "schema/pgsql/103_order_completion.sql",
+      "sha256": "8d91626cd6f202ead4b20c2064ced09202c02d22156b7a92eb90ac2a23d920e2",
+      "released": false,
+      "requires": [
+        "102_manual_shipment_correction"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",
