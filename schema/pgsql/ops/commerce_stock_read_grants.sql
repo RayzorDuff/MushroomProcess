@@ -1,3 +1,4 @@
+-- Only for a stock publisher that still uses the order worker's login. Migration 104 gives it a restricted login of its own.
 -- Apply as the migration owner after commerce_role_grants.sql, with the same reviewed worker role.
 -- The RootedOps stock publisher reads the inventory snapshot directly as that role:
 -- mp_commerce_inventory() -> mp_ecommerce_catalog_inventory(), mp_inventory_specs() and

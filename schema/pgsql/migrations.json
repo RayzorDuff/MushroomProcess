@@ -729,6 +729,16 @@
       ]
     },
     {
+      "id": "104_stock_publisher",
+      "kind": "migration",
+      "path": "schema/pgsql/104_stock_publisher.sql",
+      "sha256": "de2014d2fd59d620deff34d62c8947cbf05f783573f8bb26392b1a9f55ff5246",
+      "released": false,
+      "requires": [
+        "103_order_completion"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",

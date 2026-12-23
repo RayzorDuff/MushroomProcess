@@ -233,7 +233,7 @@ else
   # whose filesystem does not contain the checkout.
   verify_dir="$(mktemp -d)"
   trap 'rm -rf -- "$verify_dir"' EXIT
-  for stem in 066_shipping_verify_roles 074_catalog_verify_roles; do
+  for stem in 066_shipping_verify_roles 074_catalog_verify_roles 104_stock_publisher_verify; do
     wrapper="$SCHEMA_DIR/operations/$stem.sql"
     include="$SCHEMA_DIR/operations/$stem.inc"
     [[ -s "$wrapper" && -s "$include" ]] || { echo "Missing role verifier: $stem" >&2; exit 1; }
@@ -255,6 +255,10 @@ else
   esac
   psql_file "$verify_dir/066_shipping_verify_roles.sql" -v "worker_login_profile=$profile"
   psql_file "$verify_dir/074_catalog_verify_roles.sql"
+  # The stock publisher login is optional: RootedOps provisions it.
+  if [[ "$(psql_query "SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'mp_stock_publisher')")" == t ]]; then
+    psql_file "$verify_dir/104_stock_publisher_verify.sql"
+  fi
   echo "  ROLE_VERIFICATION_OK"
 fi
 

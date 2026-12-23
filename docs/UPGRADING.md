@@ -216,6 +216,25 @@ After a restore without privileges, rerun this file, `ops/commerce_role_grants.s
 shipping grants. To roll back, disable the RootedOps completion policy and restore the previous Appsmith export; the
 tables and functions can stay.
 
+### Stock publisher identity (104)
+
+`104_stock_publisher.sql` requires 103. It adds `mp_stock_publisher(jsonb)`, the only function the
+RootedOps stock publisher login may execute. The function reads the reviewed cohort and the stock of
+mapped products, allocates a publication revision, and records the stock and visibility that
+WooCommerce showed afterwards. It cannot admit orders, record payments, change fulfillment or
+physical inventory, or use the other actions of the catalog workers. The login is restricted but not
+read-only.
+
+RootedOps creates the login `mp_stock_publisher`, stores its credential and checks it with
+`scripts/provision_stock_publisher.py`, which runs
+`schema/pgsql/operations/104_stock_publisher_provision.sql`. Provisioning removes every other grant
+the login received and stops when it can still do more, including through `PUBLIC` or another role.
+`scripts/deploy_latest_migrations.sh` repeats that check after each upgrade once the login exists.
+
+After a restore without privileges, run the RootedOps tool again. To roll back, stop the publisher
+and drop the login; the function can stay. `ops/commerce_stock_read_grants.sql` remains only for a
+publisher that still uses the order worker's login.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
