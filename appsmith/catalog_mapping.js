@@ -1826,7 +1826,7 @@ export default {
     const m = this.selectedMapping();
     return this.submit('recheck_publication', this.canRecheck() ? '' : 'No publication check has stopped.',
       () => ({action: 'recheck_publication', ecommerce_id: m.ecommerce_id}),
-      () => 'WooCommerce is checked again. Nothing is written if it already matches.');
+      r => 'WooCommerce is checked again. Nothing is written if it already matches.' + (r.resumed ? ' Your publication then continues by itself.' : ''));
   },
   publishStepLabel(key) {
     return (this.publishState()?.steps || []).find(s => s.key === key)?.label || key;

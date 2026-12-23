@@ -742,7 +742,7 @@
       "id": "105_publish_and_activate",
       "kind": "migration",
       "path": "schema/pgsql/105_publish_and_activate.sql",
-      "sha256": "f05baa7b3358b0653860c29e0faebfd62fbfaebb674818ecaee312f627844f47",
+      "sha256": "578aeedcb49ee9a881ed7ac69fa66f0c168d1da125d333ad7867edbf38e8af74",
       "released": false,
       "requires": [
         "104_stock_publisher"

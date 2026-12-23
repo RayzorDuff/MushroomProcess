@@ -787,7 +787,8 @@ asks you to correct the wrong one; it never picks one.
 
 *Technical readiness* covers identities, stock and open requests. *Commercial readiness* covers content,
 price, classification and publication. **Check WooCommerce Again** appears when automatic checks of a
-publication stopped. It reads the product and writes nothing that is already correct. *Last verified* is the last state
+publication stopped. It reads the product and writes nothing that is already correct. Your own
+publication then continues from there. *Last verified* is the last state
 that matched; *Latest check* is what WooCommerce showed most recently, with the difference.
 
 WooCommerce removes some markup from descriptions when it saves them. The page reports this and treats

@@ -324,6 +324,15 @@ BEGIN
   UPDATE public.mp_catalog_publication_requests SET reconcile_attempts = 5 WHERE request_id = (c->>'request_id')::uuid;
   r := pg_temp.op(jsonb_build_object('action', 'publish_and_activate', 'ecommerce_id', ec, 'expected_revision', pg_temp.rev(ec), 'visibility', 'hidden', 'price', '15.00'));
   PERFORM pg_temp.expect(r, 'processing', 'publication');
+  -- When it stops again, checking it once more continues the same authorization, but only for the operator who gave it.
+  UPDATE public.mp_catalog_publication_requests SET reconcile_attempts = 5 WHERE request_id = (c->>'request_id')::uuid;
+  PERFORM public.mp_catalog_publish_advance((r->>'authorization_id')::uuid, false);
+  IF pg_temp.view(ec)->'authorization'->>'state' <> 'failed' THEN RAISE EXCEPTION 'Not stopped %', pg_temp.view(ec)->'authorization'; END IF;
+  r2 := public.mp_catalog_operator(jsonb_build_object('action', 'recheck_publication', 'ecommerce_id', ec, 'operator', 'someone-else'));
+  IF (r2->>'resumed')::boolean OR pg_temp.view(ec)->'authorization'->>'state' <> 'failed' THEN RAISE EXCEPTION 'Resumed for another operator %', r2; END IF;
+  UPDATE public.mp_catalog_publication_requests SET reconcile_attempts = 5 WHERE request_id = (c->>'request_id')::uuid;
+  r2 := pg_temp.op(jsonb_build_object('action', 'recheck_publication', 'ecommerce_id', ec));
+  IF NOT (r2->>'resumed')::boolean OR pg_temp.view(ec)->'authorization'->>'state' <> 'processing' THEN RAISE EXCEPTION 'Not resumed %', r2; END IF;
   r2 := pg_temp.wk('{"action":"claim_publication","mode":"reconcile"}');
   IF r2->>'request_id' <> c->>'request_id' OR (SELECT count(*) FROM public.mp_catalog_publication_requests WHERE ecommerce_id = ec AND status IN ('pending', 'claimed', 'uncertain')) <> 1 THEN RAISE EXCEPTION 'Recheck %', r2; END IF;
   -- WordPress stored other markup for the same content, so the hashes differ although it is verified.

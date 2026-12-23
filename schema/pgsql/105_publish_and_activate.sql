@@ -854,6 +854,8 @@ DECLARE
                      THEN jsonb_build_object('category', p->'classification'->>'category',
                                              'expected_review', coalesce(p->'classification'->>'expected_review', '')) END;
   has_remote boolean;
+  checked uuid;
+  resumed uuid;
 BEGIN
   IF act = 'readiness' THEN
     res := public.mp_catalog_operator_099(p);
@@ -923,11 +925,18 @@ BEGIN
     END IF;
     -- recheck_publication: read back a publication whose automatic reconciliation stopped.
     UPDATE public.mp_catalog_publication_requests SET reconcile_attempts = 0
-    WHERE ecommerce_id = ec_id AND status = 'uncertain' AND reconcile_attempts >= 5 RETURNING request_id INTO a.authorization_id;
+    WHERE ecommerce_id = ec_id AND status = 'uncertain' AND reconcile_attempts >= 5 RETURNING request_id INTO checked;
     IF NOT FOUND THEN RAISE EXCEPTION 'No stopped publication or editorial check for this mapping'; END IF;
+    -- The operator's own latest authorization, stopped on this readback, continues.
+    UPDATE public.mp_catalog_publish_authorizations x
+    SET state = 'processing', message = 'WooCommerce is checked again.', updated_at = clock_timestamp(), finished_at = NULL
+    WHERE x.ecommerce_id = ec_id AND x.state = 'failed' AND x.stage IN ('content', 'publication') AND x.authorized_by = who AND x.expires_at > now()
+      AND NOT EXISTS (SELECT FROM public.mp_catalog_publish_authorizations l WHERE l.ecommerce_id = ec_id AND l.seq > x.seq)
+    RETURNING x.authorization_id INTO resumed;
+    IF NOT FOUND THEN resumed := NULL; END IF;
     INSERT INTO public.mp_catalog_mapping_revisions (ecommerce_id, revision, action, actor, reason, receipt_id)
-    VALUES (ec_id, m.revision, 'recheck_publication', who, coalesce(note_txt, 'Check WooCommerce again'), a.authorization_id::text);
-    RETURN jsonb_build_object('ok', true, 'ecommerce_id', ec_id, 'request_id', a.authorization_id, 'status', 'uncertain');
+    VALUES (ec_id, m.revision, 'recheck_publication', who, coalesce(note_txt, 'Check WooCommerce again'), checked::text);
+    RETURN jsonb_build_object('ok', true, 'ecommerce_id', ec_id, 'request_id', checked, 'status', 'uncertain', 'resumed', resumed IS NOT NULL);
   END IF;
 
   -- publish_and_activate: validate the business inputs.
