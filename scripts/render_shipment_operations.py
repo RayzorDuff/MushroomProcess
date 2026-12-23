@@ -44,6 +44,12 @@ def bind(widget, key, expression, paths='dynamicBindingPathList'):
         entries.append({'key': key})
 
 
+
+def fixed_default(widget, key):
+    widget[key] = ''
+    widget['dynamicBindingPathList'] = [entry for entry in widget['dynamicBindingPathList'] if entry != {'key': key}]
+
+
 def place(widget, row, height, left, right):
     widget.update(topRow=row, bottomRow=row + height, leftColumn=left, rightColumn=right,
                   originalTopRow=row, originalBottomRow=row + height, mobileTopRow=row,
@@ -153,11 +159,12 @@ def manual_correction(children, page, select, button):
     carrier['sourceData'] = '{{ ' + json.dumps([
         {'label': 'USPS', 'value': 'USPS'}, {'label': 'UPS', 'value': 'UPS'}, {'label': 'FedEx', 'value': 'FEDEX'},
     ]) + ' }}'
-    bind(carrier, 'defaultOptionValue', 'ShippingOps.box().postage === "manual" ? ShippingOps.box().carrier || "" : ""')
+    # Constant defaults: Appsmith resets a field when a bound default is evaluated again, which the
+    # confirmation click causes. The operator would lose the entry before confirming it.
+    fixed_default(carrier, 'defaultOptionValue')
     bind(carrier, 'isDisabled', 'ShippingOps.busy()')
     children.append(carrier)
-    bind(named(children, 'inpManualTracking'), 'defaultText',
-         'ShippingOps.box().postage === "manual" ? ShippingOps.box().tracking || "" : ""')
+    fixed_default(named(children, 'inpManualTracking'), 'defaultText')
     children.append(clone(button, page, 'btnShipCorrect', text='Correct carrier or tracking', buttonVariant='SECONDARY'))
 
 

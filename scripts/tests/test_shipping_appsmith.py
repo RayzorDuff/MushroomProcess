@@ -221,6 +221,16 @@ class NativeShippingExport(unittest.TestCase):
         from render_shipment_operations import render_operations
         self.assertEqual(render_operations(self.app), self.app)
 
+    def test_correction_fields_keep_the_entry_while_the_operator_confirms(self):
+        # A bound default is applied again on every re-evaluation and would discard the typed values.
+        pages={p['unpublishedPage']['name']:p for p in self.app['pageList']}
+        for page in ('Shipment Preparation','Delivery and Completion'):
+            for state in ('unpublishedPage','publishedPage'):
+                widgets={w['widgetName']:w for w in walk(pages[page][state]['layouts'][0]['dsl'])}
+                for name,key in (('selManualCarrier','defaultOptionValue'),('inpManualTracking','defaultText'),('inpShipNote','defaultText')):
+                    self.assertEqual(widgets[name][key],'',(page,name))
+                    self.assertNotIn({'key':key},widgets[name]['dynamicBindingPathList'])
+
     def test_restricted_queries_and_collection_source(self):
         actions={a['id']:a for a in self.app['actionList']}
         collections={c['id']:c for c in self.app['actionCollectionList']}

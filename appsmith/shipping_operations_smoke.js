@@ -436,7 +436,6 @@ async function main() {
   Object.assign(manualBox, {postage: 'manual', carrier: 'Local courier', tracking: 'LC-1', postage_amount: '0.00'});
   await shipping.refresh();
   assert.match(shipping.guidance(), /cannot be notified.*Choose USPS/);
-  assert.equal(evaluateManual('Shipment Preparation', 'inpManualTracking', 'defaultText'), 'LC-1');
   const corrections = [];
   let refuse = false;
   global.qShippingCorrect = {run: async ({payload}) => {

@@ -232334,7 +232334,7 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 245,
                   "boxShadow": "none",
-                  "defaultText": "{{ ShippingOps.box().postage === \"manual\" ? ShippingOps.box().tracking || \"\" : \"\" }}",
+                  "defaultText": "",
                   "dynamicBindingPathList": [
                     {
                       "key": "accentColor"
@@ -232344,9 +232344,6 @@
                     },
                     {
                       "key": "isVisible"
-                    },
-                    {
-                      "key": "defaultText"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -235037,7 +235034,7 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 245,
                   "boxShadow": "none",
-                  "defaultOptionValue": "{{ ShippingOps.box().postage === \"manual\" ? ShippingOps.box().carrier || \"\" : \"\" }}",
+                  "defaultOptionValue": "",
                   "dynamicBindingPathList": [
                     {
                       "key": "accentColor"
@@ -235047,9 +235044,6 @@
                     },
                     {
                       "key": "sourceData"
-                    },
-                    {
-                      "key": "defaultOptionValue"
                     },
                     {
                       "key": "isVisible"
@@ -238441,7 +238435,7 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 245,
                   "boxShadow": "none",
-                  "defaultText": "{{ ShippingOps.box().postage === \"manual\" ? ShippingOps.box().tracking || \"\" : \"\" }}",
+                  "defaultText": "",
                   "dynamicBindingPathList": [
                     {
                       "key": "accentColor"
@@ -238451,9 +238445,6 @@
                     },
                     {
                       "key": "isVisible"
-                    },
-                    {
-                      "key": "defaultText"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -241144,7 +241135,7 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 245,
                   "boxShadow": "none",
-                  "defaultOptionValue": "{{ ShippingOps.box().postage === \"manual\" ? ShippingOps.box().carrier || \"\" : \"\" }}",
+                  "defaultOptionValue": "",
                   "dynamicBindingPathList": [
                     {
                       "key": "accentColor"
@@ -241154,9 +241145,6 @@
                     },
                     {
                       "key": "sourceData"
-                    },
-                    {
-                      "key": "defaultOptionValue"
                     },
                     {
                       "key": "isVisible"
@@ -255114,16 +255102,13 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 111,
                   "boxShadow": "none",
-                  "defaultText": "{{ ShippingOps.box().postage === \"manual\" ? ShippingOps.box().tracking || \"\" : \"\" }}",
+                  "defaultText": "",
                   "dynamicBindingPathList": [
                     {
                       "key": "accentColor"
                     },
                     {
                       "key": "borderRadius"
-                    },
-                    {
-                      "key": "defaultText"
                     },
                     {
                       "key": "isVisible"
@@ -255181,7 +255166,7 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 111,
                   "boxShadow": "none",
-                  "defaultOptionValue": "{{ ShippingOps.box().postage === \"manual\" ? ShippingOps.box().carrier || \"\" : \"\" }}",
+                  "defaultOptionValue": "",
                   "dynamicBindingPathList": [
                     {
                       "key": "accentColor"
@@ -255191,9 +255176,6 @@
                     },
                     {
                       "key": "sourceData"
-                    },
-                    {
-                      "key": "defaultOptionValue"
                     },
                     {
                       "key": "isVisible"
@@ -258255,16 +258237,13 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 111,
                   "boxShadow": "none",
-                  "defaultText": "{{ ShippingOps.box().postage === \"manual\" ? ShippingOps.box().tracking || \"\" : \"\" }}",
+                  "defaultText": "",
                   "dynamicBindingPathList": [
                     {
                       "key": "accentColor"
                     },
                     {
                       "key": "borderRadius"
-                    },
-                    {
-                      "key": "defaultText"
                     },
                     {
                       "key": "isVisible"
@@ -258322,7 +258301,7 @@
                   "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
                   "bottomRow": 111,
                   "boxShadow": "none",
-                  "defaultOptionValue": "{{ ShippingOps.box().postage === \"manual\" ? ShippingOps.box().carrier || \"\" : \"\" }}",
+                  "defaultOptionValue": "",
                   "dynamicBindingPathList": [
                     {
                       "key": "accentColor"
@@ -258332,9 +258311,6 @@
                     },
                     {
                       "key": "sourceData"
-                    },
-                    {
-                      "key": "defaultOptionValue"
                     },
                     {
                       "key": "isVisible"

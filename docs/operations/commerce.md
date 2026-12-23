@@ -118,6 +118,7 @@ Journal Entry.
 To correct manually recorded postage, select the box in Shipment Preparation, or in
 Delivery and Completion after handover. Choose the carrier, enter the tracking
 number and the reason, then choose **Correct carrier or tracking** twice to confirm.
+The fields start empty; the box summary shows the current values.
 The old and new values, reason and operator are kept in the box audit.
 
 | What | After a correction |
