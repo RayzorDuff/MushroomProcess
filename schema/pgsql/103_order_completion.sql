@@ -185,5 +185,12 @@ BEGIN
  LOOP
   EXECUTE format('GRANT EXECUTE ON FUNCTION public.mp_commerce_completion_status(text, text) TO %I', r.rolname);
  END LOOP;
+ -- Since migration 077, admitting a change to a partly fulfilled order reads the catalog mapping. A worker with
+ -- only the maintained grants could not do that, so the change was retried and then dropped.
+ FOR r IN SELECT DISTINCT g.rolname FROM pg_proc f, aclexplode(f.proacl) acl JOIN pg_roles g ON g.oid = acl.grantee
+  WHERE f.oid = 'public.mp_commerce_ingest(jsonb)'::regprocedure AND acl.privilege_type = 'EXECUTE' AND acl.grantee <> f.proowner
+ LOOP
+  EXECUTE format('GRANT SELECT ON public.mp_catalog_mappings TO %I', r.rolname);
+ END LOOP;
 END $$;
 COMMIT;

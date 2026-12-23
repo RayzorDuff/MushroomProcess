@@ -206,8 +206,14 @@ owner before activating automatic completion in RootedOps:
 psql -v ON_ERROR_STOP=1 -v notifications_role=<login> -f schema/pgsql/ops/commerce_completion_grants.sql
 ```
 
-After a restore without privileges, rerun this file and the shipping grants. To roll back,
-disable the RootedOps completion policy and restore the previous Appsmith export; the
+The migration also lets every role that can admit orders read `mp_catalog_mappings`. Admission
+has read that table since migration 077 when an order that is not completely fulfilled changes,
+but `ops/commerce_role_grants.sql` did not include it, so a worker with only the maintained
+grants retried such a change and then dropped it. After the upgrade, check the order inbox for
+changes that stopped with `target_error` and replay them.
+
+After a restore without privileges, rerun this file, `ops/commerce_role_grants.sql` and the
+shipping grants. To roll back, disable the RootedOps completion policy and restore the previous Appsmith export; the
 tables and functions can stay.
 
 ## Commerce migration order
