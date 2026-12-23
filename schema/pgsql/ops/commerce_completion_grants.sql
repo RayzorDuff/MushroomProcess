@@ -7,5 +7,5 @@
 \endif
 BEGIN;
 SELECT format('GRANT EXECUTE ON FUNCTION public.mp_commerce_completion_evidence(text, text),
- public.mp_commerce_record_completion(jsonb) TO %I', :'notifications_role') \gexec
+ public.mp_commerce_record_completion(jsonb), public.mp_commerce_completion_status(text, text) TO %I', :'notifications_role') \gexec
 COMMIT;

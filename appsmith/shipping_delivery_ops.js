@@ -202,8 +202,13 @@ export default {
       woo_shipment_acknowledgment: 'Waiting for WooCommerce to accept the shipment.',
       policy_exception: 'Held by a reviewed exception in the completion policy.',
       policy_treatment: 'The completion policy does not cover this accounting treatment.',
+      policy_not_current: 'The completion policy is not valid today. An administrator must renew it.',
+      policy_order_predates: 'The order is older than the completion policy. An administrator reviews it individually.',
+      woo_package_receipts: 'Waiting for WooCommerce to record every package.',
+      woo_policy_not_ready: 'WooCommerce does not hold the same completion policy yet.',
       woo_refused: 'WooCommerce refused the completion. An administrator must review it.',
-      woo_response_uncertain: 'The WooCommerce answer was lost. The next run checks the order again.'
+      woo_partial_completion: 'WooCommerce started a completion that did not finish. An administrator must review it.',
+      completion_conflict: 'WooCommerce holds a different completion record. An administrator must review it.'
     };
     return reason ? reasons[reason] || this.words(reason) : '';
   },

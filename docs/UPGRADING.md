@@ -199,7 +199,7 @@ payment and an audited completion record. It changes no order and completes noth
 **Delivery and Completion** shows the status to the roles that can already open the shipping
 pages; without the migration the page works and reports the status as unavailable.
 
-The RootedOps notifications login needs two functions. Apply the grants as the migration
+The RootedOps notifications login needs three functions. Apply the grants as the migration
 owner before activating automatic completion in RootedOps:
 
 ```bash

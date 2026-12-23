@@ -162,11 +162,11 @@ BEGIN
  RETURN 'recorded';
 END $$;
 
--- Read-only status for the shipping pages: one order, or every order that is not complete.
+-- Read-only status for the shipping pages and the RootedOps worker: one order, or every order that is not complete.
 CREATE OR REPLACE FUNCTION public.mp_commerce_completion_status(p_site text, p_order text DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
  SELECT coalesce(jsonb_agg(jsonb_build_object('order_id', c.external_order_id, 'state', c.state, 'reason', c.reason,
-          'policy_id', c.policy_id, 'updated_at', c.updated_at)
+          'policy_id', c.policy_id, 'policy_sha256', c.policy_sha256, 'evidence_sha256', c.evidence_sha256, 'updated_at', c.updated_at)
           ORDER BY (c.state = 'review') DESC, c.updated_at DESC), '[]'::jsonb)
  FROM (SELECT * FROM public.mp_commerce_order_completions
        WHERE provider = 'woocommerce' AND site_key = p_site
