@@ -147,6 +147,20 @@ console.log(JSON.stringify(Object.fromEntries(entries.filter(([, v]) => typeof v
             definition['jsonPathKeys'] = [body]
 
 
+def manual_correction(children, page, select, button):
+    """Supported-carrier choice, tracking number and the audited correction (migration 102)."""
+    carrier = clone(select, page, 'selManualCarrier', label='Carrier', labelText='Carrier')
+    carrier['sourceData'] = '{{ ' + json.dumps([
+        {'label': 'USPS', 'value': 'USPS'}, {'label': 'UPS', 'value': 'UPS'}, {'label': 'FedEx', 'value': 'FEDEX'},
+    ]) + ' }}'
+    bind(carrier, 'defaultOptionValue', 'ShippingOps.box().postage === "manual" ? ShippingOps.box().carrier || "" : ""')
+    bind(carrier, 'isDisabled', 'ShippingOps.busy()')
+    children.append(carrier)
+    bind(named(children, 'inpManualTracking'), 'defaultText',
+         'ShippingOps.box().postage === "manual" ? ShippingOps.box().tracking || "" : ""')
+    children.append(clone(button, page, 'btnShipCorrect', text='Correct carrier or tracking', buttonVariant='SECONDARY'))
+
+
 def update_stage(root, page, nav, date_template, detail_checkbox, service_select=None):
     children = root['children']
     stage = ['preparation', 'carrier', 'delivery'][PAGES.index(page)]
@@ -200,7 +214,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         'txtShipApprovalQuote', 'txtCarrierProgress', 'btnShipRefreshCarrier',
         'btnShipSelectAll', 'btnShipClearUnits', 'txtShipUnitCount', 'btnShipDiscardPackage',
         'chkShipIdle', 'btnShipConfirm', 'btnShipReprint', 'btnShipRecover', 'txtPickupManual',
-    }]
+        'inpManualCarrier', 'selManualCarrier', 'btnShipCorrect',
+    } and not (stage == 'delivery' and w['widgetName'] == 'inpManualTracking')]
     if not any(w['widgetName']=='chkShipDetails' for w in children):
         detail_toggle = clone(detail_checkbox, page, 'chkShipDetails', label='Show costs, activity and sync', defaultCheckedState=False)
         children.append(detail_toggle)
@@ -293,6 +308,9 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             bind(widget, 'defaultText', f'ShippingOps.savedField("{field.lower()}")')
             bind(widget, 'isVisible', 'ShippingOps.box().method === "shipping"')
         named(children, 'inpManualAmount')['inputType'] = 'NUMBER'
+        named(children, 'inpManualAmount')['placeholderText'] = '0 if no postage was charged'
+        manual_correction(children, page, select, button)
+        actions['btnShipCorrect'] = 'correct_manual'
         for field, saved in [('First','firstName'),('Last','lastName'),('Street','streetAddress'),
                              ('Apt','secondaryAddress'),('City','city'),('State','state'),('Zip','ZIPCode')]:
             widget = named(children, 'inpShip' + field)
@@ -301,7 +319,9 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         shipping = 'ShippingOps.box().method === "shipping"'
         unpurchased = shipping + ' && ShippingOps.box().postage === "none"'
         purchased = shipping + ' && ShippingOps.box().postage === "purchased"'
+        manual = shipping + ' && ShippingOps.box().postage === "manual"'
         for name, expr in {
+            'btnShipCorrect': manual,
             'btnShipLocalLabel': 'ShippingOps.box().method === "local_delivery"',
             'btnShipTestLabel': 'chkShipDetails.isChecked && !!ShippingOps.box().id',
             'btnShipPrint': purchased,
@@ -311,7 +331,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             'btnShipCancel': purchased,
             'btnShipVariance': purchased + ' && !!ShippingOps.box().last_error',
             'txtManual': unpurchased,
-            'inpManualCarrier': unpurchased, 'inpManualService': unpurchased, 'inpManualTracking': unpurchased,
+            'selManualCarrier': f'{unpurchased} || {manual}', 'inpManualTracking': f'{unpurchased} || {manual}',
+            'inpManualService': unpurchased,
             'inpManualAmount': unpurchased, 'inpManualReceipt': unpurchased, 'btnShipManual': unpurchased,
             'inpShipDate': shipping, 'selShipService': shipping,
             'btnShipPrepare': '!!ShippingOps.box().id && ShippingOps.box().postage === "none"',
@@ -452,6 +473,17 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         bind(named(children, 'inpShipNote'), 'label', 'ShippingOps.noteLabel()')
         bind(named(children, 'inpShipNote'), 'placeholderText', 'ShippingOps.notePlaceholder()')
         named(children, 'btnShipException')['text'] = 'Record exception / note'
+        note = named(children, 'inpShipNote')
+        tracking = clone(note, page, 'inpManualTracking', label='Tracking number', labelText='Tracking number',
+                         placeholderText='', inputType='TEXT')
+        tracking['dynamicBindingPathList'] = [entry for entry in tracking['dynamicBindingPathList']
+                                              if entry['key'] not in ('label', 'placeholderText')]
+        children.append(tracking)
+        manual_correction(children, page, service_select, button)
+        actions['btnShipCorrect'] = 'correct_manual'
+        for name in ('selManualCarrier', 'inpManualTracking', 'btnShipCorrect'):
+            bind(named(children, name), 'isVisible',
+                 'ShippingOps.box().method === "shipping" && ShippingOps.box().postage === "manual"')
     for name, action in actions.items():
         widget = named(children, name)
         bind(widget, 'onClick', f'ShippingOps.run("{action}", "{stage}")', 'dynamicTriggerPathList')
@@ -491,8 +523,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             (8, ['txtCarrierProgress']), (5, ['btnShipQuote', 'btnShipRefreshCarrier']),
             (7, ['txtShipApprovalQuote']), (6, ['chkShipApproval', 'btnShipApprove']),
             (5, ['txtManual']),
-            (7, ['inpManualCarrier', 'inpManualService', 'inpManualTracking', 'inpManualAmount', 'inpManualReceipt']),
-            (5, ['btnShipManual', 'btnShipCancel', 'btnShipVariance', 'btnShipRelease']),
+            (7, ['selManualCarrier', 'inpManualService', 'inpManualTracking', 'inpManualAmount', 'inpManualReceipt']),
+            (5, ['btnShipManual', 'btnShipCorrect', 'btnShipCancel', 'btnShipVariance', 'btnShipRelease']),
         ]
     elif stage == 'carrier':
         rows += [
@@ -505,7 +537,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             (7, ['inpShipNote']), (5, ['btnShipHandover']),
         ]
     else:
-        rows += [(7, ['inpShipNote']), (5, ['btnShipLocal', 'btnShipDelivered', 'btnShipException'])]
+        rows += [(7, ['inpShipNote']), (5, ['btnShipLocal', 'btnShipDelivered', 'btnShipException']),
+                 (7, ['selManualCarrier', 'inpManualTracking', 'btnShipCorrect'])]
     rows.append((5, ['chkShipDetails']))
     if stage == 'preparation':
         rows.append((6, ['btnShipTestLabel']))
@@ -877,6 +910,12 @@ SELECT CASE WHEN NULLIF(packet->>'id', '') IS NOT NULL
             configure_query(action, query, 'Print Queue', body)
         elif action['id'] != identity:
             configure_query(action, query, 'Print Queue', body)
+    for page in (PAGES[0], PAGES[2]):
+        if not any(action['id'] == f'{page}_qShippingCorrect' for action in app['actionList']):
+            correction = copy.deepcopy(action_template)
+            configure_query(correction, 'qShippingCorrect', page, """SELECT public.mp_shipping_correct_manual({{ this.params.payload }}::jsonb || jsonb_build_object(
+        'operator',{{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;""")
+            app['actionList'].append(correction)
     if not any(action['id'] == 'Carrier Pickup_qCarrierPickup' for action in app['actionList']):
         pickup_query = copy.deepcopy(action_template)
         configure_query(pickup_query, 'qCarrierPickup', 'Carrier Pickup', """SELECT public.mp_pickup_operator(

@@ -125,6 +125,7 @@ export default {
       if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
       return 'Ready for local delivery. Enter a departure note and click "Start local delivery (departed facility)".';
     }
+    if (this.manualIssue(box)) return this.manualIssue(box);
     if (box.delivered_at) return 'Commercial carrier delivery confirmed.';
     if (!box.handover_at) return 'Record carrier custody on the Carrier Pickup page before recording carrier delivery.';
     return 'In carrier transit. Enter verified delivery evidence to confirm delivery, or wait for USPS tracking.';
@@ -174,6 +175,63 @@ export default {
     if (kind === 'delivered') return 'Enter verified delivery evidence.';
     return 'Enter delivery, collection, or exception note.';
   },
+  trackingIssue(carrier, tracking) {
+    const formats = {
+      USPS: [/^[A-Z0-9]{10,34}$/, 'USPS tracking must be 10 to 34 letters or digits.'],
+      UPS: [/^1Z[A-Z0-9]{16}$/, 'UPS tracking must be 1Z followed by 16 letters or digits.'],
+      FEDEX: [/^[0-9]{12,22}$/, 'FedEx tracking must be 12 to 22 digits.']
+    };
+    if (!formats[carrier]) return 'Choose USPS, UPS or FedEx.';
+    return formats[carrier][0].test(tracking) ? '' : formats[carrier][1];
+  },
+  manualTracking() {
+    return String(inpManualTracking.text ?? '').replace(/\s/g, '').toUpperCase();
+  },
+  manualIssue(box) {
+    return box.method === 'shipping' && box.postage === 'manual' && this.trackingIssue(box.carrier, String(box.tracking || ''))
+      ? 'Customers cannot be notified about this shipment: ' + this.trackingIssue(box.carrier, String(box.tracking || '')) +
+        ' Correct the carrier or tracking number.' : '';
+  },
+  correctionIssue(box) {
+    if (box.method !== 'shipping' || box.postage !== 'manual') return 'Select a box with manually recorded postage.';
+    const issue = this.trackingIssue(selManualCarrier.selectedOptionValue, this.manualTracking());
+    if (issue) return issue;
+    if (selManualCarrier.selectedOptionValue === box.carrier && this.manualTracking() === box.tracking) {
+      return 'Change the carrier or tracking number first.';
+    }
+    return inpShipNote.text?.trim() ? '' : 'Enter the reason for the correction.';
+  },
+  async correct() {
+    const box = this.box(), context = this.context();
+    const packet = {site_key: context.site_key || '', id: box.id, expected_carrier: box.carrier, expected_tracking: box.tracking,
+      carrier: selManualCarrier.selectedOptionValue, tracking: this.manualTracking(), reason: inpShipNote.text.trim()};
+    const key = JSON.stringify([this.scope(), packet]);
+    const pending = appsmith.store.shipping_correction_confirmation;
+    if (pending?.key !== key || pending.until < Date.now()) {
+      await storeValue('shipping_correction_confirmation', {key, until: Date.now() + 30000}, false);
+      return showAlert('Order #' + box.external_order_id + ' · ' + box.reference + ' — change ' + box.carrier + ' ' + box.tracking +
+        ' to ' + packet.carrier + ' ' + packet.tracking + '? Click Correct carrier or tracking again within 30 seconds to confirm.', 'warning');
+    }
+    await removeValue('shipping_correction_confirmation');
+    let result;
+    try {
+      result = this.result(await qShippingCorrect.run({payload: JSON.stringify(packet)}));
+      if (!result.ok) throw new Error('The database returned no save receipt.');
+    } catch (error) {
+      showAlert(error?.message || String(error), 'error');
+      throw error;
+    }
+    try {
+      await this.refresh();
+      for (const name of ['selManualCarrier', 'inpManualTracking', 'inpShipNote']) await resetWidget(name, true);
+      showAlert(result.duplicate ? 'Already saved.' : result.woo_updates_queued
+        ? 'Correction saved. WooCommerce will show the new tracking after the next synchronization.'
+        : 'Correction saved.', 'success');
+    } catch (error) {
+      showAlert('Correction saved. Refresh failed. ' + (error?.message || String(error)), 'warning');
+    }
+    return result;
+  },
   issue(action) {
     const box = this.box(), context = this.context();
     if (this.busy()) return 'Wait for the current operation.';
@@ -215,6 +273,7 @@ export default {
       }
       return this.reasonIssue(box, 'delivered');
     }
+    if (action === 'correct_manual') return this.correctionIssue(box);
     if (action === 'note') return this.reasonIssue(box, 'note');
     return 'Unsupported delivery action.';
   },
@@ -365,6 +424,7 @@ export default {
         return;
       }
       if (action === 'queue') return await this.stage('Print Queue');
+      if (action === 'correct_manual') return await this.correct();
       if (['handover', 'delivered', 'note'].includes(action)) {
         const box = this.box();
         let dbAction = action;

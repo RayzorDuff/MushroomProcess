@@ -106,6 +106,30 @@ then enter carrier, service, tracking, actual postage and receipt. Existing webs
 labels can be printed using the website until artifact ingestion is added; manual
 recording does not purchase or import an external label automatically.
 
+Choose USPS, UPS or FedEx for a manual purchase. Customer notifications and the
+WooCommerce tracking link support only these carriers, so MushroomProcess refuses
+any other carrier or a tracking number in the wrong format. Enter 0 as the actual
+postage when the shipment had no postage cost, for example with a prepaid label,
+and give the reason. ERPNext records a $0 shipment as no cost and creates no
+Journal Entry.
+
+### Correct a carrier or tracking number
+
+To correct manually recorded postage, select the box in Shipment Preparation, or in
+Delivery and Completion after handover. Choose the carrier, enter the tracking
+number and the reason, then choose **Correct carrier or tracking** twice to confirm.
+The old and new values, reason and operator are kept in the box audit.
+
+| What | After a correction |
+| --- | --- |
+| Postage amount, receipt and ERPNext cost | Unchanged. The amount cannot be corrected here. |
+| Stock and the ERPNext shipment | Unchanged |
+| WooCommerce shipment tracking | Sent again after handover, using the same shipment |
+| Customer notifications | A blocked notification can now be sent. A new tracking number is sent to the customer once, even if they received the old one. A changed carrier with the same number is not announced again. |
+
+Purchased USPS labels cannot be corrected. A number for which the carrier has
+already reported scans needs an administrator's review.
+
 ### Prepare and label a box
 
 Select the order in Product Fulfillment. In Shipment Preparation, use the

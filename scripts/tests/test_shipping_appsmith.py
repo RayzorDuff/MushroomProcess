@@ -226,7 +226,8 @@ class NativeShippingExport(unittest.TestCase):
         collections={c['id']:c for c in self.app['actionCollectionList']}
         self.assertEqual(sum(d['name']==SHIPPING_DATASOURCE for d in self.app['datasourceList']),1)
         pairs=[('Fulfillment','qFulfillmentStage','list')]+[
-            (p,q,fn) for p in PAGES for q,fn in [('qShippingList','list'),('qShippingAction','action')]]
+            (p,q,fn) for p in PAGES for q,fn in [('qShippingList','list'),('qShippingAction','action')]]+[
+            (p,'qShippingCorrect','correct_manual') for p in PAGES if p!='Carrier Pickup']
         for page,query,fn in pairs:
             a=actions[f'{page}_{query}']
             self.assertEqual(a['pluginType'],'DB')
@@ -236,7 +237,7 @@ class NativeShippingExport(unittest.TestCase):
                 self.assertEqual(d['datasource']['name'],SHIPPING_DATASOURCE)
                 self.assertTrue(d['actionConfiguration']['pluginSpecifiedTemplates'][0]['value'])
                 self.assertIn(f'public.mp_shipping_{fn}(',d['actionConfiguration']['body'])
-                if fn=='action' or query=='qFulfillmentStage':
+                if fn in ('action','correct_manual') or query=='qFulfillmentStage':
                     self.assertEqual(d['runBehaviour'],'MANUAL')
         stage_sources = {
             'Shipment Preparation': 'shipping_ops.js',

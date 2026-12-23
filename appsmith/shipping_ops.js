@@ -265,10 +265,14 @@ export default {
     }
     if (action === 'manual') {
       if (!editable || !ready || box.method !== 'shipping') return 'Select a prepared shipping box without postage.';
-      return inpManualCarrier.text?.trim() && inpManualTracking.text?.trim() &&
-        inpManualReceipt.text?.trim() && /^\d+(\.\d{1,2})?$/.test(inpManualAmount.text || '')
-        ? '' : 'Enter carrier, tracking, receipt and the paid amount.';
+      const issue = this.trackingIssue(selManualCarrier.selectedOptionValue, this.manualTracking());
+      if (issue) return issue;
+      if (!String(inpManualReceipt.text ?? '').trim()) return 'Enter the receipt or purchase reference.';
+      if (!/^\d+(\.\d{1,2})?$/.test(this.manualAmount())) return 'Enter the amount paid. Enter 0 if this shipment had no postage cost.';
+      return Number(this.manualAmount()) > 0 || inpShipNote.text?.trim()
+        ? '' : 'Enter the reason for $0 postage in the reason field, for example a prepaid label.';
     }
+    if (action === 'correct_manual') return this.correctionIssue(box);
     if (action === 'print') {
       return box.postage === 'purchased' && box.carrier_artifact && box.print_state === 'unqueued' &&
         !box.last_error && !box.print_pending && !box.handover_at
@@ -295,6 +299,67 @@ export default {
       return 'Resolve postage and printing before releasing an unused box.';
     }
     return this.reasonIssue();
+  },
+  manualAmount() {
+    // Appsmith number inputs return a number, so 0 must not be treated as blank.
+    return String(inpManualAmount.text ?? '').trim();
+  },
+  trackingIssue(carrier, tracking) {
+    const formats = {
+      USPS: [/^[A-Z0-9]{10,34}$/, 'USPS tracking must be 10 to 34 letters or digits.'],
+      UPS: [/^1Z[A-Z0-9]{16}$/, 'UPS tracking must be 1Z followed by 16 letters or digits.'],
+      FEDEX: [/^[0-9]{12,22}$/, 'FedEx tracking must be 12 to 22 digits.']
+    };
+    if (!formats[carrier]) return 'Choose USPS, UPS or FedEx.';
+    return formats[carrier][0].test(tracking) ? '' : formats[carrier][1];
+  },
+  manualTracking() {
+    return String(inpManualTracking.text ?? '').replace(/\s/g, '').toUpperCase();
+  },
+  manualIssue(box) {
+    return box.method === 'shipping' && box.postage === 'manual' && this.trackingIssue(box.carrier, String(box.tracking || ''))
+      ? 'Customers cannot be notified about this shipment: ' + this.trackingIssue(box.carrier, String(box.tracking || '')) +
+        ' Correct the carrier or tracking number.' : '';
+  },
+  correctionIssue(box) {
+    if (box.method !== 'shipping' || box.postage !== 'manual') return 'Select a box with manually recorded postage.';
+    const issue = this.trackingIssue(selManualCarrier.selectedOptionValue, this.manualTracking());
+    if (issue) return issue;
+    if (selManualCarrier.selectedOptionValue === box.carrier && this.manualTracking() === box.tracking) {
+      return 'Change the carrier or tracking number first.';
+    }
+    return inpShipNote.text?.trim() ? '' : 'Enter the reason for the correction.';
+  },
+  async correct() {
+    const box = this.box(), context = this.context();
+    const packet = {site_key: context.site_key || '', id: box.id, expected_carrier: box.carrier, expected_tracking: box.tracking,
+      carrier: selManualCarrier.selectedOptionValue, tracking: this.manualTracking(), reason: inpShipNote.text.trim()};
+    const key = JSON.stringify([this.scope(), packet]);
+    const pending = appsmith.store.shipping_correction_confirmation;
+    if (pending?.key !== key || pending.until < Date.now()) {
+      await storeValue('shipping_correction_confirmation', {key, until: Date.now() + 30000}, false);
+      return showAlert('Order #' + box.external_order_id + ' · ' + box.reference + ' — change ' + box.carrier + ' ' + box.tracking +
+        ' to ' + packet.carrier + ' ' + packet.tracking + '? Click Correct carrier or tracking again within 30 seconds to confirm.', 'warning');
+    }
+    await removeValue('shipping_correction_confirmation');
+    let result;
+    try {
+      result = this.result(await qShippingCorrect.run({payload: JSON.stringify(packet)}));
+      if (!result.ok) throw new Error('The database returned no save receipt.');
+    } catch (error) {
+      showAlert(error?.message || String(error), 'error');
+      throw error;
+    }
+    try {
+      await this.refresh();
+      for (const name of ['selManualCarrier', 'inpManualTracking', 'inpShipNote']) await resetWidget(name, true);
+      showAlert(result.duplicate ? 'Already saved.' : result.woo_updates_queued
+        ? 'Correction saved. WooCommerce will show the new tracking after the next synchronization.'
+        : 'Correction saved.', 'success');
+    } catch (error) {
+      showAlert('Correction saved. Refresh failed. ' + (error?.message || String(error)), 'warning');
+    }
+    return result;
   },
   reasonIssue() {
     return inpShipNote.text?.trim() ? '' : 'Enter a reason or handover evidence.';
@@ -492,7 +557,7 @@ export default {
     }
     if (box.postage === 'cancel_requested') return 'Carrier cancellation queued.';
     if (box.postage === 'refund_pending') return 'Carrier cancellation submitted. Check the refund before replacing this shipment.';
-    if (box.postage === 'manual') return 'Manual postage recorded. Record pickup or actual handover in Carrier Pickup.';
+    if (box.postage === 'manual') return this.manualIssue(box) || 'Manual postage recorded. Record pickup or actual handover in Carrier Pickup.';
     if (box.postage !== 'none') return 'Carrier status: ' + this.words(box.postage) + '. Refresh to check for a carrier update.';
     const blocker = this.carrierIssue(box);
     if (box.quote_requested) return 'Quote queued. Waiting for the carrier worker.' + (blocker ? '\n' + blocker : '');
@@ -672,6 +737,7 @@ export default {
     if (action === 'add_units') return this.units();
     if (action === 'prepare') return this.prepare();
     if (action === 'manual') return this.manual();
+    if (action === 'correct_manual') return this.correct();
     if (action === 'approve') return this.approve();
     if (action === 'local_label' || action === 'test_label') {
       return this.action('internal_label', {kind: action === 'local_label' ? 'local_delivery' : 'test'});
@@ -725,8 +791,9 @@ export default {
   },
   async manual() {
     return this.action('manual', {
-      carrier: inpManualCarrier.text, service: inpManualService.text, tracking: inpManualTracking.text,
-      amount: inpManualAmount.text, purchase_reference: inpManualReceipt.text
+      carrier: selManualCarrier.selectedOptionValue, service: String(inpManualService.text ?? '').trim(),
+      tracking: this.manualTracking(), amount: this.manualAmount(),
+      purchase_reference: String(inpManualReceipt.text ?? '').trim(), reason: inpShipNote.text?.trim() || ''
     });
   },
   async note(action) {

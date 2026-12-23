@@ -179,6 +179,19 @@ command-line executors keep working against 099. Existing mappings, requests and
 active cohort are not changed. The migration is forward-only: the tables and functions
 remain if the previous Appsmith export is restored.
 
+### Generated IDs and manual shipment correction (101, 102)
+
+`101_generated_id_collisions.sql` requires 099 (the number 100 belongs to the historical
+loader). It replaces eight ID trigger functions and changes no existing row. It stops if an
+installed generator differs from the reviewed one; review that function first. The previous
+definitions are kept in `mp_generated_id_101_backup`.
+
+`102_manual_shipment_correction.sql` requires 101. Apply it before importing the matching
+Appsmith export, whose correction button calls `mp_shipping_correct_manual`. The migration
+grants that function to the roles that can already execute `mp_shipping_action`. After a
+restore without privileges, rerun the shipping grants. Boxes saved earlier with another
+carrier are unchanged and can be corrected in the shipping pages.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

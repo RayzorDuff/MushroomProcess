@@ -44,7 +44,10 @@ BEGIN
                       (p.proname = ANY(ARRAY(SELECT 'mp_shipping_' || name FROM unnest(expected.endpoints) AS name))
                        AND p.oid = to_regprocedure(format('public.%I(jsonb)', p.proname)))
                       OR (expected.name = 'mp_shipping_operator'
-                          AND p.oid = to_regprocedure('public.mp_pickup_operator(jsonb)'))
+                          AND p.oid IN (
+                              to_regprocedure('public.mp_pickup_operator(jsonb)'),
+                              to_regprocedure('public.mp_shipping_correct_manual(jsonb)')
+                          ))
                       OR (expected.name = 'mp_shipping_worker'
                           AND p.oid IN (
                               to_regprocedure('public.mp_pickup_worker(jsonb)'),
