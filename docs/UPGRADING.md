@@ -235,6 +235,25 @@ After a restore without privileges, run the RootedOps tool again. To roll back, 
 and drop the login; the function can stay. `ops/commerce_stock_read_grants.sql` remains only for a
 publisher that still uses the order worker's login.
 
+### Publish and activate (105)
+
+`105_publish_and_activate.sql` requires 099 and 104. It adds the single operator action behind
+**Publish & Activate Product**, the ERPNext tax classification choices and readbacks, and a comparison
+that accepts the HTML WooCommerce stores for the same content. It changes no mapping, price,
+classification or order, and starts nothing by itself. The individual catalog operations keep working.
+
+Install these together, with catalog processing and the stock publisher paused: this migration, the
+RootedOps release with the matching workers and ERPNext commerce app, and the Appsmith export. The
+workers use actions that exist only from 105, and the new page needs both. RootedOps
+`docs/operations/commerce.md` has the deployment steps.
+
+An operator who classifies products needs an enabled ERPNext user with the same email address and the
+role Accounts Manager or System Manager. ERPNext records that person as the reviewer.
+
+A publication whose reconciliation stopped before the upgrade is kept. Select the product and choose
+**Check WooCommerce Again**. To roll back, restore the previous Appsmith export and RootedOps release.
+Cancel publications that are still in progress first; the tables and functions can stay.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

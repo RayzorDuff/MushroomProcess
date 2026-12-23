@@ -22,14 +22,13 @@ export default {
     await storeValue('catalog_view', name);
   },
 
-  // ---- Normal view and admin view.
-  // PRESENTATION ONLY. The "View Admin Options" switch decides which controls are
-  // shown; it never grants or withdraws permission. Every action keeps its issue()
-  // prerequisites and the database functions (mp_catalog_operator,
-  // mp_catalog_visibility) re-check every request whatever this page shows.
-  // Required reviews and safeguards (review reasons, live-impact confirmation,
-  // advisory acknowledgement, publication and visibility confirmations, readiness
-  // blockers) are never hidden behind this switch.
+  // ---- Normal view and Advanced Administration.
+  // PRESENTATION ONLY. The normal view shows Publish & Activate Product; the
+  // "Advanced Administration" switch adds the individual operations. It never grants
+  // or withdraws permission. Every action keeps its issue() prerequisites, each review
+  // and confirmation stays beside the operation that needs it, and the database
+  // functions (mp_catalog_operator, mp_catalog_visibility) re-check every request
+  // whatever this page shows.
   adminView() { return appsmith.store.catalog_admin_view === true; },
   async setAdminView(on) {
     // Persisted (storeValue's default) so the chosen view survives a page refresh.
@@ -40,7 +39,7 @@ export default {
     const hint = this.adminHintInfo();
     await this.setAdminView(true);
     // Appsmith has no action to scroll to a widget, so the alert names where the control is.
-    showAlert('Admin options are shown.' + (hint ? ' ' + hint.where : ''), 'info');
+    showAlert('Advanced Administration is shown.' + (hint ? ' ' + hint.where : ''), 'info');
     return hint ? hint.key : null;
   },
   // Exceptional operations shown only in the admin view.
@@ -159,7 +158,7 @@ export default {
     }
   },
   // The situation needs an operation that only the admin view shows: say so in one
-  // line and offer "Show admin option". Returns null when nothing hidden is needed.
+  // line and offer "Show Advanced Administration". Returns null when nothing hidden is needed.
   adminHintInfo() {
     const m = this.selectedMapping();
     const r = this.readiness();
@@ -167,7 +166,7 @@ export default {
       const p = appsmith.store.catalog_preview;
       if (p && !this.previewStale() && (p.overlapping_draft_ids || []).length) {
         return {key: 'duplicate_draft', where: '"Create another draft" is beside Ledger Site Key.',
-          text: `Draft mapping(s) ${p.overlapping_draft_ids.join(', ')} already cover this specification. Select one, or show admin options to create another draft deliberately.`};
+          text: `Draft mapping(s) ${p.overlapping_draft_ids.join(', ')} already cover this specification. Select one, or create another draft deliberately under Advanced Administration.`};
       }
       return null;
     }
@@ -175,27 +174,27 @@ export default {
     const q = r.latest_request;
     if (r.stage === 'request_needs_review' || q?.needs_review) {
       return {key: 'request_needs_review', where: 'Cancel Request and its review confirmation are beside Request New ERP + Woo Drafts.',
-        text: 'Automatic reconciliation stopped: check ERPNext and WooCommerce for the reserved SKU, then cancel the request in admin options.'};
+        text: 'Automatic reconciliation stopped: check ERPNext and WooCommerce for the reserved SKU, then cancel the request under Advanced Administration.'};
     }
     if (r.can_reconcile_local_disable) {
       return {key: 'stale_shutdown', where: 'Clear Stale Shutdown is below the lifecycle buttons.',
-        text: 'A stale shutdown that never reached WooCommerce blocks stock publication; clear it with evidence in admin options.'};
+        text: 'A stale shutdown that never reached WooCommerce blocks stock publication; clear it with evidence under Advanced Administration.'};
     }
     if (q?.status === 'failed') {
       return {key: 'request_failed', where: 'Retry Failed Request is beside Request New ERP + Woo Drafts; Abandon Draft is with the draft buttons.',
-        text: `The ${String(q.request_kind || 'catalog').replace(/_/g, ' ')} request failed${q.error ? ': ' + q.error : ''}. Correct the cause, then retry it (or abandon the draft) in admin options.`};
+        text: `The ${String(q.request_kind || 'catalog').replace(/_/g, ' ')} request failed${q.error ? ': ' + q.error : ''}. Correct the cause, then choose Publish & Activate Product again (or retry or abandon the draft under Advanced Administration).`};
     }
     if (r.requests?.publication?.needs_review) {
       return {key: 'publication_needs_review', where: 'Cancel Publication Request and its confirmation are in Storefront Publication.',
-        text: 'Publication reconciliation stopped: check the product in WooCommerce, then cancel the publication request in admin options.'};
+        text: 'Publication reconciliation stopped: choose Check WooCommerce Again. If it stops again, check the product in WooCommerce and cancel the publication request under Advanced Administration.'};
     }
     if (r.requests?.visibility?.needs_review) {
       return {key: 'visibility_needs_review', where: 'Cancel Visibility Change and its confirmation are in Storefront Visibility.',
-        text: 'Visibility reconciliation stopped: check the catalog visibility in WooCommerce, then cancel the change in admin options.'};
+        text: 'Visibility reconciliation stopped: check the catalog visibility in WooCommerce, then cancel the change under Advanced Administration.'};
     }
     if (m.display_status === 'paused') {
       return {key: 'sync_paused', where: 'Resume Sync is with the lifecycle buttons.',
-        text: 'Stock synchronization is paused for this mapping; Resume Sync is in admin options.'};
+        text: 'Stock synchronization is paused for this mapping; Resume Sync is under Advanced Administration.'};
     }
     return null;
   },
@@ -206,6 +205,7 @@ export default {
   },
   async loadCatalog() {
     const parsed = await this.refresh(true);
+    await this.ensureClassification(false);
     await this.startAutoRefresh(false);
     return parsed;
   },
@@ -222,6 +222,7 @@ export default {
       await this.loadVisibility(token);
       await this.loadReadiness();
       await this.loadItemGroups();
+      await this.loadTaxOptions();
       await this.loadChannelAutomation(token);
       return parsed;
     } catch (error) {
@@ -255,15 +256,19 @@ export default {
     // Event handler only: the table passes the clicked row's ecommerce_id.
     const chosen = Number(id);
     if (!Number.isFinite(chosen) || chosen <= 0) return null;
-    if (chosen !== Number(appsmith.store.catalog_selected_id)) {
+    const changed = chosen !== Number(appsmith.store.catalog_selected_id);
+    if (changed) {
       await storeValue('catalog_selected_id', chosen);
       await removeValue('catalog_readiness');
       await removeValue('catalog_tax_readback');
       await removeValue('catalog_draft_prefill');
+      await removeValue('catalog_publish_submission');
     }
     await this.loadDrilldown(false);
     await this.loadReadiness();
     await this.loadItemGroups();
+    if (changed) await this.resetPublishInputs();
+    await this.ensureClassification(false);
     await this.startAutoRefresh(true);
     return chosen;
   },
@@ -374,6 +379,7 @@ export default {
     try {
       await this.refresh(true);
       if (this.selectedMapping()) await this.loadDrilldown(false);
+      if (!quiet) await this.ensureClassification(true);
     } catch (error) {
       if (!quiet) showAlert('Could not refresh: ' + (error?.message || String(error)), 'error');
     }
@@ -457,7 +463,7 @@ export default {
       identities_unverified: 'Identities not verified',
       remote_review: 'Remote products linked; review outstanding',
       ready_to_reenable: 'Ready to re-enable',
-      ready_to_activate: 'Ready to activate'
+      ready_to_activate: 'Technically ready to activate'
     }[stage] || stage || 'unknown';
   },
   workflowStep() {
@@ -505,7 +511,7 @@ export default {
     if ((r.blockers || []).length) {
       lines.push('Blocking activation: ' + r.blockers.map(b => b.message).join(' | '));
     } else if (r.ready_to_activate) {
-      lines.push('Activation safeguards pass. Activation starts stock synchronization; it does not publish the product.');
+      lines.push('Technical activation safeguards pass (commercial decisions are listed above). Activation starts stock synchronization; it does not publish the product.');
     }
     const advisory = r.activation?.advisory || r.warnings || [];
     if (advisory.length) lines.push('Advisory (acknowledge when activating): ' + advisory.map(w => w.message).join(' | '));
@@ -744,6 +750,7 @@ export default {
       erp_item_code: row.erp_item_code || '—',
       display_status: row.display_status,
       identity_display: row.identity_verified ? 'Verified' : (row.external_product_id ? 'Unverified' : '—'),
+      publish_display: this.publishLabel(row.ecommerce_id),
       request_display: row.latest_request ? `${String(row.latest_request.request_kind).replace(/_/g, ' ')}: ${row.latest_request.status}` : '—',
       visibility_display: (() => {
         const v = this.visibilityFor(row.ecommerce_id);
@@ -980,7 +987,8 @@ export default {
       name: row.strain_name && row.strain_name !== '—' ? `${row.item_name} — ${row.strain_name}` : row.item_name
     });
     await this.switchView('mappings');
-    showAlert('Started a new draft from the selected specification. Preview Inventory, then Create Draft.', 'info');
+    await this.resetPublishInputs();
+    showAlert('Started a new product from the selected inventory. Enter the price and other inputs, then Publish & Activate Product.', 'info');
   },
   async loadTaxStatus() {
     const id = this.selectedMapping()?.ecommerce_id;
@@ -1154,7 +1162,7 @@ export default {
     if (!g.available) return ['ERPNext Item Groups: unavailable. ' + (g.message || ''), refresh].filter(Boolean).join(' ');
     const when = this.formatTime(g.observed_at);
     const parts = [`ERPNext Item Groups: ${(g.groups || []).length} leaf groups, last refreshed from ERPNext ${when}` + (g.observed_by ? ` by ${g.observed_by}` : '') + '.'];
-    if (g.stale) parts.push(`STALE (older than ${g.stale_after_hours || 24} h): choose Refresh Item Groups.`);
+    if (g.stale) parts.push(`STALE (older than ${g.stale_after_hours || 24} h): choose Refresh Lists.`);
     if (refresh) parts.push(refresh);
     if (g.suggested) parts.push(`Suggested: ${g.suggested} (${g.suggestion_source}).`);
     parts.push('Confirm the selection before requesting new products.');
@@ -1167,7 +1175,7 @@ export default {
     const parts = [];
     const q = state.request;
     if (q?.progress?.outstanding) parts.push(`Refresh ${q.trigger === 'operator' ? 'requested' + (q.requested_by ? ' by ' + q.requested_by : '') : 'scheduled'}: ${q.progress.label}`);
-    if (state.last_failure && !superseded(state.last_failure)) parts.push(`Last refresh failed ${this.formatTime(state.last_failure.failed_at)}: ${state.last_failure.error || 'no detail'}. The previous list stays in use; choose Refresh Item Groups to try again.`);
+    if (state.last_failure && !superseded(state.last_failure)) parts.push(`Last refresh failed ${this.formatTime(state.last_failure.failed_at)}: ${state.last_failure.error || 'no detail'}. The previous list stays in use; choose Refresh Lists to try again.`);
     // The processing status line at the top already shows the full automation label; point to it.
     if (state.automation && state.automation.state === 'failing') parts.push('Automatic refresh is failing; see the processing status at the top.');
     else if (state.automation && state.automation.state !== 'active') parts.push('Automatic refresh is not running; see the processing status at the top.');
@@ -1189,7 +1197,7 @@ export default {
         reason: 'Requested from Inventory & Commerce Mapping'
       })}));
       showAlert(result.duplicate ? 'An Item Group refresh is already queued.'
-        : 'Requested an Item Group refresh from ERPNext. It runs within about five minutes; the list updates here.', 'success');
+        : 'Requested the Item Groups and tax classifications from ERPNext. It runs within about five minutes; the lists update here.', 'success');
       await this.loadItemGroups();
       await this.startAutoRefresh(true);
       return result;
@@ -1486,7 +1494,7 @@ export default {
     const q = r.requests?.publication;
     if (q?.needs_review) {
       lines.push(`${q.label} ${q.request_id}: reconciliation stopped after ${q.reconcile_attempts} attempts` +
-        (q.error ? ` (${q.error})` : '') + '. Check the product in WooCommerce, then confirm and cancel the request (View Admin Options); request again if needed.');
+        (q.error ? ` (${q.error})` : '') + '. Check the product in WooCommerce, then confirm and cancel the request (Advanced Administration); request again if needed.');
     } else if (q) {
       lines.push(this.requestStatusText(q));
     }
@@ -1546,7 +1554,7 @@ export default {
       claimed: `Processing: ${id}, started ${when(q.claimed_at)}.`,
       completed: `Completed: ${id} ${when(q.completed_at)}. Review the remote identities and readiness below.`,
       uncertain: `Remote outcome uncertain: ${id}${q.error ? ' · ' + q.error : ''}. Automatic reconciliation checks by SKU and source key (${q.reconcile_attempts || 0} of 5 attempts); do not resubmit.`,
-      failed: `Failed: ${id}${q.error ? ' · ' + q.error : ''}. Correct the product information, then Retry Failed Request or Abandon Draft (View Admin Options).`,
+      failed: `Failed: ${id}${q.error ? ' · ' + q.error : ''}. Correct the product information, then Retry Failed Request or Abandon Draft (Advanced Administration).`,
       cancelled: `Cancelled: ${id}${q.error ? ' · ' + q.error : ''}.`
     }[q.status];
     return text || `${id}: ${q.status}`;
@@ -1570,6 +1578,340 @@ export default {
       lines.push(`Remote shutdown request ${r.shutdown_request.request_id}: pending since ${this.formatTime(r.shutdown_request.created_at)}.`);
     }
     return lines.join('\n');
+  },
+
+  // ---- Publish & Activate Product (MushroomProcess 105): the ordinary workflow.
+  // One submission authorizes the whole publication. The server runs the existing
+  // operations one after the other through the automatic processing; this page only
+  // submits the business inputs and shows progress. Every safeguard is checked there.
+  publishLabel(id) {
+    const p = this.data().publish?.[String(id)];
+    if (!p) return '—';
+    if (p.state === 'completed') return p.outcome === 'available' ? 'Available' : 'Active, no stock';
+    return {accepted: 'Accepted', processing: 'In progress', waiting: 'Waiting', needs_decision: 'Needs your decision', failed: 'Stopped',
+      cancelled: 'Cancelled', expired: 'Expired'}[p.state] || p.state;
+  },
+  publishState() { return this.readiness()?.publish || null; },
+  classification() {
+    if (this.selectedMapping()) return this.readiness()?.classification || null;
+    const o = appsmith.store.catalog_tax_options;
+    return {state: 'no_item', options: o?.options || [], options_message: o?.message || appsmith.store.catalog_tax_options_error || '',
+      label: 'Recorded in ERPNext when the product is created.', current: null, scheduled: null, request: null, enforcement: null};
+  },
+  async loadTaxOptions() {
+    try {
+      await storeValue('catalog_tax_options', this.parse(await qCatalogAction.run({payload: JSON.stringify({action: 'tax_options'})})), false);
+      await removeValue('catalog_tax_options_error');
+    } catch (error) {
+      await storeValue('catalog_tax_options_error', 'The tax classifications could not be loaded: ' + (error?.message || String(error)), false);
+    }
+  },
+  // Ask ERPNext for the classification again when it is missing or older than 15 minutes (or on request).
+  async ensureClassification(force) {
+    const m = this.selectedMapping();
+    const c = this.classification();
+    if (!m || !c || c.state === 'no_item' || c.reading || c.request?.open) return false;
+    const age = c.observed_at ? Date.now() - new Date(c.observed_at).getTime() : Infinity;
+    if (!force && age < 15 * 60 * 1000) return false;
+    try {
+      await qCatalogAction.run({payload: JSON.stringify({action: 'refresh_classification', ecommerce_id: m.ecommerce_id})});
+      await this.loadReadiness();
+      return true;
+    } catch (_) {
+      return false;  // the last readback stays on the page with its time
+    }
+  },
+  taxOptions() {
+    const options = this.classification()?.options || [];
+    return [{label: options.length ? 'Choose a tax classification' : 'No classifications loaded from ERPNext', value: ''}].concat(options);
+  },
+  savedClassification() {
+    const c = this.classification();
+    return c?.scheduled?.category || c?.current?.category || '';
+  },
+  chosenClassification() {
+    return String(selPubTax.selectedOptionValue || '');
+  },
+  classificationText() {
+    const c = this.classification();
+    if (!c) return 'Tax classification: choose Refresh Status to read it from ERPNext.';
+    const state = {no_item: 'not recorded yet', unavailable: 'ERPNext NOT AVAILABLE', not_loaded: 'not read yet',
+      classified: 'read back from ERPNext', scheduled: 'change scheduled', unclassified: 'NOT CLASSIFIED'}[c.state] || c.state;
+    const lines = [`Tax classification (${state}): ${c.label}`];
+    if (c.observed_at) lines.push(`Last read from ERPNext ${this.formatTime(c.observed_at)}.` + (c.reading ? ' Reading it again now.' : ''));
+    const q = c.request;
+    if (q?.needs_review) lines.push(`Saving "${q.label}" could not be confirmed: ${q.error || 'no detail'}. Save it again to check once more.`);
+    else if (q?.open) lines.push(`Saving "${q.label}" in ERPNext${q.requested_by ? ' for ' + q.requested_by : ''}.` + (q.error ? ` Last attempt: ${q.error}.` : ''));
+    else if (q?.status === 'failed') lines.push(`"${q.label}" was NOT saved: ${q.error || 'no detail'}.`);
+    if (c.enforcement) lines.push(c.enforcement.label);
+    if (!(c.options || []).length && c.options_message) lines.push(c.options_message);
+    return lines.join('\n');
+  },
+  saveClassificationIssue() {
+    if (this.loading()) return 'Wait for the active catalog request to complete.';
+    if (!this.selectedMapping()) return 'A new product is classified when it is published.';
+    const c = this.classification();
+    if (!c) return 'Wait for the product status to load.';
+    if (c.state === 'no_item') return 'There is no ERPNext Item yet; Publish & Activate records the classification.';
+    if (c.request?.open && !c.request.needs_review) return 'A classification is being saved.';
+    const chosen = this.chosenClassification();
+    if (!chosen) return 'Choose a tax classification.';
+    return c.state === 'classified' && !c.scheduled && c.current?.category === chosen ? 'This classification is already saved.' : '';
+  },
+  async saveClassification() {
+    const m = this.selectedMapping();
+    return this.submit('save_classification', this.saveClassificationIssue(), () => ({
+      action: 'save_classification', ecommerce_id: m.ecommerce_id,
+      classification: {category: this.chosenClassification(), expected_review: this.classification().current?.review_id || ''}
+    }), result => result.unchanged ? 'This classification is already saved in ERPNext; nothing was changed.'
+      : result.duplicate ? 'This classification is already being saved.'
+        : 'Submitted the classification. It is recorded in ERPNext under your name and read back, usually within a minute.');
+  },
+
+  // Plain text in, simple escaped paragraphs out; and back again for a corrected resubmission.
+  toHtml(text) {
+    const escaped = String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return escaped.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).map(p => `<p>${p.replace(/\s*\n\s*/g, '<br>')}</p>`).join('');
+  },
+  toText(html) {
+    return String(html || '').replace(/<br\s*\/?>/g, '\n').replace(/<\/p>\s*<p>/g, '\n\n').replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+  },
+  newProduct() {
+    return !this.selectedMapping() || this.publishState()?.mode === 'new_product';
+  },
+  publishSpec() {
+    return {
+      item_id: selPubItem.selectedOptionValue || null, strain_id: selPubStrain.selectedOptionValue || null,
+      recipe_id: selPubRecipe.selectedOptionValue || null, status: selPubStatus.selectedOptionValue || '',
+      provider: 'woocommerce', site_key: 'danks.store'
+    };
+  },
+  publishDefault(key) {
+    const d = this.publishState()?.defaults || {};
+    if (key === 'title') {
+      if (this.selectedMapping()) return d.title || this.suggestedTitle();
+      return appsmith.store.catalog_draft_prefill?.name || '';
+    }
+    if (key === 'item_group') return d.item_group || this.suggestedItemGroup();
+    if (key === 'short_description' || key === 'full_description') return this.toText(d[key]);
+    return d[key] || '';
+  },
+  publishDecisions(kind) {
+    return (this.publishState()?.decisions || []).filter(d => !kind || d.kind === kind);
+  },
+  needsContentApproval() {
+    if (this.newProduct()) return true;
+    const d = this.publishState()?.defaults || {};
+    return d.content_status === 'Draft' && !!d.content_hash;
+  },
+  publishHeading() {
+    const m = this.selectedMapping();
+    if (!m) return 'New product. Choose the inventory to sell, or select a product in the table above.';
+    const title = m.erp_public_title || [m.item_name, m.strain_name].filter(Boolean).join(' — ');
+    return `Mapping #${m.ecommerce_id} · ${title} · ${this.statusLabel(m.lot_status)} · ${m.net_sellable_qty || 0} sellable` + this.selectionNote();
+  },
+  // What the operator still has to review for this product, in one place.
+  publishReviewText() {
+    const d = this.publishState()?.defaults || {};
+    if (this.newProduct()) {
+      return 'The products are created in ERPNext and WooCommerce with this title, description, price and classification. Images are added in WooCommerce.';
+    }
+    const lines = [];
+    lines.push(d.content_status ? `ERPNext content: "${d.title || '—'}" (${d.content_status}). Edit it with the Canonical Product Content button; images are edited in WooCommerce.`
+      : 'The ERPNext content and price have not been read yet. Publish & Activate reads them first and asks if anything needs your decision.');
+    if ((d.changed_fields || []).length) lines.push('Will be updated in WooCommerce: ' + d.changed_fields.join(', ') + '.');
+    const open = this.publishDecisions().filter(x => x.kind !== 'approve');
+    if (open.length) lines.push('To decide: ' + open.map(x => x.message).join(' | '));
+    return lines.join('\n');
+  },
+  publishPacket() {
+    const m = this.selectedMapping();
+    const c = this.classification();
+    const d = this.publishState()?.defaults || {};
+    const chosen = this.chosenClassification();
+    const packet = {
+      action: 'publish_and_activate',
+      visibility: String(selPubVisibility.selectedOptionValue || ''),
+      price: this.fieldText(inpPubPrice),
+      approve_content: this.needsContentApproval() && Boolean(chkPubApprove.isChecked),
+      content_hash: d.content_hash || null,
+      acknowledged: chkPubAcknowledge.isChecked ? this.publishDecisions('acknowledge').map(x => x.code) : [],
+      classification: chosen && !(c?.state === 'classified' && !c.scheduled && c.current?.category === chosen)
+        ? {category: chosen, expected_review: c?.current?.review_id || ''} : null
+    };
+    if (m) Object.assign(packet, {ecommerce_id: m.ecommerce_id, expected_revision: m.revision});
+    else packet.specification = this.publishSpec();
+    if (this.newProduct()) {
+      packet.product = {
+        public_title: this.fieldText(inpPubTitle), category: String(selPubItemGroup.selectedOptionValue || ''), category_confirmed: true,
+        short_description: this.toHtml(this.fieldText(inpPubShort)), full_description: this.toHtml(this.fieldText(inpPubFull)),
+        weight_oz: this.fieldText(inpPubWeight) || null, currency: 'USD', uom: 'Nos', product_type: 'simple'
+      };
+    }
+    return packet;
+  },
+  publishMissing() {
+    const missing = [];
+    const c = this.classification();
+    if (!this.selectedMapping() && !selPubItem.selectedOptionValue) missing.push('inventory item');
+    if (this.newProduct()) {
+      if (!this.fieldText(inpPubTitle)) missing.push('title');
+      const group = String(selPubItemGroup.selectedOptionValue || '');
+      if (!this.itemGroups()) missing.push('ERPNext Item Groups (choose Refresh Lists)');
+      else if (!(this.itemGroups().groups || []).some(g => g.name === group)) missing.push('ERPNext Item Group');
+      const weight = this.weightProblem(this.fieldText(inpPubWeight));
+      if (weight) missing.push(weight);
+    }
+    const price = this.priceProblem(this.fieldText(inpPubPrice));
+    if (price) missing.push(price);
+    if (!selPubVisibility.selectedOptionValue) missing.push('storefront visibility');
+    if (['no_item', 'unclassified'].includes(c?.state) && !this.chosenClassification()) {
+      missing.push((c.options || []).length ? 'tax classification' : 'tax classifications from ERPNext (choose Refresh Lists)');
+    }
+    if (this.needsContentApproval() && !chkPubApprove.isChecked) missing.push('approval of the title and descriptions');
+    if (this.publishDecisions('acknowledge').length && !chkPubAcknowledge.isChecked) missing.push('confirmation of the points to decide');
+    return missing;
+  },
+  publishIssue() {
+    try {
+      if (this.loading()) return 'Wait for the active catalog request to complete.';
+      if (this.selectedMapping()) {
+        const p = this.publishState();
+        if (!p) return this.readiness() ? 'This product cannot be published here.' : 'Wait for the product status to load.';
+        if (!p.can_submit) return p.issue || 'This product cannot be published now.';
+      }
+      const missing = this.publishMissing();
+      return missing.length ? 'Still needed: ' + missing.join(', ') + '.' : '';
+    } catch (error) {
+      return 'Could not check the inputs: ' + (error?.message || String(error));
+    }
+  },
+  // The key is reused only while the answer to the same submission is unknown (for example, a lost
+  // connection), so a second click can never create a second product.
+  async publishAndActivate() {
+    let key = null;
+    const result = await this.submit('publish_and_activate', this.publishIssue(), async () => {
+      const packet = this.publishPacket();
+      const fingerprint = JSON.stringify(packet);
+      const open = appsmith.store.catalog_publish_submission;
+      key = open?.fingerprint === fingerprint ? open.key : 'publish-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+      await storeValue('catalog_publish_submission', {key, fingerprint}, false);
+      return {...packet, request_key: key};
+    }, r => r.duplicate ? `Publication of mapping #${r.ecommerce_id} was already submitted; nothing was repeated.`
+      : r.state === 'needs_decision' ? 'Your decision is needed: ' + r.message
+        : `Accepted. Mapping #${r.ecommerce_id} is now processed automatically; this page shows the progress.`);
+    if (!result) return undefined;
+    await removeValue('catalog_publish_submission');
+    await removeValue('catalog_draft_prefill');
+    if (this.selectedId() !== Number(result.ecommerce_id)) {
+      await storeValue('catalog_selected_id', Number(result.ecommerce_id));
+      await this.refreshAfterAction();
+      await this.startAutoRefresh(true);
+    }
+    await this.resetPublishInputs();
+    return result;
+  },
+  publishOpen() { return !!this.publishState()?.authorization?.open; },
+  async cancelPublish() {
+    const m = this.selectedMapping();
+    return this.submit('cancel_publish_and_activate', this.publishOpen() ? '' : 'No publication is in progress.',
+      () => ({action: 'cancel_publish_and_activate', ecommerce_id: m.ecommerce_id}),
+      () => 'Cancelled. Steps that were already completed stay as they are.');
+  },
+  canRecheck() {
+    return !!this.readiness()?.requests?.publication?.needs_review;
+  },
+  async recheckPublication() {
+    const m = this.selectedMapping();
+    return this.submit('recheck_publication', this.canRecheck() ? '' : 'No publication check has stopped.',
+      () => ({action: 'recheck_publication', ecommerce_id: m.ecommerce_id}),
+      () => 'WooCommerce is checked again. Nothing is written if it already matches.');
+  },
+  publishStepLabel(key) {
+    return (this.publishState()?.steps || []).find(s => s.key === key)?.label || key;
+  },
+  publishProgressText() {
+    if (!this.selectedMapping()) return 'Progress appears here after you choose Publish & Activate Product.';
+    const p = this.publishState();
+    if (!p) return appsmith.store.catalog_readiness_error || 'Checking the product status…';
+    const a = p.authorization;
+    const steps = p.steps || [];
+    const lines = [];
+    if (a) {
+      const at = `submitted ${this.formatTime(a.authorized_at)} by ${a.authorized_by}`;
+      const step = this.publishStepLabel(a.stage);
+      const head = {
+        accepted: `Accepted (${at}). Processing starts within a minute.`,
+        processing: `Processing (${at}): ${a.message || step}`,
+        waiting: `Waiting (${at}): ${a.message}`,
+        needs_decision: `YOUR DECISION IS NEEDED: ${a.message} Then choose Publish & Activate Product again.`,
+        failed: `STOPPED at "${step}": ${a.message} Correct the cause, then choose Publish & Activate Product again. Completed steps are not repeated.`,
+        completed: a.outcome === 'available' ? `Completed (${at}).` : `Completed (${at}): ${a.message}`,
+        cancelled: `${a.message || 'Cancelled'}.`,
+        expired: a.message
+      }[a.state] || a.message || a.state;
+      lines.push(head);
+    }
+    lines.push(`${steps.filter(s => s.state === 'done').length} of ${steps.length} steps done`);
+    const mark = {done: '✓', in_progress: '…', waiting: '…', attention: '!', pending: '○'};
+    steps.forEach(s => lines.push(`${mark[s.state] || '○'} ${s.label}`));
+    return lines.join('\n');
+  },
+  publishReadinessText() {
+    const p = this.publishState();
+    if (!p) return 'Select a product to see whether customers can buy it.';
+    const list = x => (x?.missing || []).join(' | ');
+    const lines = [];
+    lines.push(p.availability?.available ? `Customers can buy this product (${p.availability.stock} in stock, checked ${this.formatTime(p.availability.verified_at)}).`
+      : `Customers cannot buy this product yet. ${p.availability?.detail || ''}`.trim());
+    lines.push(`Technical readiness: ${p.technical?.ready ? 'ready' : 'not ready' + (list(p.technical) ? ' · ' + list(p.technical) : '')}`);
+    lines.push(`Commercial readiness: ${p.commercial?.ready ? 'ready' : 'not ready' + (list(p.commercial) ? ' · ' + list(p.commercial) : '')}`);
+    const v = p.remote_state?.verified;
+    const o = p.remote_state?.observed;
+    const show = x => `status ${x.woo_status || 'unknown'}, visibility ${this.visibilityLabel(x.visibility)}, content ${String(x.editorial || 'unknown').replace(/_/g, ' ')}`;
+    lines.push(v ? `Last verified in WooCommerce: ${show(v)} (${this.formatTime(v.observed_at)}).` : 'Last verified in WooCommerce: never.');
+    if (o && !o.matches) lines.push(`Latest check (not verified, ${this.formatTime(o.observed_at)}): ${show(o)}.` + (o.detail ? ` ${o.detail}` : ''));
+    if (o?.matches && (o.normalized_fields || []).length) lines.push(`WooCommerce stores ${o.normalized_fields.join(', ')} with different HTML; the content is the same.`);
+    return lines.join('\n');
+  },
+  async resetPublishInputs() {
+    // A default that does not change keeps the typed value, so inputs are reset when the product changes.
+    for (const name of ['selPubItem', 'selPubStrain', 'selPubStatus', 'selPubRecipe', 'inpPubTitle', 'selPubItemGroup', 'inpPubShort', 'inpPubFull',
+      'inpPubWeight', 'inpPubPrice', 'selPubVisibility', 'selPubTax', 'chkPubApprove', 'chkPubAcknowledge']) await resetWidget(name, true);
+  },
+  async startNewProduct() {
+    await storeValue('catalog_selected_id', 0);
+    for (const key of ['catalog_preview', 'catalog_readiness', 'catalog_draft_prefill', 'catalog_publish_submission']) await removeValue(key);
+    await this.loadTaxOptions();
+    await this.loadItemGroups();
+    await this.resetPublishInputs();
+  },
+  // One submission: validate, send, report, and reload the authoritative state.
+  async submit(action, problem, build, describe) {
+    if (problem) {
+      showAlert(problem, 'warning');
+      return undefined;
+    }
+    await storeValue('catalog_busy', true, false);
+    try {
+      const packet = await build();
+      const result = this.parse(await qCatalogAction.run({payload: JSON.stringify(packet)}));
+      const message = describe(result);
+      await this.recordFeedback(action, result.duplicate ? 'duplicate' : 'submitted', message, {ecommerce_id: result.ecommerce_id ?? packet.ecommerce_id ?? null});
+      showAlert(message, result.duplicate || result.unchanged ? 'info' : 'success');
+      await this.refreshAfterAction();
+      await this.startAutoRefresh(true);
+      return result;
+    } catch (error) {
+      const message = error?.message || String(error);
+      await this.recordFeedback(action, 'submission_failed', message);
+      showAlert(message, 'error');
+      await this.refreshAfterAction();
+      return undefined;
+    } finally {
+      await removeValue('catalog_busy');
+    }
   },
 
   async run(action) {

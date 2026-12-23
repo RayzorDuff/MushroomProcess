@@ -22,6 +22,8 @@ const readinessById = {
         warnings: [], identity: { sku: 'SKU-99' } },
 };
 let failNextCreate = false;
+let publishReply = null;
+let taxOptionState = { available: false, options: [], message: 'The classifications have not been loaded from ERPNext yet. Choose Refresh Lists.' };
 let failNextRequest = null;
 let itemGroupState = { available: false, groups: [], stale: true,
   message: 'ERPNext Item Groups have not been loaded yet. Choose Refresh Item Groups; they also refresh automatically every 12 hours.' };
@@ -139,6 +141,11 @@ const ctx = {
       if (packet.action === 'request_link_verification') return [{ result: { ok: true, request_id: 'r-2', saved_locally: true, verified: false, status: 'pending' } }];
       if (packet.action === 'request_publication') return [{ result: { ok: true, request_id: 'p-1', status: 'pending', attempt: 1, duplicate: false } }];
       if (packet.action === 'retry_request') return [{ result: { ok: true, request_id: 'r-3', attempt: 2 } }];
+      if (packet.action === 'tax_options') return [{ result: taxOptionState }];
+      if (packet.action === 'publish_and_activate') {
+        if (publishReply instanceof Error) throw publishReply;
+        return [{ result: publishReply }];
+      }
       if (packet.action === 'item_groups') return [{ result: itemGroupState }];
       if (packet.action === 'reconcile_local_disable') return [{ result: { ok: true, ecommerce_id: packet.ecommerce_id, revision: 3, disable_pending: false, cancelled_requests: ['sd-1'] } }];
       if (packet.action === 'abandon_draft') return [{ result: { ok: true, ecommerce_id: packet.ecommerce_id, abandoned: true } }];
@@ -179,6 +186,11 @@ const ctx = {
   chkConfirmSourceKeyWrite: { isChecked: false },
   selNewProductType: { selectedOptionValue: 'simple' },
   inpCatReason: { text: '' },
+  selPubItem: { selectedOptionValue: '' }, selPubStrain: { selectedOptionValue: '' }, selPubStatus: { selectedOptionValue: '' },
+  selPubRecipe: { selectedOptionValue: '' }, inpPubTitle: { text: '' }, selPubItemGroup: { selectedOptionValue: '' },
+  inpPubShort: { text: '' }, inpPubFull: { text: '' }, inpPubWeight: { text: '' }, inpPubPrice: { text: '' },
+  selPubVisibility: { selectedOptionValue: '' }, selPubTax: { selectedOptionValue: '' },
+  chkPubApprove: { isChecked: false }, chkPubAcknowledge: { isChecked: false },
   chkConfirmLiveImpact: { isChecked: false },
   selNewVisibility: { selectedOptionValue: 'hidden' },
   chkAckAdvisories: { isChecked: false },
@@ -369,7 +381,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   readinessById[99] = { ...readinessById[99], stage: 'ready_to_reenable', ready_to_activate: true, blockers: [] };
   await CatalogMapping.loadReadiness();
   assert.strictEqual(CatalogMapping.issue('reenable'), '');
-  assert(CatalogMapping.stageText().includes('Activation safeguards pass. Activation starts stock synchronization; it does not publish the product.'));
+  assert(CatalogMapping.stageText().includes('Technical activation safeguards pass (commercial decisions are listed above). Activation starts stock synchronization; it does not publish the product.'));
 
   // 8. Specification semantics are labelled the same everywhere.
   assert.strictEqual(CatalogMapping.statusLabel(''), 'Products only (no lots)');
@@ -459,7 +471,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     groups: [{ name: 'Consumable' }, { name: 'Gourmet Mushrooms', parent: 'Products' }, { name: 'Raw Material' }] };
   await CatalogMapping.loadItemGroups();
   assert(CatalogMapping.itemGroupText().includes('3 leaf groups, last refreshed from ERPNext 2026-12-17 09:00 UTC'));
-  assert(CatalogMapping.itemGroupText().includes('STALE (older than 24 h): choose Refresh Item Groups.'));
+  assert(CatalogMapping.itemGroupText().includes('STALE (older than 24 h): choose Refresh Lists.'));
   assert.strictEqual(CatalogMapping.suggestedItemGroup(), 'Gourmet Mushrooms');
   assert.deepStrictEqual(CatalogMapping.itemGroupOptions()[2], { label: 'Gourmet Mushrooms (in Products)', value: 'Gourmet Mushrooms' });
   assert.strictEqual(CatalogMapping.itemGroupOptions()[0].value, '');
@@ -847,7 +859,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   const refreshCall = actionCalls.filter(c => c.action === 'request_item_group_refresh').pop();
   assert.strictEqual(refreshCall.ecommerce_id, 101);
   assert(!Object.keys(refreshCall).some(k => /authorization|token|password/i.test(k)));
-  assert(alerts[alerts.length - 1].msg.includes('Requested an Item Group refresh'));
+  assert(alerts[alerts.length - 1].msg.includes('Requested the Item Groups and tax classifications'));
   itemGroupState = { ...itemGroupState, refresh: { automation: { state: 'active' }, last_failure: null,
     request: { trigger: 'operator', requested_by: 'op@example.test', status: 'pending',
       progress: { state: 'submitted', label: 'Submitted; automatic processing picks it up on its next run.', outstanding: true } } } };
@@ -876,9 +888,12 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     'chkConfirmLocalOnly', 'btnCatClearShutdown', 'txtCatShutdownReason', 'chkAllowDuplicateDraft', 'chkConfirmAbandon',
     'btnCatAbandon', 'btnCatRetryRequest', 'btnCatCancelRequest', 'chkConfirmRemoteReviewed', 'btnCatCancelPublication',
     'chkConfirmPubRemoteReviewed', 'btnCatCancelVisibility', 'chkConfirmVisRemoteReviewed'];
-  const SAFEGUARDS = ['inpCatReason', 'chkConfirmLiveImpact', 'txtCatAdvisories', 'chkAckAdvisories', 'chkConfirmVisibility',
+  // The individual operations and their own reviews are Advanced Administration.
+  const REVIEWS = ['inpCatReason', 'chkConfirmLiveImpact', 'txtCatAdvisories', 'chkAckAdvisories', 'chkConfirmVisibility',
     'chkConfirmPublication', 'inpPubReason', 'chkConfirmItemGroup', 'chkConfirmSourceKeyWrite', 'txtCatalogStage',
-    'txtCatalogWorkflow', 'txtCatalogState', 'chkCatAdminView'];
+    'txtCatalogWorkflow', 'txtCatalogState', 'txtAdvancedTitle', 'btnCatReenable'];
+  const ORDINARY = ['txtPublishTitle', 'inpPubPrice', 'selPubVisibility', 'selPubTax', 'btnPubSaveTax', 'btnPublishActivate',
+    'txtPubProgress', 'txtPubReadiness', 'chkCatAdminView'];
   // Make every exceptional control applicable to the selected mapping, so only the switch decides.
   await rowSelected(99);
   readinessById[99] = { ...readinessById[99], stage: 'request_needs_review', can_abandon: true, can_reconcile_local_disable: true,
@@ -894,9 +909,9 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   let shown = visibleSet();
   const adminVisibleOff = ADMIN_WIDGETS.filter(n => shown.has(n));
   assert.deepStrictEqual(adminVisibleOff, [], 'the normal view hides admin controls');
-  for (const name of SAFEGUARDS) assert(shown.has(name), `${name} stays visible in the normal view`);
+  for (const name of ORDINARY) assert(shown.has(name), `${name} is part of the normal view`);
+  for (const name of REVIEWS) assert(!shown.has(name), `${name} belongs to Advanced Administration`);
   // Lifecycle buttons that do not apply to a disabled mapping are hidden, not just disabled.
-  assert(shown.has('btnCatReenable'));
   for (const name of ['btnCatActivate', 'btnCatDisable', 'btnCatPreview', 'btnCatCreateDraft']) assert(!shown.has(name), name);
   // Switch on: every applicable admin control appears; safeguards are unchanged.
   await CatalogMapping.setAdminView(true);
@@ -909,7 +924,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.deepStrictEqual(adminHiddenOn, ['tblCatalogActivity', 'tblCatalogRequests', 'btnCatPause', 'btnCatResume',
     'txtCatShutdownReason', 'chkAllowDuplicateDraft', 'btnCatRetryRequest']);
   assert.strictEqual(CatalogMapping.groupReason('shutdown'), '');
-  for (const name of SAFEGUARDS) assert(shown.has(name), name);
+  for (const name of [...REVIEWS, ...ORDINARY]) assert(shown.has(name), name);
   await CatalogMapping.switchView('activity');
   assert.strictEqual(CatalogMapping.view(), 'activity');
   shown = visibleSet();
@@ -988,11 +1003,13 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   const spacerBetween = pageWidgets.some(w => w.widgetName.startsWith('spcCatBand') &&
     w.topRow >= disableWidget.bottomRow && w.bottomRow <= reasonWidget.topRow);
   assert.strictEqual(reasonWidget.topRow, disableWidget.bottomRow + 1 + (spacerBetween ? 1 : 0), 'lifecycle reason sits directly below its buttons');
+  await CatalogMapping.setAdminView(true);
   assert(visibleSet().has('txtCatLifecycleReason'));
   ctx.chkConfirmLiveImpact.isChecked = true;
   ctx.inpCatReason.text = 'Seasonal';
   assert.strictEqual(CatalogMapping.groupReason('lifecycle'), '');
   assert(!visibleSet().has('txtCatLifecycleReason'), 'no reason text when every shown action is available');
+  await CatalogMapping.setAdminView(false);
 
   // Declared, pending and verified state per track.
   pausedRow.identity_verified = false;
@@ -1056,6 +1073,102 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     CatalogMapping.requestFeedbackText(), CatalogMapping.publicationText(), CatalogMapping.visibilityText(),
     ...alerts.map(a => a.msg)]) {
     assert(!/catalog request worker|run the worker|--refresh-item-groups|--confirm-live/i.test(text), text);
+  }
+
+  // 22. Publish & Activate Product.
+  await CatalogMapping.setAdminView(false);
+  const published = () => actionCalls.filter(c => c.action === 'publish_and_activate');
+  const evaluateAll = () => pageWidgets.forEach(w => (w.dynamicBindingPathList || []).filter(b => ['text', 'defaultText', 'defaultOptionValue', 'tooltip', 'isDisabled'].includes(b.key) && String(w[b.key]).includes('CatalogMapping'))
+    .forEach(b => assert(!/undefined|NaN|\[object/.test(String(binding(w[b.key]) ?? '')), `${w.widgetName}.${b.key}`)));
+  taxOptionState = { available: true, options: [{ value: 'cultivation_supply', label: 'Cultivation supplies' }, { value: 'new_kind', label: 'Added in ERPNext later' }] };
+  itemGroupState = { available: true, groups: [{ name: 'Growing Kits', parent: 'Products' }], observed_at: '2026-12-23T09:00:00Z' };
+  ctx.inpCatSearch.text = '';
+  await CatalogMapping.startNewProduct();
+  assert.strictEqual(CatalogMapping.selectedId(), null);
+  assert.deepStrictEqual(CatalogMapping.taxOptions().map(o => o.value), ['', 'cultivation_supply', 'new_kind'], 'choices come from ERPNext');
+  assert(CatalogMapping.publishIssue().includes('inventory item, title, ERPNext Item Group, reviewed price, storefront visibility, tax classification, approval'));
+  let seen = visibleSet();
+  for (const n of ['selPubItem', 'inpPubTitle', 'inpPubFull', 'chkPubApprove', 'txtPubIssue']) assert(seen.has(n), n);
+  for (const n of ['btnPubSaveTax', 'btnPubCancel', 'btnPubCheckAgain', 'chkPubAcknowledge']) assert(!seen.has(n), n);
+  evaluateAll();
+  ctx.selPubItem.selectedOptionValue = '12';
+  ctx.selPubStrain.selectedOptionValue = '2';
+  ctx.inpPubTitle.text = 'Oyster Grow Block';
+  ctx.inpPubShort.text = 'Ready to fruit';
+  ctx.inpPubFull.text = 'Line one\nline two\n\nKeep < 20 °C & moist';
+  ctx.selPubItemGroup.selectedOptionValue = 'Growing Kits';
+  ctx.inpPubPrice.text = 15;
+  ctx.selPubVisibility.selectedOptionValue = 'hidden';
+  ctx.selPubTax.selectedOptionValue = 'cultivation_supply';
+  assert.strictEqual(CatalogMapping.publishIssue(), 'Still needed: approval of the title and descriptions.');
+  ctx.chkPubApprove.isChecked = true;
+  assert.strictEqual(CatalogMapping.publishIssue(), '');
+  const html = CatalogMapping.publishPacket().product.full_description;
+  assert.strictEqual(html, '<p>Line one<br>line two</p><p>Keep &lt; 20 °C &amp; moist</p>');
+  assert.strictEqual(CatalogMapping.toText(html), ctx.inpPubFull.text);
+  // The answer is lost: the same inputs are sent again with the same key; other inputs get a new one.
+  publishReply = new Error('Network timeout (response lost)');
+  assert.strictEqual(await CatalogMapping.publishAndActivate(), undefined);
+  publishReply = { ok: true, duplicate: true, ecommerce_id: 99, state: 'processing' };
+  const firstKey = published().pop().request_key;
+  await CatalogMapping.publishAndActivate();
+  assert.strictEqual(published().pop().request_key, firstKey);
+  assert.strictEqual(published().pop().specification.item_id, '12');
+  assert.deepStrictEqual(published().pop().classification, { category: 'cultivation_supply', expected_review: '' });
+  assert.strictEqual(CatalogMapping.selectedId(), 99, 'the submitted product is selected');
+  assert.strictEqual(store.catalog_publish_submission, undefined);
+  assert.strictEqual(store.catalog_busy, undefined);
+
+  // An existing linked draft that stopped: observed and verified state, technical and commercial readiness, and decisions.
+  const steps = ['products', 'content', 'compliance', 'publication', 'activation', 'storefront'].map((key, i) => ({ key, label: 'Step ' + key, state: i < 2 ? 'done' : i === 3 ? 'attention' : 'pending' }));
+  readinessById[99] = { ...readinessById[99], stage: 'ready_to_activate', latest_request: null,
+    requests: { publication: { label: 'Storefront publication', request_id: 'p-9', status: 'uncertain', needs_review: true, reconcile_attempts: 5 } },
+    classification: { state: 'classified', label: 'Cultivation supplies, effective 2026-12-23, reviewed by op@example.test', observed_at: new Date().toISOString(),
+      current: { review_id: 'TAX-1', category: 'cultivation_supply', label: 'Cultivation supplies' }, scheduled: null, options: taxOptionState.options,
+      request: null, enforcement: { active: false, verified: false, label: 'Checkout tax enforcement is not active for this store. The classification is not a tax exemption.' } },
+    publish: { mode: 'existing_product', can_submit: true, issue: null, steps,
+      decisions: [{ code: 'pool_shared', kind: 'acknowledge', message: 'Another mapping shares this stock.' }],
+      technical: { ready: true, missing: [] }, commercial: { ready: false, missing: ['The storefront product is not published with the approved content and visibility.'] },
+      defaults: { title: 'Bronze Block', price: '15.00', visibility: 'hidden', content_status: 'Draft', content_hash: 'h1', changed_fields: ['full_description'] },
+      availability: { available: false, detail: 'Not published.' },
+      remote_state: { verified: { woo_status: 'draft', editorial: 'pending_projection', visibility: 'hidden', observed_at: '2026-12-23T08:00:00Z' },
+        observed: { woo_status: 'publish', editorial: 'drift_detected', visibility: 'hidden', matches: false, detail: 'full_description differs.', observed_at: '2026-12-23T09:00:00Z' } },
+      authorization: { state: 'failed', stage: 'publication', message: 'Reconciliation stopped.', authorized_at: '2026-12-23T08:30:00Z', authorized_by: 'op@example.test', open: false } } };
+  await rowSelected(62);
+  await rowSelected(99);
+  seen = visibleSet();
+  for (const n of ['selPubItem', 'inpPubTitle', 'btnPubCancel']) assert(!seen.has(n), n);
+  for (const n of ['btnPubSaveTax', 'btnPubCheckAgain', 'chkPubAcknowledge', 'chkPubApprove']) assert(seen.has(n), n);
+  evaluateAll();
+  assert.strictEqual(CatalogMapping.savedClassification(), 'cultivation_supply');
+  assert.strictEqual(CatalogMapping.saveClassificationIssue(), 'This classification is already saved.');
+  assert(CatalogMapping.classificationText().includes('is not a tax exemption'));
+  assert(CatalogMapping.publishProgressText().startsWith('STOPPED at "Step publication": Reconciliation stopped.'));
+  assert(CatalogMapping.publishProgressText().includes('2 of 6 steps done'));
+  const ready = CatalogMapping.publishReadinessText();
+  for (const t of ['Customers cannot buy', 'Technical readiness: ready', 'Commercial readiness: not ready', 'Last verified in WooCommerce: status draft',
+    'Latest check (not verified, 2026-12-23 09:00 UTC): status publish']) assert(ready.includes(t), t);
+  ctx.chkPubApprove.isChecked = true;
+  ctx.inpPubPrice.text = '15.00';
+  assert.strictEqual(CatalogMapping.publishIssue(), 'Still needed: confirmation of the points to decide.');
+  ctx.chkPubAcknowledge.isChecked = true;
+  publishReply = { ok: true, duplicate: false, ecommerce_id: 99, state: 'processing' };
+  await CatalogMapping.publishAndActivate();
+  const again = published().pop();
+  assert.deepStrictEqual([again.ecommerce_id, again.expected_revision, again.content_hash, again.classification, again.acknowledged, again.product],
+    [99, 5, 'h1', null, ['pool_shared'], undefined]);
+  await CatalogMapping.recheckPublication();
+  assert(actionCalls.some(c => c.action === 'recheck_publication' && c.ecommerce_id === 99));
+  // Saving another classification names the review it replaces.
+  ctx.selPubTax.selectedOptionValue = 'new_kind';
+  await CatalogMapping.saveClassification();
+  assert.deepStrictEqual(actionCalls.filter(c => c.action === 'save_classification').pop().classification, { category: 'new_kind', expected_review: 'TAX-1' });
+  // ERPNext unavailable, unclassified and unread are different states; nothing is preselected.
+  for (const [state, word] of [['unavailable', 'NOT AVAILABLE'], ['unclassified', 'NOT CLASSIFIED'], ['not_loaded', 'not read yet']]) {
+    readinessById[99].classification = { ...readinessById[99].classification, state, current: null, reading: true };
+    await CatalogMapping.loadReadiness();
+    assert(CatalogMapping.classificationText().includes(word), word);
+    assert.strictEqual(CatalogMapping.savedClassification(), '');
   }
 
   console.log('CatalogMapping Appsmith smoke tests passed.');
