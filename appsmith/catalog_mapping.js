@@ -1844,7 +1844,8 @@ export default {
       const head = {
         accepted: `Accepted (${at}). Processing starts within a minute.`,
         processing: `Processing (${at}): ${a.message || step}`,
-        waiting: `Waiting (${at}): ${a.message}`,
+        waiting: steps.length && steps.every(s => s.state === 'done')
+          ? `Done (${at}). Every step was read back; the request closes within a minute.` : `Waiting (${at}): ${a.message}`,
         needs_decision: `YOUR DECISION IS NEEDED: ${a.message} Then choose Publish & Activate Product again.`,
         failed: `STOPPED at "${step}": ${a.message} Correct the cause, then choose Publish & Activate Product again. Completed steps are not repeated.`,
         completed: a.outcome === 'available' ? `Completed (${at}).` : `Completed (${at}): ${a.message}`,
