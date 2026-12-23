@@ -28,6 +28,7 @@ let itemGroupState = { available: false, groups: [], stale: true,
 let previewResult = { eligible_products: 4, eligible_lots: 0, gross_eligible: 4, overlapping_active_ids: [], overlapping_draft_ids: [],
   evaluated_at: '2026-12-19T10:00:00Z', specification: { item_id: 12, item_code: 'DRIED-2OZ', strain_name: 'Lions Mane', status: '', semantics: 'Products only (no lots)' } };
 const listMappings = [];
+let listRequests = [];
 const visibilityRows = [
   {
     ecommerce_id: 62, woo_product_id: '2000', woo_variation_id: '2025', visibility_scope: 'parent_product',
@@ -108,7 +109,7 @@ const ctx = {
           discovery_status: 'unmapped',
         }],
         activity: [{ id: 1, created_at: '2026-12-11T18:35:00Z', mapping_name: 'Grain Bag', revision: 3, action: 'activate', actor: 'op@example.test', reason: 'Reviewed', receipt_id: null }],
-        requests: [],
+        requests: listRequests,
       },
     }])),
   },
@@ -216,7 +217,55 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.selectionNote(), '');
   assert.strictEqual(CatalogMapping.issue('activate'), 'Select an existing mapping row first.');
   assert(CatalogMapping.createChecklist().includes('select or create a draft first'));
-  assert.strictEqual(actionCalls.filter(c => c.action === 'readiness').length, 0);
+  // Without a selection, the only readiness read is the default-channel automation probe; nothing is selected.
+  assert.deepStrictEqual(actionCalls.filter(c => c.action === 'readiness').map(c => c.ecommerce_id), [62]);
+  assert.strictEqual(store.catalog_readiness, undefined);
+  assert.strictEqual(store.catalog_channel_automation.site_key, 'danks.store');
+
+  // 0b. Automation status is correct with no mapping selected and an empty queue (section 5).
+  assert.strictEqual(store.catalog_channel_automation.requests, null);
+  assert(CatalogMapping.automationText().startsWith('Automatic request processing: status not loaded yet; choose Refresh Status.'));
+  assert(!CatalogMapping.automationText().includes('select a mapping'));
+  readinessById[62].automation = {
+    requests: { component: 'catalog_requests', state: 'active', active: true, label: 'Automatic request processing is active (runs about every 60 seconds).' },
+    metadata: { component: 'catalog_metadata', state: 'active', active: true, label: 'Automatic Item Group refresh is active (runs about every 5 minutes).' } };
+  await CatalogMapping.refresh(true);
+  assert.strictEqual(CatalogMapping.selectedMapping(), null);
+  assert.strictEqual(CatalogMapping.automation().source, 'channel');
+  assert.strictEqual(CatalogMapping.automationText(),
+    'Automatic request processing is active (runs about every 60 seconds). · Idle: no product requests are waiting.');
+  assert(!/fail|not running|has not run/i.test(CatalogMapping.automationText()), 'an idle running automation is never a failure');
+  listRequests.push({ request_id: 'q-1', created_at: '2026-12-20T15:00:00Z', request_kind: 'link_existing', status: 'pending',
+    provider: 'woocommerce', site_key: 'danks.store', requested_by: 'op@example.test' });
+  await CatalogMapping.refresh(true);
+  assert(CatalogMapping.automationText().includes('1 product request(s) queued or in progress.'));
+  listRequests.length = 0;
+  readinessById[62].automation.requests = { state: 'failing', active: false,
+    label: 'Automatic request processing is running but its last run failed: HTTP 502 (n8n execution 77). Requests stay queued; ask the administrator.' };
+  await CatalogMapping.refresh(true);
+  assert(CatalogMapping.automationText().startsWith('Automatic request processing is running but its last run failed: HTTP 502'));
+  assert(!CatalogMapping.automationText().includes('Idle'));
+  readinessById[62].automation.requests = { state: 'not_running', active: false };
+  readinessById[62].automation.metadata = { state: 'not_running', active: false,
+    label: 'Automatic Item Group refresh has not run for this channel. Requests stay queued until it is enabled; ask the administrator to check the catalog integration.' };
+  await CatalogMapping.refresh(true);
+  assert(CatalogMapping.automationText().startsWith('Automatic request processing is not running.'));
+  assert(CatalogMapping.automationText().includes('Automatic Item Group refresh has not run for this channel.'));
+  // No mappings at all: nothing can be probed, and the text says so instead of reporting a failure.
+  const savedSnapshot = store.catalog_list_snapshot;
+  const savedChannel = store.catalog_channel_automation;
+  store.catalog_list_snapshot = { ...savedSnapshot, mappings: [] };
+  delete store.catalog_channel_automation;
+  const savedGroups = store.catalog_item_groups;
+  delete store.catalog_item_groups;
+  assert.strictEqual(CatalogMapping.automationText(), 'Automatic request processing: status appears once a mapping exists.');
+  store.catalog_list_snapshot = savedSnapshot;
+  store.catalog_channel_automation = savedChannel;
+  store.catalog_item_groups = savedGroups;
+  readinessById[62].automation = {
+    requests: { state: 'active', active: true, label: 'Automatic request processing is active (runs about every 60 seconds).' },
+    metadata: { state: 'active', active: true, label: 'Automatic Item Group refresh is active.' } };
+  await CatalogMapping.refresh(true);
   for (const bad of [0, '0', '', null, undefined, 'abc', -5]) {
     store.catalog_selected_id = bad;
     assert.strictEqual(CatalogMapping.selectedId(), null, String(bad));
@@ -656,6 +705,9 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   // Draft products: the public page is disabled with the reason; the preview opens instead.
   assert(CatalogMapping.publicPageIssue().includes('returns "not found"'));
   assert.strictEqual(CatalogMapping.previewIssue(), '');
+  // The reason is shown as text beside the storefront link buttons, naming only the unavailable one.
+  assert(CatalogMapping.linksReason().startsWith('Public Product Page: '));
+  assert(!CatalogMapping.linksReason().includes('Preview Draft'));
   CatalogMapping.openLink('woo_preview_url');
   assert.strictEqual(navigated[navigated.length - 1].url, 'https://dankmushrooms.net/?post_type=product&p=5101&preview=true');
   // Activation requires acknowledging the advisory items, which are sent with the request.
@@ -803,7 +855,201 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(CatalogMapping.itemGroupText().includes('Refresh requested by op@example.test: Submitted'));
   assert.strictEqual(CatalogMapping.itemGroupRefreshIssue(), 'An Item Group refresh is already queued.');
   assert(CatalogMapping.outstandingRequests().includes('item_groups'));
+  // A failure older than the list in use was superseded by a later successful refresh (test3 finding):
+  // a new queued request must not bring it back.
+  itemGroupState = { ...itemGroupState, observed_at: '2026-12-20T14:00:00Z', refresh: { ...itemGroupState.refresh,
+    last_failure: { failed_at: '2026-12-20T13:00:00Z', error: 'HTTP 401: UNAUTHORIZED' } } };
+  await CatalogMapping.loadItemGroups();
+  assert(!CatalogMapping.itemGroupText().includes('Last refresh failed'), 'superseded failure is not shown');
+  assert(CatalogMapping.itemGroupText().includes('Refresh requested by op@example.test'));
+  itemGroupState = { ...itemGroupState, observed_at: '2026-12-17T09:00:00Z' };
+  await CatalogMapping.loadItemGroups();
+  assert(CatalogMapping.itemGroupText().includes('Last refresh failed 2026-12-20 13:00 UTC: HTTP 401'), 'newer failure stays visible');
   await CatalogMapping.stopAutoRefresh(false);
+
+  // 21. Normal view and admin view (presentation only), evaluated from the exported isVisible bindings.
+  const pageWidgets = walk(catalogPage.unpublishedPage.layouts[0].dsl).filter(w => w.widgetName && w.type !== 'CANVAS_WIDGET');
+  const binding = (value) => Function('CatalogMapping', 'appsmith', 'return (' + value.replace(/^\{\{|\}\}$/g, '') + ')')(CatalogMapping, ctx.appsmith);
+  const visibleSet = () => new Set(pageWidgets.filter(w => (typeof w.isVisible === 'string' ? Boolean(binding(w.isVisible)) : w.isVisible !== false))
+    .map(w => w.widgetName));
+  const ADMIN_WIDGETS = ['btnViewActivity', 'tblCatalogActivity', 'tblCatalogRequests', 'btnCatPause', 'btnCatResume',
+    'chkConfirmLocalOnly', 'btnCatClearShutdown', 'txtCatShutdownReason', 'chkAllowDuplicateDraft', 'chkConfirmAbandon',
+    'btnCatAbandon', 'btnCatRetryRequest', 'btnCatCancelRequest', 'chkConfirmRemoteReviewed', 'btnCatCancelPublication',
+    'chkConfirmPubRemoteReviewed', 'btnCatCancelVisibility', 'chkConfirmVisRemoteReviewed'];
+  const SAFEGUARDS = ['inpCatReason', 'chkConfirmLiveImpact', 'txtCatAdvisories', 'chkAckAdvisories', 'chkConfirmVisibility',
+    'chkConfirmPublication', 'inpPubReason', 'chkConfirmItemGroup', 'chkConfirmSourceKeyWrite', 'txtCatalogStage',
+    'txtCatalogWorkflow', 'txtCatalogState', 'chkCatAdminView'];
+  // Make every exceptional control applicable to the selected mapping, so only the switch decides.
+  await rowSelected(99);
+  readinessById[99] = { ...readinessById[99], stage: 'request_needs_review', can_abandon: true, can_reconcile_local_disable: true,
+    latest_request: { request_id: 'r-9', request_kind: 'link_existing', status: 'uncertain', needs_review: true, attempt: 1 },
+    publication: { can_request: false, can_check: true, blocking: [] }, storefront: { published: false },
+    requests: { publication: { label: 'Storefront publication', request_id: 'p-9', status: 'uncertain', needs_review: true,
+      progress: { state: 'needs_review', label: 'Reconciliation stopped after 5 attempts.', outstanding: false } },
+    visibility: { label: 'Visibility change', request_id: 'v-9', status: 'uncertain', needs_review: true, visibility: 'hidden',
+      progress: { state: 'needs_review', label: 'Reconciliation stopped after 5 attempts.', outstanding: false } } } };
+  await CatalogMapping.loadReadiness();
+  await CatalogMapping.setAdminView(false);
+  assert.strictEqual(store.catalog_admin_view, false);
+  let shown = visibleSet();
+  const adminVisibleOff = ADMIN_WIDGETS.filter(n => shown.has(n));
+  assert.deepStrictEqual(adminVisibleOff, [], 'the normal view hides admin controls');
+  for (const name of SAFEGUARDS) assert(shown.has(name), `${name} stays visible in the normal view`);
+  // Lifecycle buttons that do not apply to a disabled mapping are hidden, not just disabled.
+  assert(shown.has('btnCatReenable'));
+  for (const name of ['btnCatActivate', 'btnCatDisable', 'btnCatPreview', 'btnCatCreateDraft']) assert(!shown.has(name), name);
+  // Switch on: every applicable admin control appears; safeguards are unchanged.
+  await CatalogMapping.setAdminView(true);
+  assert.strictEqual(store.catalog_admin_view, true, 'persisted with storeValue');
+  shown = visibleSet();
+  // Still hidden only because they do not apply: Activity tables need the Activity view, Pause/Resume an
+  // active mapping, the shutdown reason a blocked Clear Stale Shutdown, "Create another draft" a new
+  // specification with an overlapping draft, and Retry a failed request.
+  const adminHiddenOn = ADMIN_WIDGETS.filter(n => !shown.has(n));
+  assert.deepStrictEqual(adminHiddenOn, ['tblCatalogActivity', 'tblCatalogRequests', 'btnCatPause', 'btnCatResume',
+    'txtCatShutdownReason', 'chkAllowDuplicateDraft', 'btnCatRetryRequest']);
+  assert.strictEqual(CatalogMapping.groupReason('shutdown'), '');
+  for (const name of SAFEGUARDS) assert(shown.has(name), name);
+  await CatalogMapping.switchView('activity');
+  assert.strictEqual(CatalogMapping.view(), 'activity');
+  shown = visibleSet();
+  assert(shown.has('tblCatalogActivity') && shown.has('tblCatalogRequests') && !shown.has('tblCatalogMappings'));
+  // Switching back to the normal view leaves the raw audit history.
+  await CatalogMapping.setAdminView(false);
+  assert.strictEqual(CatalogMapping.view(), 'mappings');
+  assert.strictEqual(store.catalog_view, 'mappings');
+  store.catalog_view = 'activity';
+  assert.strictEqual(CatalogMapping.view(), 'mappings', 'a stored Activity view never shows without admin options');
+  store.catalog_view = 'mappings';
+  // Hidden is presentation only: the prerequisites and the server checks are unchanged.
+  ctx.chkConfirmRemoteReviewed.isChecked = false;
+  ctx.inpCatReason.text = 'Checked both systems';
+  assert(CatalogMapping.issue('cancel_request').startsWith('Check ERPNext and WooCommerce for the reserved SKU'));
+
+  // adminHint: one line when the situation needs a hidden operation, with a direct way to show it.
+  const hintKey = () => CatalogMapping.adminHintInfo()?.key || null;
+  assert.strictEqual(hintKey(), 'request_needs_review');
+  assert(CatalogMapping.adminHint().startsWith('Automatic reconciliation stopped'));
+  assert(!CatalogMapping.adminHint().includes('\n'), 'the hint is one line');
+  shown = visibleSet();
+  assert(shown.has('txtCatAdminHint') && shown.has('btnCatShowAdmin'));
+  readinessById[99] = { ...readinessById[99], stage: 'disable_pending_local', latest_request: null };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(hintKey(), 'stale_shutdown');
+  readinessById[99] = { ...readinessById[99], stage: 'request_failed', can_reconcile_local_disable: false,
+    latest_request: { request_id: 'r-10', request_kind: 'create_new_product', status: 'failed', error: 'SKU already exists in ERPNext', attempt: 1 } };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(hintKey(), 'request_failed');
+  assert(CatalogMapping.adminHint().includes('create new product request failed: SKU already exists in ERPNext'));
+  readinessById[99] = { ...readinessById[99], stage: 'remote_review', latest_request: null };
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(hintKey(), 'publication_needs_review');
+  delete readinessById[99].requests.publication;
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(hintKey(), 'visibility_needs_review');
+  readinessById[99].requests = {};
+  await CatalogMapping.loadReadiness();
+  assert.strictEqual(hintKey(), null);
+  assert.strictEqual(CatalogMapping.adminHint(), '');
+  shown = visibleSet();
+  assert(!shown.has('txtCatAdminHint') && !shown.has('btnCatShowAdmin'));
+  // A paused active mapping needs Resume Sync (admin).
+  const pausedRow = store.catalog_list_snapshot.mappings.find(m => m.ecommerce_id === 62);
+  await rowSelected(62);
+  pausedRow.display_status = 'paused';
+  assert.strictEqual(hintKey(), 'sync_paused');
+  assert.strictEqual(CatalogMapping.relevant('resume_sync'), true);
+  assert.strictEqual(CatalogMapping.relevant('pause_sync'), false);
+  pausedRow.display_status = 'active';
+  // An overlapping draft for a new specification needs "Create another draft" (admin).
+  store.catalog_selected_id = 0;
+  store.catalog_preview = { overlapping_draft_ids: [100], spec_key: CatalogMapping.specKey() };
+  assert.strictEqual(hintKey(), 'duplicate_draft');
+  assert(CatalogMapping.adminHint().includes('Draft mapping(s) 100 already cover this specification'));
+  assert(visibleSet().has('btnCatShowAdmin') && !visibleSet().has('chkAllowDuplicateDraft'));
+  // "Show admin option" turns the admin view on and says where the control is.
+  assert.strictEqual(await CatalogMapping.revealAdmin(), 'duplicate_draft');
+  assert.strictEqual(store.catalog_admin_view, true);
+  assert(alerts[alerts.length - 1].msg.includes('"Create another draft" is beside Ledger Site Key.'));
+  assert.strictEqual(CatalogMapping.adminHint(), '', 'no hint once admin options are shown');
+  assert(visibleSet().has('chkAllowDuplicateDraft') && !visibleSet().has('btnCatShowAdmin'));
+  delete store.catalog_preview;
+  await CatalogMapping.setAdminView(false);
+
+  // Disabled reasons sit beside their button group and name only the shown buttons.
+  await rowSelected(62);
+  ctx.chkConfirmLiveImpact.isChecked = false;
+  const lifecycleReason = CatalogMapping.groupReason('lifecycle');
+  assert.strictEqual(lifecycleReason, 'Disable Sellability: Confirm live inventory availability impact first.');
+  assert(!lifecycleReason.includes('Activate') && !lifecycleReason.includes('Pause'));
+  const reasonWidget = pageWidgets.find(w => w.widgetName === 'txtCatLifecycleReason');
+  const disableWidget = pageWidgets.find(w => w.widgetName === 'btnCatDisable');
+  // Directly below the buttons, allowing one layout spacer row (spcCatBand*) in between.
+  const spacerBetween = pageWidgets.some(w => w.widgetName.startsWith('spcCatBand') &&
+    w.topRow >= disableWidget.bottomRow && w.bottomRow <= reasonWidget.topRow);
+  assert.strictEqual(reasonWidget.topRow, disableWidget.bottomRow + 1 + (spacerBetween ? 1 : 0), 'lifecycle reason sits directly below its buttons');
+  assert(visibleSet().has('txtCatLifecycleReason'));
+  ctx.chkConfirmLiveImpact.isChecked = true;
+  ctx.inpCatReason.text = 'Seasonal';
+  assert.strictEqual(CatalogMapping.groupReason('lifecycle'), '');
+  assert(!visibleSet().has('txtCatLifecycleReason'), 'no reason text when every shown action is available');
+
+  // Declared, pending and verified state per track.
+  pausedRow.identity_verified = false;
+  let tracks = Object.fromEntries(CatalogMapping.trackStates().map(t => [t.track, t]));
+  assert.strictEqual(tracks.Identities.state, 'Declared, not verified');
+  assert(tracks.Identities.detail.includes('SKU SKU-62, Woo #2000 / var #2025, ERP ERP-62'));
+  assert(tracks.Identities.detail.includes('Save Link + Request Verification'));
+  assert.strictEqual(tracks.Stock.state, 'Verified');
+  pausedRow.identity_verified = true;
+  tracks = Object.fromEntries(CatalogMapping.trackStates().map(t => [t.track, t]));
+  assert.strictEqual(tracks.Identities.state, 'Verified');
+  assert.strictEqual(tracks.Publication.state, 'Declared, not verified');
+  assert(CatalogMapping.stateText().startsWith('State (Declared = MushroomProcess intends it · Pending = request queued, processing or uncertain · Verified = confirmed by readback)'));
+  readinessById[62] = { ...readinessById[62], storefront: { published: true },
+    requests: { link: { label: 'Link existing', request_id: 'r-62', status: 'pending', attempt: 1,
+      progress: { state: 'queued', label: 'Queued behind other requests; processed on a following run.', outstanding: true } } } };
+  pausedRow.identity_verified = false;
+  await CatalogMapping.loadReadiness();
+  tracks = Object.fromEntries(CatalogMapping.trackStates().map(t => [t.track, t]));
+  assert.deepStrictEqual([tracks.Identities.state, tracks.Identities.detail], ['Pending', 'Queued behind other requests; processed on a following run.']);
+  assert.strictEqual(tracks.Publication.state, 'Verified');
+  assert.deepStrictEqual([tracks.Visibility.state, tracks.Visibility.detail], ['Verified', 'Hidden read back from Woo']);
+  visibilityRows[0].visibility_status = 'apply_pending';
+  await CatalogMapping.loadVisibility();
+  tracks = Object.fromEntries(CatalogMapping.trackStates().map(t => [t.track, t]));
+  assert.deepStrictEqual([tracks.Visibility.state, tracks.Visibility.detail], ['Pending', 'Hidden: change queued']);
+  visibilityRows[0].visibility_status = 'in_sync';
+  await CatalogMapping.loadVisibility();
+  pausedRow.last_verified_stock = 1;
+  tracks = Object.fromEntries(CatalogMapping.trackStates().map(t => [t.track, t]));
+  assert.strictEqual(tracks.Stock.state, 'Declared, not verified');
+  assert(tracks.Stock.detail.includes('MushroomProcess 2 · Woo last read 1'));
+  store.catalog_selected_id = 0;
+  assert(CatalogMapping.stateText().startsWith('State: select a mapping.'));
+  await rowSelected(62);
+
+  // Every operation refreshes status after success and after failure.
+  const listRuns = () => actionCalls.filter(c => c.action === 'readiness' && c.ecommerce_id === 62).length;
+  let beforeRuns = listRuns();
+  ctx.selEditVisibility.selectedOptionValue = 'visible';
+  ctx.chkConfirmVisibility.isChecked = true;
+  ctx.inpCatReason.text = 'Show in shop';
+  await CatalogMapping.runVisibility('set');
+  assert(listRuns() > beforeRuns, 'visibility success refreshes');
+  const originalVisibilityRun = ctx.qCatalogVisibility.run;
+  ctx.qCatalogVisibility.run = async (params) => {
+    if (JSON.parse(params.payload).action !== 'list') throw new Error('Stale visibility revision');
+    return originalVisibilityRun(params);
+  };
+  beforeRuns = listRuns();
+  ctx.chkConfirmVisibility.isChecked = true;
+  ctx.inpCatReason.text = 'Show in shop';
+  await CatalogMapping.runVisibility('set');
+  assert(listRuns() > beforeRuns, 'visibility failure refreshes');
+  assert.strictEqual(alerts[alerts.length - 1].msg, 'Stale visibility revision');
+  ctx.qCatalogVisibility.run = originalVisibilityRun;
+  assert.strictEqual(CatalogMapping.selectedId(), 62);
 
   // No operator-facing text tells the operator to run a server command.
   for (const text of [CatalogMapping.stageText(), CatalogMapping.automationText(), CatalogMapping.itemGroupText(),

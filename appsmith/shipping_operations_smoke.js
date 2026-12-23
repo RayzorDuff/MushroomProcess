@@ -395,6 +395,92 @@ async function main() {
   appsmith.store.shipping_selected_box = {scope: shipping.scope(), id: box.id};
   global.ShippingOps = carrierOps;
 
+  // $0 manual postage, supported carriers only, and the audited correction (migration 102).
+  const manualBox = {id: 'box-manual', reference: 'Manual', external_order_id: '680', method: 'shipping', postage: 'none',
+    preparation: 'ready', version: 2, units: box.units, details: {service: 'MANUAL'}, service: 'MANUAL'};
+  response.boxes.push(manualBox);
+  global.ShippingOps = shipping;
+  await shipping.refresh();
+  appsmith.store.shipping_selected_box = {scope: shipping.scope(), id: manualBox.id};
+  await shipping.resetPackage();
+  const evaluateManual = (page, name, key) => {
+    const target = app.pageList.find(entry => entry.publishedPage.name === page).publishedPage.layouts[0].dsl.children
+      .find(widget => widget.widgetName === name);
+    return Function('return (' + target[key].slice(2, -2) + ')')();
+  };
+  global.inpManualService = {text: ''};
+  global.inpManualReceipt = {text: 'PREPAID-1'};
+  global.inpManualAmount = {text: ''};
+  global.inpManualTracking = {text: '9400 1000 0000 0000 0000 01'};
+  global.selManualCarrier = {selectedOptionValue: ''};
+  global.inpShipNote = {text: ''};
+  assert.deepEqual(evaluateManual('Shipment Preparation', 'selManualCarrier', 'sourceData').map(row => row.value), ['USPS', 'UPS', 'FEDEX']);
+  assert.match(shipping.issue('manual', 'preparation'), /Choose USPS, UPS or FedEx/);
+  selManualCarrier.selectedOptionValue = 'UPS';
+  assert.match(shipping.issue('manual', 'preparation'), /1Z/);
+  selManualCarrier.selectedOptionValue = 'USPS';
+  for (const blank of ['', null, undefined, NaN, -1, 1.234]) {
+    inpManualAmount.text = blank;
+    assert.match(shipping.issue('manual', 'preparation'), /Enter the amount paid/);
+  }
+  inpManualAmount.text = 6.5; // Appsmith number inputs return numbers.
+  assert.equal(shipping.issue('manual', 'preparation'), '');
+  inpManualAmount.text = 0;
+  assert.match(shipping.issue('manual', 'preparation'), /reason for \$0 postage/);
+  inpShipNote.text = 'Prepaid label';
+  assert.equal(shipping.issue('manual', 'preparation'), '');
+  await shipping.run('manual', 'preparation');
+  assert.deepEqual([calls.at(-1).action, calls.at(-1).amount, calls.at(-1).tracking, calls.at(-1).carrier, calls.at(-1).reason],
+    ['manual', '0', '9400100000000000000001', 'USPS', 'Prepaid label']);
+  assert.match(shipping.issue('correct_manual', 'preparation'), /manually recorded postage/);
+  Object.assign(manualBox, {postage: 'manual', carrier: 'Local courier', tracking: 'LC-1', postage_amount: '0.00'});
+  await shipping.refresh();
+  assert.match(shipping.guidance(), /cannot be notified.*Choose USPS/);
+  const corrections = [];
+  let refuse = false;
+  global.qShippingCorrect = {run: async ({payload}) => {
+    if (refuse) throw new Error('Shipment changed. Reload and review the correction again');
+    corrections.push(JSON.parse(payload));
+    return [{result: {ok: true, id: manualBox.id, woo_updates_queued: manualBox.handover_at ? 1 : 0}}];
+  }};
+  for (const [ops, stage, page] of [[shipping, 'preparation', 'Shipment Preparation'], [deliveryOps, 'delivery', 'Delivery and Completion']]) {
+    global.ShippingOps = ops;
+    if (stage === 'delivery') Object.assign(manualBox, {handover_at: '2026-12-14T10:00:00Z', delivered_at: '2026-12-15T10:00:00Z'});
+    await ops.refresh();
+    appsmith.store.shipping_selected_box = {scope: ops.scope(), id: manualBox.id};
+    assert.equal(evaluateManual(page, 'btnShipCorrect', 'isVisible'), true);
+    Object.assign(selManualCarrier, {selectedOptionValue: 'FEDEX'});
+    inpManualTracking.text = '123456789012';
+    inpShipNote.text = '';
+    assert.match(ops.issue('correct_manual', stage), /reason for the correction/);
+    inpShipNote.text = 'Carrier was FedEx';
+    const before = corrections.length;
+    await ops.run('correct_manual', stage);
+    assert.equal(corrections.length, before);
+    assert.match(alerts.at(-1)[0], /Local courier LC-1 to FEDEX 123456789012/);
+    inpManualTracking.text = '123456789013'; // A changed value needs its own confirmation.
+    await ops.run('correct_manual', stage);
+    assert.equal(corrections.length, before);
+    await ops.run('correct_manual', stage);
+    assert.equal(corrections.length, before + 1);
+    assert.deepEqual(corrections.at(-1), {site_key: 'synthetic', id: 'box-manual', expected_carrier: 'Local courier', expected_tracking: 'LC-1',
+      carrier: 'FEDEX', tracking: '123456789013', reason: 'Carrier was FedEx'});
+  }
+  assert.match(deliveryOps.deliveryGuidance(), /cannot be notified/);
+  assert.match(alerts.at(-1)[0], /WooCommerce will show the new tracking/);
+  refuse = true;
+  await deliveryOps.run('correct_manual', 'delivery');
+  await assert.rejects(deliveryOps.run('correct_manual', 'delivery'), /Shipment changed/);
+  assert.equal(appsmith.store.shipping_busy, undefined);
+  response.boxes.pop();
+  inpShipNote.text = 'Synthetic reason';
+  global.ShippingOps = shipping;
+  await shipping.refresh();
+  await carrierOps.refresh();
+  appsmith.store.shipping_selected_box = {scope: shipping.scope(), id: box.id};
+  await shipping.resetPackage();
+  global.ShippingOps = carrierOps;
+
   box.carrier_environment = 'tem';
   assert.match(carrierOps.pickupIssue(box), /production carrier label/);
   global.ShippingOps = shipping;

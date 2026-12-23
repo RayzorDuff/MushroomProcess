@@ -165,6 +165,29 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         page = next(p for p in self.app['pageList'] if p['publishedPage']['name'] == 'Inventory - Commerce Mapping')
         return {w['widgetName']: w for w in page[state]['layouts'][0]['dsl']['children']}
 
+    def test_hidden_widgets_never_shift_part_of_a_row(self):
+        # Appsmith collapses hidden widgets in view mode and moves only the widgets
+        # beneath them; every band holding a conditionally visible widget must be
+        # followed by an always-visible full-width anchor so content moves as a whole.
+        def hideable(w):
+            return isinstance(w.get('isVisible'), str) and '{{' in w['isVisible']
+        for state in ('publishedPage', 'unpublishedPage'):
+            widgets = sorted(self._widgets(state).values(), key=lambda w: (w['topRow'], w['leftColumn']))
+            bands = []
+            for w in widgets:
+                if bands and w['topRow'] < bands[-1]['bottom']:
+                    bands[-1]['members'].append(w)
+                    bands[-1]['bottom'] = max(bands[-1]['bottom'], w['bottomRow'])
+                else:
+                    bands.append({'top': w['topRow'], 'bottom': w['bottomRow'], 'members': [w]})
+            for band, following in zip(bands, bands[1:]):
+                if not any(hideable(w) for w in band['members']):
+                    continue
+                anchors = [w for w in following['members'] if not hideable(w) and w['leftColumn'] == 0
+                           and w['rightColumn'] == 64 and w['topRow'] == following['top']]
+                self.assertTrue(anchors, f"{state}: no full-width anchor after band at row {band['top']} "
+                                         f"({[w['widgetName'] for w in band['members']]})")
+
     def test_no_two_widgets_overlap(self):
         for state in ('publishedPage', 'unpublishedPage'):
             widgets = list(self._widgets(state).values())
@@ -349,6 +372,13 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             self.assertIn('previewIssue()', w['btnLinkWooPreview']['isDisabled'])
             for name in ('btnLinkErpItem', 'btnLinkErpContent', 'btnLinkErpMapping', 'btnLinkWooAdmin'):
                 self.assertIn('links?.', w[name]['isDisabled'], name)
+                self.assertIn('links?.', w[name]['isVisible'], name)
+            # Storefront links appear once a Woo product exists; their reasons sit directly below.
+            for name in ('btnLinkWooPublic', 'btnLinkWooPreview'):
+                self.assertIn('woo_admin_edit_url', w[name]['isVisible'], name)
+            self.assertIn('linksReason()', w['txtCatLinksReason']['text'])
+            self.assertGreaterEqual(w['txtCatLinksReason']['topRow'], w['btnLinkWooPublic']['bottomRow'])
+            self.assertLessEqual(w['txtCatLinksReason']['topRow'] - w['btnLinkWooPublic']['bottomRow'], 2)
         js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
         self.assertIn('r.workflow.map(', js)
         self.assertIn("packet.acknowledged_warnings = chkAckAdvisories.isChecked", js)
@@ -375,6 +405,108 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         # No operator text asks for a terminal command.
         self.assertNotRegex(js, r'(?i)catalog request worker|run the worker|--refresh-item-groups|--confirm-live')
 
+
+    ADMIN_WIDGETS = (
+        'btnViewActivity', 'tblCatalogActivity', 'tblCatalogRequests', 'btnCatPause', 'btnCatResume',
+        'chkConfirmLocalOnly', 'btnCatClearShutdown', 'txtCatShutdownReason', 'chkAllowDuplicateDraft',
+        'chkConfirmAbandon', 'btnCatAbandon', 'btnCatRetryRequest', 'btnCatCancelRequest', 'chkConfirmRemoteReviewed',
+        'btnCatCancelPublication', 'chkConfirmPubRemoteReviewed', 'btnCatCancelVisibility', 'chkConfirmVisRemoteReviewed',
+    )
+    SAFEGUARD_WIDGETS = (
+        'inpCatReason', 'chkConfirmLiveImpact', 'txtCatAdvisories', 'chkAckAdvisories', 'chkConfirmVisibility',
+        'chkConfirmPublication', 'inpPubReason', 'chkConfirmItemGroup', 'chkConfirmSourceKeyWrite',
+        'txtCatalogStage', 'txtCatalogWorkflow', 'txtCatalogState', 'txtCatAdminHint', 'btnCatShowAdmin',
+    )
+
+    def test_admin_view_switch_is_store_backed_and_persisted(self):
+        js = (ROOT / 'appsmith/catalog_mapping.js').read_text()
+        for state in ('publishedPage', 'unpublishedPage'):
+            chk = self._widgets(state)['chkCatAdminView']
+            self.assertEqual(chk['type'], 'CHECKBOX_WIDGET')
+            self.assertEqual(chk['label'], 'View Admin Options')
+            self.assertIn('CatalogMapping.adminView()', chk['defaultCheckedState'])
+            self.assertIn({'key': 'defaultCheckedState'}, chk['dynamicBindingPathList'])
+            self.assertIn('CatalogMapping.setAdminView(chkCatAdminView.isChecked)', chk['onCheckChange'])
+            self.assertIn({'key': 'onCheckChange'}, chk['dynamicTriggerPathList'])
+            self.assertTrue(chk['isVisible'])
+        methods = graph_model.js_methods(js)
+        self.assertIn('appsmith.store.catalog_admin_view === true', methods['adminView'])
+        # Persisted: storeValue without the "false" (session-only) flag.
+        self.assertIn("await storeValue('catalog_admin_view', on === true);", js)
+        self.assertIn('storeValue(', methods['setAdminView'])
+        self.assertIn('PRESENTATION ONLY', js)
+
+    def test_admin_controls_follow_the_switch_and_safeguards_do_not(self):
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            for name in self.ADMIN_WIDGETS:
+                visible = w[name]['isVisible']
+                self.assertIsInstance(visible, str, name)
+                self.assertTrue(visible.startswith('{{ CatalogMapping.adminView()'), f'{name}: {visible}')
+                self.assertIn({'key': 'isVisible'}, w[name]['dynamicBindingPathList'], name)
+                self.assertIn({'key': 'isVisible'}, w[name]['dynamicPropertyPathList'], name)
+            for name in self.SAFEGUARD_WIDGETS:
+                self.assertNotIn('adminView', str(w[name].get('isVisible')), name)
+            # Hidden is presentation only: admin buttons keep their prerequisite checks.
+            for name, act in (('btnCatClearShutdown', 'reconcile_local_disable'), ('btnCatAbandon', 'abandon_draft'),
+                              ('btnCatRetryRequest', 'retry_request'), ('btnCatCancelRequest', 'cancel_request'),
+                              ('btnCatPause', 'pause_sync'), ('btnCatResume', 'resume_sync'),
+                              ('btnCatCancelPublication', 'cancel_publication')):
+                self.assertIn(f'CatalogMapping.issue("{act}")', w[name]['isDisabled'], name)
+            self.assertIn('visibilityCancelIssue()', w['btnCatCancelVisibility']['isDisabled'])
+            # The hint and its reveal button appear only when a hidden operation is needed.
+            self.assertIn('!!CatalogMapping.adminHint()', w['txtCatAdminHint']['isVisible'])
+            self.assertIn('CatalogMapping.revealAdmin()', w['btnCatShowAdmin']['onClick'])
+            self.assertIn('!!CatalogMapping.adminHint()', w['btnCatShowAdmin']['isVisible'])
+
+    def test_inapplicable_buttons_are_hidden_and_reasons_sit_beside_their_group(self):
+        groups = {
+            'txtCatLifecycleReason': ('lifecycle', ('btnCatActivate', 'btnCatPause', 'btnCatResume', 'btnCatDisable', 'btnCatReenable')),
+            'txtCatShutdownReason': ('shutdown', ('btnCatClearShutdown',)),
+            'txtCatDraftReason': ('draft', ('btnCatPreview', 'btnCatCreateDraft', 'btnCatUpdateDraft', 'btnCatAbandon')),
+            'txtCatRequestReason': ('request', ('btnCatRequestNew', 'btnCatRetryRequest', 'btnCatCancelRequest')),
+            'txtCatLinkReason': ('link', ('btnCatLinkExisting',)),
+            'txtCatVisibilityReason': ('visibility', ('btnCatSaveVisibility', 'btnCatApplyVisibility', 'btnCatCancelVisibility')),
+            'txtCatPublicationReason': ('publication', ('btnCatRequestPublication', 'btnCatEditorialCheck', 'btnCatCancelPublication')),
+        }
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            for reason, (group, buttons) in groups.items():
+                self.assertIn(f'CatalogMapping.groupReason("{group}")', w[reason]['text'], reason)
+                self.assertIn(f'!!CatalogMapping.groupReason("{group}")', w[reason]['isVisible'], reason)
+                # Adjacent: on the same rows as one of its buttons, or directly below the group.
+                # A one-row layout spacer (spcCatBand*, see anchor_hidden_bands) may sit between them.
+                spacer_rows = {x['topRow'] for name, x in w.items() if name.startswith('spcCatBand')}
+                def below_gap(b):
+                    gap = w[reason]['topRow'] - w[b]['bottomRow'] - 1
+                    return gap - 1 if gap >= 1 and (w[b]['bottomRow'] in spacer_rows or w[b]['bottomRow'] + 1 in spacer_rows) else gap
+                gap = min(abs(below_gap(b)) if w[reason]['topRow'] > w[b]['topRow']
+                          else abs(w[reason]['topRow'] - w[b]['topRow']) for b in buttons)
+                self.assertLessEqual(gap, 1, f'{reason} is not beside its buttons')
+                for b in buttons:
+                    self.assertIn('CatalogMapping.relevant(', w[b]['isVisible'], b)
+
+    def test_bound_text_scrolls_instead_of_clipping(self):
+        for state in ('publishedPage', 'unpublishedPage'):
+            for w in self._widgets(state).values():
+                if w['type'] == 'TEXT_WIDGET' and '{{' in str(w.get('text')):
+                    self.assertEqual(w.get('overflow'), 'SCROLL', w['widgetName'])
+                    self.assertGreaterEqual(w['bottomRow'] - w['topRow'], 4, w['widgetName'])
+
+    def test_renderer_is_idempotent(self):
+        once = renderer.render_catalog_mapping(self.app)
+        twice = renderer.render_catalog_mapping(once)
+        self.assertEqual(json.dumps(once, sort_keys=True), json.dumps(twice, sort_keys=True))
+
+    def test_every_action_refreshes_after_success_and_failure(self):
+        methods = graph_model.js_methods((ROOT / 'appsmith/catalog_mapping.js').read_text())
+        for name in ('run', 'runVisibility', 'cancelVisibilityRequest'):
+            body = methods[name]
+            catch = body[body.rindex('catch (error)'):]
+            self.assertIn('this.refreshAfterAction()', body[:body.rindex('catch (error)')], name)
+            self.assertIn('this.refreshAfterAction()', catch, name)
+        refresh_groups = methods['requestItemGroupRefresh']
+        self.assertIn('this.loadItemGroups()', refresh_groups[refresh_groups.rindex('catch (error)'):])
 
 if __name__ == '__main__':
     unittest.main()

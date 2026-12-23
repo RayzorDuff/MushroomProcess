@@ -79,6 +79,10 @@ def build_observation(*, phase: str, artifact_bytes: bytes, profile: dict,
             "verifiedServices": list(row.get("verifiedServices", [])),
             "probe": dict(row.get("probe", {})),
         })
+        if row["plugin"] == "restapi-plugin":
+            # Names and type only. Header values are never recorded.
+            sanitized_ds[-1].update(authenticationType=row.get("authenticationType"),
+                                    headerNames=[str(name) for name in row["headerNames"]] if isinstance(row.get("headerNames"), list) else None)
     observed = {
         "phase": phase,
         "environment": profile["environment"],

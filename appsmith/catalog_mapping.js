@@ -13,9 +13,196 @@ export default {
   drilldownData() {
     return appsmith.store.catalog_drilldown_snapshot || {};
   },
-  view() { return appsmith.store.catalog_view || 'mappings'; },
+  view() {
+    // Raw audit history belongs to the admin view; the normal view falls back to mappings.
+    const stored = appsmith.store.catalog_view || 'mappings';
+    return stored === 'activity' && !this.adminView() ? 'mappings' : stored;
+  },
   async switchView(name) {
     await storeValue('catalog_view', name);
+  },
+
+  // ---- Normal view and admin view.
+  // PRESENTATION ONLY. The "View Admin Options" switch decides which controls are
+  // shown; it never grants or withdraws permission. Every action keeps its issue()
+  // prerequisites and the database functions (mp_catalog_operator,
+  // mp_catalog_visibility) re-check every request whatever this page shows.
+  // Required reviews and safeguards (review reasons, live-impact confirmation,
+  // advisory acknowledgement, publication and visibility confirmations, readiness
+  // blockers) are never hidden behind this switch.
+  adminView() { return appsmith.store.catalog_admin_view === true; },
+  async setAdminView(on) {
+    // Persisted (storeValue's default) so the chosen view survives a page refresh.
+    await storeValue('catalog_admin_view', on === true);
+    if (on !== true && appsmith.store.catalog_view === 'activity') await storeValue('catalog_view', 'mappings');
+  },
+  async revealAdmin() {
+    const hint = this.adminHintInfo();
+    await this.setAdminView(true);
+    // Appsmith has no action to scroll to a widget, so the alert names where the control is.
+    showAlert('Admin options are shown.' + (hint ? ' ' + hint.where : ''), 'info');
+    return hint ? hint.key : null;
+  },
+  // Exceptional operations shown only in the admin view.
+  adminActions() {
+    return ['pause_sync', 'resume_sync', 'reconcile_local_disable', 'abandon_draft', 'retry_request', 'cancel_request',
+      'cancel_publication', 'cancel_visibility_request', 'allow_duplicate_draft', 'activity'];
+  },
+  actionLabel(action) {
+    return {
+      activate: 'Activate Mapping', pause_sync: 'Pause Sync Only', resume_sync: 'Resume Sync', disable: 'Disable Sellability',
+      reenable: 'Re-enable Mapping', reconcile_local_disable: 'Clear Stale Shutdown', preview: 'Preview Inventory',
+      create_draft: 'Create Draft', update_draft: 'Save Draft Edit', abandon_draft: 'Abandon Draft',
+      request_creation: 'Request New ERP + Woo Drafts', retry_request: 'Retry Failed Request', cancel_request: 'Cancel Request',
+      request_link_verification: 'Save Link + Request Verification', request_publication: 'Request Publication',
+      request_editorial_check: 'Check Editorial Content', cancel_publication: 'Cancel Publication Request',
+      set: 'Save Visibility', request_apply: 'Apply to Woo', cancel_visibility_request: 'Cancel Visibility Change'
+    }[action] || action;
+  },
+  // Does this control apply to the selected mapping's current state? Controls that do
+  // not apply are hidden instead of shown disabled. Applicable controls stay visible
+  // and, when blocked, say why beside their button group (groupReason).
+  relevant(action) {
+    try {
+      return this.relevantFor(action);
+    } catch (_) {
+      return true;
+    }
+  },
+  relevantFor(action) {
+    const m = this.selectedMapping();
+    const r = this.readiness();
+    const open = q => !!q && ['pending', 'claimed', 'uncertain'].includes(q.status);
+    if (action === 'preview' || action === 'create_draft') return !m;
+    if (action === 'allow_duplicate_draft') {
+      const p = appsmith.store.catalog_preview;
+      return !m && !!p && !this.previewStale() && (p.overlapping_draft_ids || []).length > 0;
+    }
+    if (!m || m.display_status === 'abandoned') return false;
+    const life = m.lifecycle_state;
+    switch (action) {
+      case 'update_draft':
+      case 'request_link_verification':
+        return life !== 'active';
+      case 'abandon_draft':
+        return !!r?.can_abandon;
+      case 'request_creation':
+        return life !== 'active' && !m.external_product_id && (m.provider || 'woocommerce') === 'woocommerce';
+      case 'activate':
+        return !['active', 'disabled'].includes(life);
+      case 'reenable':
+        return life === 'disabled';
+      case 'disable':
+        return life === 'active';
+      case 'pause_sync':
+        return life === 'active' && m.display_status !== 'paused';
+      case 'resume_sync':
+        return life === 'active' && m.display_status === 'paused';
+      case 'reconcile_local_disable':
+        return !!r && (!!r.can_reconcile_local_disable || r.stage === 'disable_pending_local');
+      case 'retry_request':
+        return ['failed', 'cancelled'].includes(r?.latest_request?.status);
+      case 'cancel_request':
+        return ['pending', 'uncertain'].includes(r?.latest_request?.status);
+      case 'confirm_remote_reviewed':
+        return r?.stage === 'request_needs_review' || !!r?.latest_request?.needs_review;
+      case 'request_publication':
+        return !!r?.publication && !r.storefront?.published;
+      case 'request_editorial_check':
+        return !!r?.publication;
+      case 'cancel_publication': {
+        const q = r?.requests?.publication;
+        return !!q && (q.status === 'pending' || !!q.needs_review);
+      }
+      case 'confirm_pub_remote_reviewed':
+        return !!r?.requests?.publication?.needs_review;
+      case 'set':
+      case 'request_apply':
+        return !!this.visibilityFor(m.ecommerce_id);
+      case 'cancel_visibility_request': {
+        const q = r?.requests?.visibility;
+        return open(q) && q.status !== 'claimed';
+      }
+      case 'confirm_vis_remote_reviewed':
+        return !!r?.requests?.visibility?.needs_review;
+      default:
+        return true;
+    }
+  },
+  shown(action) {
+    return this.relevant(action) && (this.adminView() || !this.adminActions().includes(action));
+  },
+  actionIssue(action) {
+    if (action === 'set' || action === 'request_apply') return this.visibilityIssue(action);
+    if (action === 'cancel_visibility_request') return this.visibilityCancelIssue();
+    return this.issue(action);
+  },
+  groupActions(group) {
+    return {
+      lifecycle: ['activate', 'pause_sync', 'resume_sync', 'disable', 'reenable'],
+      shutdown: ['reconcile_local_disable'],
+      draft: ['preview', 'create_draft', 'update_draft', 'abandon_draft'],
+      request: ['request_creation', 'retry_request', 'cancel_request'],
+      link: ['request_link_verification'],
+      visibility: ['set', 'request_apply', 'cancel_visibility_request'],
+      publication: ['request_publication', 'request_editorial_check', 'cancel_publication']
+    }[group] || [];
+  },
+  // Why each shown button of a group is unavailable, placed beside that group.
+  groupReason(group) {
+    try {
+      const blocked = this.groupActions(group).filter(a => this.shown(a))
+        .map(a => [a, this.actionIssue(a)]).filter(([, problem]) => problem);
+      return blocked.map(([a, problem]) => `${this.actionLabel(a)}: ${problem}`).join('\n');
+    } catch (error) {
+      return 'Could not check prerequisites: ' + (error?.message || String(error));
+    }
+  },
+  // The situation needs an operation that only the admin view shows: say so in one
+  // line and offer "Show admin option". Returns null when nothing hidden is needed.
+  adminHintInfo() {
+    const m = this.selectedMapping();
+    const r = this.readiness();
+    if (!m) {
+      const p = appsmith.store.catalog_preview;
+      if (p && !this.previewStale() && (p.overlapping_draft_ids || []).length) {
+        return {key: 'duplicate_draft', where: '"Create another draft" is beside Ledger Site Key.',
+          text: `Draft mapping(s) ${p.overlapping_draft_ids.join(', ')} already cover this specification. Select one, or show admin options to create another draft deliberately.`};
+      }
+      return null;
+    }
+    if (!r || m.display_status === 'abandoned') return null;
+    const q = r.latest_request;
+    if (r.stage === 'request_needs_review' || q?.needs_review) {
+      return {key: 'request_needs_review', where: 'Cancel Request and its review confirmation are beside Request New ERP + Woo Drafts.',
+        text: 'Automatic reconciliation stopped: check ERPNext and WooCommerce for the reserved SKU, then cancel the request in admin options.'};
+    }
+    if (r.can_reconcile_local_disable) {
+      return {key: 'stale_shutdown', where: 'Clear Stale Shutdown is below the lifecycle buttons.',
+        text: 'A stale shutdown that never reached WooCommerce blocks stock publication; clear it with evidence in admin options.'};
+    }
+    if (q?.status === 'failed') {
+      return {key: 'request_failed', where: 'Retry Failed Request is beside Request New ERP + Woo Drafts; Abandon Draft is with the draft buttons.',
+        text: `The ${String(q.request_kind || 'catalog').replace(/_/g, ' ')} request failed${q.error ? ': ' + q.error : ''}. Correct the cause, then retry it (or abandon the draft) in admin options.`};
+    }
+    if (r.requests?.publication?.needs_review) {
+      return {key: 'publication_needs_review', where: 'Cancel Publication Request and its confirmation are in Storefront Publication.',
+        text: 'Publication reconciliation stopped: check the product in WooCommerce, then cancel the publication request in admin options.'};
+    }
+    if (r.requests?.visibility?.needs_review) {
+      return {key: 'visibility_needs_review', where: 'Cancel Visibility Change and its confirmation are in Storefront Visibility.',
+        text: 'Visibility reconciliation stopped: check the catalog visibility in WooCommerce, then cancel the change in admin options.'};
+    }
+    if (m.display_status === 'paused') {
+      return {key: 'sync_paused', where: 'Resume Sync is with the lifecycle buttons.',
+        text: 'Stock synchronization is paused for this mapping; Resume Sync is in admin options.'};
+    }
+    return null;
+  },
+  adminHint() {
+    if (this.adminView()) return '';
+    const hint = this.adminHintInfo();
+    return hint ? hint.text : '';
   },
   async loadCatalog() {
     const parsed = await this.refresh(true);
@@ -35,6 +222,7 @@ export default {
       await this.loadVisibility(token);
       await this.loadReadiness();
       await this.loadItemGroups();
+      await this.loadChannelAutomation(token);
       return parsed;
     } catch (error) {
       if (appsmith.store.catalog_list_loading?.token === token) {
@@ -98,18 +286,78 @@ export default {
   },
 
   // ---- Automatic processing (MushroomProcess 099): n8n runs every request; the page only reports.
+  // Automation status is kept per channel. MushroomProcess 099 returns request
+  // processing status only inside a mapping's readiness (readiness.automation), so
+  // with no mapping selected the page reads it from the readiness of a mapping on
+  // the default channel (read-only; nothing is selected or changed).
+  channelProbe() {
+    const rows = (this.data().mappings || []).filter(row => (row.provider || 'woocommerce') === 'woocommerce');
+    const preferred = rows.filter(row => (row.site_key || 'danks.store') === 'danks.store');
+    const pool = preferred.length ? preferred : rows;
+    return pool.find(row => row.display_status !== 'abandoned') || pool[0] || null;
+  },
+  async loadChannelAutomation(token) {
+    if (this.selectedMapping()) return null;
+    const probe = this.channelProbe();
+    if (!probe) {
+      await removeValue('catalog_channel_automation');
+      return null;
+    }
+    try {
+      const state = this.parse(await qCatalogAction.run({payload: JSON.stringify({action: 'readiness', ecommerce_id: probe.ecommerce_id})}));
+      if (token && appsmith.store.catalog_list_loading?.token !== token) return null;
+      await storeValue('catalog_channel_automation', {
+        requests: state?.automation?.requests || null,
+        metadata: state?.automation?.metadata || null,
+        provider: probe.provider || 'woocommerce',
+        site_key: probe.site_key || 'danks.store',
+        checked_at: new Date().toISOString()
+      }, false);
+      return state?.automation || null;
+    } catch (_) {
+      await removeValue('catalog_channel_automation');
+      return null;
+    }
+  },
   automation() {
-    return this.readiness()?.automation || {
-      requests: null,
-      metadata: appsmith.store.catalog_item_groups?.refresh?.automation || null
+    const selected = this.readiness()?.automation;
+    if (selected) return {requests: selected.requests || null, metadata: selected.metadata || null, source: 'selected'};
+    const channel = this.selectedMapping() ? null : appsmith.store.catalog_channel_automation;
+    return {
+      requests: channel?.requests || null,
+      metadata: channel?.metadata || appsmith.store.catalog_item_groups?.refresh?.automation || null,
+      source: channel?.requests ? 'channel' : null
     };
+  },
+  automationLabel(state) {
+    if (!state) return '';
+    return state.label || {
+      active: 'Automatic request processing is active.',
+      failing: 'Automatic request processing is running but its last run failed. Requests stay queued; ask the administrator.',
+      not_running: 'Automatic request processing is not running. Requests stay queued; ask the administrator to check the catalog integration.'
+    }[state.state] || `Automatic request processing: ${state.state || 'unknown'}.`;
+  },
+  // Product requests (creation, link, shutdown) queued, processing or uncertain in the list's recent requests.
+  queuedRequestCount() {
+    return (this.data().requests || []).filter(q => ['pending', 'claimed', 'uncertain'].includes(q.status)).length;
   },
   automationText() {
     const a = this.automation();
     const parts = [];
-    if (a.requests) parts.push(a.requests.label);
-    else parts.push(this.selectedMapping() ? 'Automatic request processing: refresh to check.' : 'Automatic request processing: select a mapping to see its requests.');
-    if (a.metadata && a.metadata.state !== 'active') parts.push(a.metadata.label);
+    if (a.requests) {
+      parts.push(this.automationLabel(a.requests));
+      if (a.requests.state === 'active') {
+        const queued = this.queuedRequestCount();
+        parts.push(queued ? `${queued} product request(s) queued or in progress.` : 'Idle: no product requests are waiting.');
+      }
+    } else if (appsmith.store.catalog_list_loading || appsmith.store.catalog_readiness_loading) {
+      parts.push('Automatic request processing: checking…');
+    } else if (this.selectedMapping() || this.channelProbe()) {
+      parts.push('Automatic request processing: status not loaded yet; choose Refresh Status.');
+    } else {
+      parts.push('Automatic request processing: status appears once a mapping exists.');
+    }
+    if (a.metadata && a.metadata.state !== 'active') parts.push(this.automationLabel(a.metadata));
     const auto = appsmith.store.catalog_auto_refresh;
     if (auto?.running) parts.push(`Status refreshes every 15 seconds while a request is outstanding (until ${this.formatTime(new Date(auto.until).toISOString())}).`);
     else if (auto?.stopped) parts.push('Automatic status refresh stopped after 10 minutes; choose Refresh Status to check again.');
@@ -130,6 +378,15 @@ export default {
       if (!quiet) showAlert('Could not refresh: ' + (error?.message || String(error)), 'error');
     }
     if (!quiet) await this.startAutoRefresh(true);
+  },
+  // Every operation reloads status after success and after failure, keeping the selection.
+  async refreshAfterAction() {
+    try {
+      await this.refresh(true);
+      if (this.selectedMapping()) await this.loadDrilldown(false);
+    } catch (_) {
+      /* the list error is shown on the page */
+    }
   },
   async startAutoRefresh(force) {
     const state = appsmith.store.catalog_auto_refresh;
@@ -362,14 +619,15 @@ export default {
       showAlert(action === 'set'
         ? 'Saved the intended storefront visibility (not yet applied to WooCommerce).'
         : 'Queued the reviewed Woo visibility change. Automatic processing applies it and reads it back, usually within a minute.', 'success');
-      await this.loadVisibility();
-      await this.loadReadiness();
+      await this.refreshAfterAction();
       if (action !== 'set') await this.startAutoRefresh(true);
       await resetWidget('chkConfirmVisibility', true);
       await resetWidget('inpCatReason', true);
       return result;
     } catch (error) {
       showAlert(error?.message || String(error), 'error');
+      // The visibility revision may have changed; reload it, keeping the selection.
+      await this.refreshAfterAction();
     } finally {
       await removeValue('catalog_busy');
     }
@@ -399,14 +657,13 @@ export default {
         confirm_remote_reviewed: Boolean(chkConfirmVisRemoteReviewed.isChecked)
       })}));
       showAlert('Cancelled the visibility change. Save and apply a new one if needed.', 'success');
-      await this.loadVisibility();
-      await this.loadReadiness();
+      await this.refreshAfterAction();
       await resetWidget('chkConfirmVisRemoteReviewed', true);
       await resetWidget('inpCatReason', true);
       return result;
     } catch (error) {
       showAlert(error?.message || String(error), 'error');
-      await this.loadReadiness();
+      await this.refreshAfterAction();
     } finally {
       await removeValue('catalog_busy');
     }
@@ -561,6 +818,69 @@ export default {
     if (m.last_sync_error) parts.push(`Last error: ${m.last_sync_error}`);
     return parts.join('\n');
   },
+  // ---- Declared (MushroomProcess intends it), pending (a request is queued, processing
+  // or uncertain) and verified (confirmed by readback) state, per track.
+  trackStates() {
+    const m = this.selectedMapping();
+    if (!m) return [];
+    const r = this.readiness();
+    const tracks = [];
+    const outstanding = q => !!q && (q.progress ? !!q.progress.outstanding : ['pending', 'claimed', 'uncertain'].includes(q.status));
+    // Identities
+    const idq = [r?.requests?.creation, r?.requests?.link].find(outstanding);
+    const ids = [m.external_sku ? `SKU ${m.external_sku}` : '', m.external_product_id ? `Woo #${m.external_product_id}` +
+      (m.external_variation_id ? ` / var #${m.external_variation_id}` : '') : '', m.erp_item_code ? `ERP ${m.erp_item_code}` : '']
+      .filter(Boolean).join(', ');
+    if (m.identity_verified) tracks.push({track: 'Identities', state: 'Verified', detail: `${ids} confirmed by readback`});
+    else if (idq) tracks.push({track: 'Identities', state: 'Pending', detail: idq.progress?.label || idq.status});
+    else if (ids) tracks.push({track: 'Identities', state: 'Declared, not verified', detail: `${ids}; use Save Link + Request Verification`});
+    else tracks.push({track: 'Identities', state: 'Not declared', detail: 'request new products or link existing ones'});
+    // Storefront visibility
+    const v = this.visibilityFor(m.ecommerce_id);
+    if (v) {
+      const intended = this.visibilityLabel(v.intended_visibility);
+      const status = v.visibility_status;
+      if (status === 'in_sync') tracks.push({track: 'Visibility', state: 'Verified', detail: `${intended} read back from Woo`});
+      else if (['apply_pending', 'apply_claimed', 'apply_uncertain'].includes(status)) {
+        tracks.push({track: 'Visibility', state: 'Pending', detail: `${intended}: ${this.visibilityStatusLabel(status)}`});
+      } else if (status === 'drift_detected') {
+        tracks.push({track: 'Visibility', state: 'Declared, Woo differs', detail: `intended ${intended}, Woo shows ${this.visibilityLabel(v.remote_visibility)}; Apply to Woo`});
+      } else if (status === 'readback_error') {
+        tracks.push({track: 'Visibility', state: 'Declared, readback failed', detail: `${intended}; Refresh Status, then Apply to Woo if it persists`});
+      } else if (v.intended_visibility) {
+        tracks.push({track: 'Visibility', state: 'Declared, not verified', detail: `${intended}; Apply to Woo to verify`});
+      } else {
+        tracks.push({track: 'Visibility', state: 'Not declared', detail: 'choose and save a visibility'});
+      }
+    }
+    // Storefront publication
+    if (!r) {
+      tracks.push({track: 'Publication', state: 'Unknown', detail: 'Refresh Status to check'});
+    } else {
+      const pq = r.requests?.publication;
+      const erp = m.erp_publication_status || r.publication?.erp_publication_status || 'unknown';
+      if (r.storefront?.published) tracks.push({track: 'Publication', state: 'Verified', detail: 'WooCommerce status publish read back'});
+      else if (outstanding(pq)) tracks.push({track: 'Publication', state: 'Pending', detail: pq.progress?.label || pq.status});
+      else if (erp === 'Published') tracks.push({track: 'Publication', state: 'Declared, not verified', detail: 'ERPNext content is Published; Request Publication'});
+      else tracks.push({track: 'Publication', state: 'Not declared', detail: `ERPNext content is ${erp}; publish it in ERPNext first`});
+    }
+    // Stock synchronization
+    const net = Number(m.net_sellable_qty || 0);
+    const woo = m.last_verified_stock === null || m.last_verified_stock === undefined ? null : Number(m.last_verified_stock);
+    const stock = `MushroomProcess ${net} · Woo last read ${woo === null ? 'never' : woo}`;
+    if (m.display_status === 'disable_pending') tracks.push({track: 'Stock', state: 'Pending', detail: 'shutdown queued; waiting for zero stock readback'});
+    else if (m.lifecycle_state !== 'active') tracks.push({track: 'Stock', state: 'Not active', detail: `mapping is ${m.display_status || m.lifecycle_state}`});
+    else if (m.display_status === 'paused') tracks.push({track: 'Stock', state: 'Declared, sync paused', detail: stock});
+    else if (woo !== null && woo === net) tracks.push({track: 'Stock', state: 'Verified', detail: stock});
+    else tracks.push({track: 'Stock', state: 'Declared, not verified', detail: `${stock}; the stock publication updates it`});
+    return tracks;
+  },
+  stateText() {
+    const legend = 'Declared = MushroomProcess intends it · Pending = request queued, processing or uncertain · Verified = confirmed by readback';
+    if (!this.selectedMapping()) return 'State: select a mapping. ' + legend + '.';
+    return ['State (' + legend + ')']
+      .concat(this.trackStates().map(t => `${t.track}: ${t.state}${t.detail ? ' · ' + t.detail : ''}`)).join('\n');
+  },
   drilldownUnits() {
     const d = this.drilldownData();
     return (d.units || []).map(u => ({
@@ -627,6 +947,16 @@ export default {
     if (!r) return 'Wait for readiness to load.';
     return r.storefront?.public_url_issue || '';
   },
+  linksReason() {
+    // Reasons for the storefront link buttons, shown beside them (only once a Woo product exists).
+    if (!this.selectedMapping()?.links?.woo_admin_edit_url) return '';
+    const parts = [];
+    const pub = this.publicPageIssue();
+    const preview = this.previewIssue();
+    if (pub) parts.push(`Public Product Page: ${pub}`);
+    if (preview) parts.push(`Preview Draft: ${preview}`);
+    return parts.join(' · ');
+  },
   previewIssue() {
     const r = this.readiness();
     if (!r) return 'Wait for readiness to load.';
@@ -642,6 +972,7 @@ export default {
     await storeValue('catalog_selected_id', 0);
     await removeValue('catalog_preview');
     await removeValue('catalog_readiness');
+    await this.loadChannelAutomation();
     await storeValue('catalog_draft_prefill', {
       item_id: row.item_id,
       strain_id: row.strain_id || '',
@@ -819,7 +1150,7 @@ export default {
     if (appsmith.store.catalog_item_groups_error) return appsmith.store.catalog_item_groups_error;
     const g = appsmith.store.catalog_item_groups;
     if (!g) return 'ERPNext Item Groups: not loaded yet. Choose Refresh Status.';
-    const refresh = this.itemGroupRefreshText(g.refresh);
+    const refresh = this.itemGroupRefreshText(g.refresh, g.observed_at);
     if (!g.available) return ['ERPNext Item Groups: unavailable. ' + (g.message || ''), refresh].filter(Boolean).join(' ');
     const when = this.formatTime(g.observed_at);
     const parts = [`ERPNext Item Groups: ${(g.groups || []).length} leaf groups, last refreshed from ERPNext ${when}` + (g.observed_by ? ` by ${g.observed_by}` : '') + '.'];
@@ -829,13 +1160,17 @@ export default {
     parts.push('Confirm the selection before requesting new products.');
     return parts.join(' ');
   },
-  itemGroupRefreshText(state) {
+  itemGroupRefreshText(state, observedAt) {
     if (!state) return '';
+    // A failure older than the list currently in use was superseded by a later successful refresh.
+    const superseded = (f) => observedAt && f?.failed_at && new Date(observedAt) >= new Date(f.failed_at);
     const parts = [];
     const q = state.request;
     if (q?.progress?.outstanding) parts.push(`Refresh ${q.trigger === 'operator' ? 'requested' + (q.requested_by ? ' by ' + q.requested_by : '') : 'scheduled'}: ${q.progress.label}`);
-    if (state.last_failure) parts.push(`Last refresh failed ${this.formatTime(state.last_failure.failed_at)}: ${state.last_failure.error || 'no detail'}. The previous list stays in use; choose Refresh Item Groups to try again.`);
-    if (state.automation && state.automation.state !== 'active') parts.push(state.automation.label);
+    if (state.last_failure && !superseded(state.last_failure)) parts.push(`Last refresh failed ${this.formatTime(state.last_failure.failed_at)}: ${state.last_failure.error || 'no detail'}. The previous list stays in use; choose Refresh Item Groups to try again.`);
+    // The processing status line at the top already shows the full automation label; point to it.
+    if (state.automation && state.automation.state === 'failing') parts.push('Automatic refresh is failing; see the processing status at the top.');
+    else if (state.automation && state.automation.state !== 'active') parts.push('Automatic refresh is not running; see the processing status at the top.');
     return parts.join(' ');
   },
   itemGroupRefreshIssue() {
@@ -860,6 +1195,7 @@ export default {
       return result;
     } catch (error) {
       showAlert(error?.message || String(error), 'error');
+      await this.loadItemGroups();
     } finally {
       await removeValue('catalog_busy');
     }
@@ -1150,7 +1486,7 @@ export default {
     const q = r.requests?.publication;
     if (q?.needs_review) {
       lines.push(`${q.label} ${q.request_id}: reconciliation stopped after ${q.reconcile_attempts} attempts` +
-        (q.error ? ` (${q.error})` : '') + '. Check the product in WooCommerce, confirm below and cancel the request; then request again if needed.');
+        (q.error ? ` (${q.error})` : '') + '. Check the product in WooCommerce, then confirm and cancel the request (View Admin Options); request again if needed.');
     } else if (q) {
       lines.push(this.requestStatusText(q));
     }
@@ -1210,7 +1546,7 @@ export default {
       claimed: `Processing: ${id}, started ${when(q.claimed_at)}.`,
       completed: `Completed: ${id} ${when(q.completed_at)}. Review the remote identities and readiness below.`,
       uncertain: `Remote outcome uncertain: ${id}${q.error ? ' · ' + q.error : ''}. Automatic reconciliation checks by SKU and source key (${q.reconcile_attempts || 0} of 5 attempts); do not resubmit.`,
-      failed: `Failed: ${id}${q.error ? ' · ' + q.error : ''}. Correct the product information, then Retry Failed Request or Abandon Draft.`,
+      failed: `Failed: ${id}${q.error ? ' · ' + q.error : ''}. Correct the product information, then Retry Failed Request or Abandon Draft (View Admin Options).`,
       cancelled: `Cancelled: ${id}${q.error ? ' · ' + q.error : ''}.`
     }[q.status];
     return text || `${id}: ${q.status}`;
@@ -1274,8 +1610,7 @@ export default {
         await removeValue('catalog_draft_prefill');
         await resetWidget('chkAllowDuplicateDraft', true);
       }
-      await this.refresh(true);
-      if (this.selectedMapping()) await this.loadDrilldown(false);
+      await this.refreshAfterAction();
       await this.startAutoRefresh(true);
       await resetWidget('chkConfirmLiveImpact', true);
       await resetWidget('chkConfirmAbandon', true);
@@ -1294,7 +1629,7 @@ export default {
       await this.recordFeedback(action, 'submission_failed', message, {ecommerce_id: packet.ecommerce_id ?? null});
       showAlert(message, 'error');
       // The mapping may have changed (for example, a stale revision); reload it, keeping the selection.
-      try { await this.refresh(true); } catch (_) { /* the list error is shown separately */ }
+      await this.refreshAfterAction();
       return undefined;
     } finally {
       await removeValue('catalog_busy');

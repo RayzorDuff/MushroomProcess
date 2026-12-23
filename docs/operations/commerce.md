@@ -65,6 +65,14 @@ Shared inventory uses reviewed specification pools and a selected owner. Keep gr
 
 Lot status decides which treatment pool a heat-treated Lot belongs to: a mapping for **Sterilized** stock counts Sterilized (or Sealed) Lots and a mapping for **Pasteurized** stock counts Pasteurized Lots. A reviewed [treatment correction](cultivation.md#correct-historical-treatment-status) moves a Lot between those pools when inventory is next read. Before correcting Lots, check in **Inventory & Commerce Mapping** which mapping covers the corrected status. If none does, the Lots appear in the unmapped review list rather than in any listing. A correction refuses reserved, assigned and dispatched Lots, and never creates products, activates mappings, publishes listings or changes ERPNext. Stock reaches WooCommerce only through the existing reviewed publication.
 
+The RootedOps stock publisher reads the inventory snapshot directly as the reviewed commerce worker role. After `ops/commerce_role_grants.sql`, grant that role the read-only snapshot tables as the schema owner:
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -v worker_role="$WORKER_ROLE" -f schema/pgsql/ops/commerce_stock_read_grants.sql
+```
+
+The grant is read-only and adds no write path; the publisher still changes WooCommerce only through its reviewed publication.
+
 Woo order snapshots and payment/accounting evidence arrive through trusted adapters. A Woo completed flag does not create inventory movement; a refund does not restock a Product. Partial refunds, changed commercial lines, ambiguous mapping and identity drift require review. Keep outstanding holds and assignments while diagnosing a failed worker.
 
 ## Legacy and financial boundaries
@@ -97,6 +105,31 @@ credentials: choose MANUAL service for an unsupported service, save measurements
 then enter carrier, service, tracking, actual postage and receipt. Existing website
 labels can be printed using the website until artifact ingestion is added; manual
 recording does not purchase or import an external label automatically.
+
+Choose USPS, UPS or FedEx for a manual purchase. Customer notifications and the
+WooCommerce tracking link support only these carriers, so MushroomProcess refuses
+any other carrier or a tracking number in the wrong format. Enter 0 as the actual
+postage when the shipment had no postage cost, for example with a prepaid label,
+and give the reason. ERPNext records a $0 shipment as no cost and creates no
+Journal Entry.
+
+### Correct a carrier or tracking number
+
+To correct manually recorded postage, select the box in Shipment Preparation, or in
+Delivery and Completion after handover. Choose the carrier, enter the tracking
+number and the reason, then choose **Correct carrier or tracking** twice to confirm.
+The fields start empty; the box summary shows the current values.
+The old and new values, reason and operator are kept in the box audit.
+
+| What | After a correction |
+| --- | --- |
+| Postage amount, receipt and ERPNext cost | Unchanged. The amount cannot be corrected here. |
+| Stock and the ERPNext shipment | Unchanged |
+| WooCommerce shipment tracking | Sent again after handover, using the same shipment |
+| Customer notifications | A blocked notification can now be sent. A new tracking number is sent to the customer once, even if they received the old one. A changed carrier with the same number is not announced again. |
+
+Purchased USPS labels cannot be corrected. A number for which the carrier has
+already reported scans needs an administrator's review.
 
 ### Prepare and label a box
 
@@ -711,6 +744,42 @@ or altering the `058`/`059` shared-pool inventory functions.
   activation; `editorial_sync_mode` defaults to `staging_draft_only` and reports
   observed canonical-versus-channel drift read-only.
 
+#### Normal view and admin options
+
+The page opens in the normal view, which shows the controls for everyday product
+work. Check **View Admin Options** (beside the view buttons) to also show the
+exceptional operations; the choice is remembered when the page is refreshed:
+
+- **Pause Sync Only** and **Resume Sync**;
+- **Clear Stale Shutdown** and its evidence confirmation;
+- **Retry Failed Request**, **Cancel Request**, **Cancel Publication Request** and
+  **Cancel Visibility Change**, with their "I checked … in WooCommerce" confirmations
+  for stopped reconciliation;
+- **Create another draft** for a specification that already has a draft;
+- **Abandon Draft** and its confirmation;
+- the **Synchronization & Activity** view (raw mapping history and request list).
+
+When the selected mapping needs one of these (for example, a request whose
+reconciliation stopped, a failed request, a stale shutdown or paused synchronization),
+the normal view shows a one-line explanation under the readiness panel and a **Show
+admin option** button that turns the admin options on and says where the control is.
+Admin options change only what is shown: every action keeps the same reviews,
+confirmations and server-side checks, and access is unchanged. Review reasons,
+live-impact confirmation, advisory acknowledgement, publication and visibility
+confirmations and readiness blockers are always shown.
+
+Buttons that do not apply to the selected mapping's state are hidden (for example
+**Activate Mapping** on an active mapping). A button that applies but is not yet
+available is shown disabled, with the reason directly beside its button group. Links
+to ERPNext and WooCommerce appear only once the record they open exists; **Public
+Product Page** and **Preview Draft** appear with the WooCommerce product and show why
+they are unavailable as text below them. The
+**State** panel under the selected mapping shows each track (identities, visibility,
+publication, stock) as *Declared* (MushroomProcess intends it), *Pending* (a request
+is queued, processing or uncertain) or *Verified* (confirmed by readback). The
+automatic processing line reports whether processing is active, idle, failing or not
+running even when no mapping is selected.
+
 #### What a specification sells
 
 The **Sellable Inventory** choice decides which physical units a mapping can sell. The
@@ -751,7 +820,7 @@ acknowledged when activating; the acknowledgement is recorded in the mapping his
 Unverified tax is never an approved tax exemption. Activation and publication are
 separate: activating starts stock synchronization and does not publish the product,
 and publishing never activates the mapping. Buttons stay unavailable until their
-prerequisites pass, and the missing items are shown as text beside each section.
+prerequisites pass, and the missing items are shown as text beside each button group.
 
 1. **Select an unmapped specification.** In **Unmapped Inventory**, select the row and
    choose **Inspect Physical Units** to see eligible and excluded units with reasons.
@@ -764,7 +833,8 @@ prerequisites pass, and the missing items are shown as text beside each section.
    response is lost and you choose **Create Draft** again, the same request is
    recognised and the existing draft is selected instead of creating a second one.
    When a draft already covers the specification, select that draft instead. To
-   create another deliberately, check **Create another draft** and enter a reason.
+   create another deliberately, choose **Show admin option**, check **Create another
+   draft** and enter a reason.
 5. **Enter product information** under *Create New ERPNext + WooCommerce Products*:
    public title (defaults to the ERP title, or item and strain), reviewed price (a
    positive number with at most two decimals), currency (USD) and unit of measure (Nos).
@@ -820,7 +890,7 @@ prerequisites pass, and the missing items are shown as text beside each section.
     content is Draft*); correct it and request again. If WooCommerce's response is lost,
     automatic reconciliation reads the product back on the following runs. After five attempts without a
     definite answer, the section reports that reconciliation stopped: check the product in
-    WooCommerce, check **I checked the product in WooCommerce** and choose **Cancel
+    WooCommerce, choose **Show admin option**, check **I checked the product in WooCommerce** and choose **Cancel
     Publication Request**, then request again if needed. **Check Editorial Content** queues
     a read-only comparison at any time.
 14. **Activate** once *Activate mapping* is ▶. Activation is refused while any blocking
@@ -846,12 +916,12 @@ reserved on the draft when the request is queued and stay the same on every retr
 
 | Panel shows | Meaning and action |
 | --- | --- |
-| Submitted / Queued | Automatic processing picks it up on its next run (about every minute). **Cancel Pending Request** withdraws it while it is still queued. |
+| Submitted / Queued | Automatic processing picks it up on its next run (about every minute). **Cancel Request** (admin options) withdraws it while it is still queued. |
 | Processing now | Wait; the page updates itself. |
 | Retry scheduled (attempt n of 5) | A response was lost or processing was interrupted. Automatic reconciliation searches by source key and SKU and never creates a second product. Do not resubmit. |
 | Queued, but automatic processing is not running | Processing is disabled in this environment or unavailable. The request stays queued and runs when processing resumes; tell the administrator. The banner under the summary shows the same state. |
-| Reconciliation stopped; review ERPNext and Woo | Five automatic attempts gave no definite answer. Search ERPNext and WooCommerce for the reserved SKU and source key. Then check the confirmation, enter a reason and choose **Cancel Request**, and either **Retry Failed Request** (it searches before creating) or abandon the draft. |
-| Request failed | Read the error, correct the product information, then **Retry Failed Request** (same identities) or abandon the draft. |
+| Reconciliation stopped; review ERPNext and Woo | Five automatic attempts gave no definite answer. Search ERPNext and WooCommerce for the reserved SKU and source key. Then, with admin options shown, check the confirmation, enter a reason and choose **Cancel Request**, and either **Retry Failed Request** (it searches before creating) or abandon the draft. |
+| Request failed | Read the error, correct the product information, then show admin options and **Retry Failed Request** (same identities) or abandon the draft. |
 
 New products are created as simple products. To sell a variation, create it in WooCommerce
 and use **Link existing products**.
@@ -872,7 +942,7 @@ WooCommerce.
 
 #### Abandon a duplicate or mistaken draft
 
-**Abandon Draft** retires an unlinked draft without deleting it. It requires a reason of
+**Abandon Draft** (admin options) retires an unlinked draft without deleting it. It requires a reason of
 at least ten characters and confirmation, and is refused for a draft with a WooCommerce
 product, a created or open request, or any order history. The draft keeps its record and
 audit history, is listed as *Abandoned (audit only)* and no longer counts as a draft that
@@ -920,7 +990,7 @@ Correct it only through the page, never by editing mapping rows or flags:
    never reached WooCommerce* and every local-only evidence item is ✓. Compare the
    mapping with ERPNext and WooCommerce: no Item or product should exist for its title,
    SKU or source key.
-2. Enter a reason of at least ten characters (for example, *Never-linked draft; stale
+2. Show admin options. Enter a reason of at least ten characters (for example, *Never-linked draft; stale
    shutdown from disable before 097*), check **I confirm this mapping never reached
    ERPNext or WooCommerce** and choose **Clear Stale Shutdown**.
 3. MushroomProcess re-checks the evidence in the same transaction, cancels the

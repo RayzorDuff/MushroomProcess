@@ -221,12 +221,23 @@ class NativeShippingExport(unittest.TestCase):
         from render_shipment_operations import render_operations
         self.assertEqual(render_operations(self.app), self.app)
 
+    def test_correction_fields_keep_the_entry_while_the_operator_confirms(self):
+        # A bound default is applied again on every re-evaluation and would discard the typed values.
+        pages={p['unpublishedPage']['name']:p for p in self.app['pageList']}
+        for page in ('Shipment Preparation','Delivery and Completion'):
+            for state in ('unpublishedPage','publishedPage'):
+                widgets={w['widgetName']:w for w in walk(pages[page][state]['layouts'][0]['dsl'])}
+                for name,key in (('selManualCarrier','defaultOptionValue'),('inpManualTracking','defaultText'),('inpShipNote','defaultText')):
+                    self.assertEqual(widgets[name][key],'',(page,name))
+                    self.assertNotIn({'key':key},widgets[name]['dynamicBindingPathList'])
+
     def test_restricted_queries_and_collection_source(self):
         actions={a['id']:a for a in self.app['actionList']}
         collections={c['id']:c for c in self.app['actionCollectionList']}
         self.assertEqual(sum(d['name']==SHIPPING_DATASOURCE for d in self.app['datasourceList']),1)
         pairs=[('Fulfillment','qFulfillmentStage','list')]+[
-            (p,q,fn) for p in PAGES for q,fn in [('qShippingList','list'),('qShippingAction','action')]]
+            (p,q,fn) for p in PAGES for q,fn in [('qShippingList','list'),('qShippingAction','action')]]+[
+            (p,'qShippingCorrect','correct_manual') for p in PAGES if p!='Carrier Pickup']
         for page,query,fn in pairs:
             a=actions[f'{page}_{query}']
             self.assertEqual(a['pluginType'],'DB')
@@ -236,7 +247,7 @@ class NativeShippingExport(unittest.TestCase):
                 self.assertEqual(d['datasource']['name'],SHIPPING_DATASOURCE)
                 self.assertTrue(d['actionConfiguration']['pluginSpecifiedTemplates'][0]['value'])
                 self.assertIn(f'public.mp_shipping_{fn}(',d['actionConfiguration']['body'])
-                if fn=='action' or query=='qFulfillmentStage':
+                if fn in ('action','correct_manual') or query=='qFulfillmentStage':
                     self.assertEqual(d['runBehaviour'],'MANUAL')
         stage_sources = {
             'Shipment Preparation': 'shipping_ops.js',

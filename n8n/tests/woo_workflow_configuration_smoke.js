@@ -22,6 +22,18 @@ const root = path.resolve(__dirname, '../..');
   for (const node of workflow.nodes.filter(n => n.type === 'n8n-nodes-base.code')) {
     new Function(node.parameters.jsCode);
   }
+  // A webhook node stores every request header, so a route protected by a header credential must keep
+  // no execution data in any workflow. The caller receives the error response instead.
+  const directory = path.join(root, 'n8n/workflows');
+  let guarded = 0;
+  for (const file of fs.readdirSync(directory).filter(name => name.endsWith('.json'))) {
+    const candidate = JSON.parse(fs.readFileSync(path.join(directory, file)));
+    if (!candidate.nodes.some(n => n.type === 'n8n-nodes-base.webhook' && (n.parameters.authentication || 'none') !== 'none')) continue;
+    guarded += 1;
+    const {saveDataSuccessExecution, saveDataErrorExecution, saveManualExecutions} = candidate.settings;
+    assert.deepStrictEqual([saveDataSuccessExecution, saveDataErrorExecution, saveManualExecutions], ['none', 'none', false], file);
+  }
+  assert(guarded >= 3);
   // n8n may deny all environment-variable reads, including expression previews.
   const blockedEnv = new Proxy({}, {get() { throw new Error('access to env vars denied'); }});
   assert(!JSON.stringify(workflow).includes('$env'));

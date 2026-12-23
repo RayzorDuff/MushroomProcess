@@ -50,6 +50,9 @@ class AppsmithObservationCollectorTests(unittest.TestCase):
                 # Accidental secret must be stripped by collector.
                 "bearerToken": "MUST_NOT_LEAK",
             })
+            if spec["plugin"] == "restapi-plugin":
+                self.observed_ds[-1].update(authenticationType=spec["authentication"], headerNames=[],
+                                            headers=[{"key": "X", "value": "MUST_NOT_LEAK"}])
         for action in installed["actionList"]:
             for side in ("unpublishedAction", "publishedAction"):
                 ds = (action.get(side) or {}).get("datasource") or {}

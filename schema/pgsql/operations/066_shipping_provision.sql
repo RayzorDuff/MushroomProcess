@@ -22,5 +22,12 @@ GRANT EXECUTE ON FUNCTION public.mp_shipping_list(jsonb), public.mp_shipping_act
 GRANT EXECUTE ON FUNCTION public.mp_shipping_print(jsonb) TO mp_shipping_print;
 GRANT EXECUTE ON FUNCTION public.mp_shipping_worker(jsonb) TO mp_shipping_worker;
 
+-- Installed by migration 102.
+SELECT to_regprocedure('public.mp_shipping_correct_manual(jsonb)') IS NOT NULL AS has_correction \gset
+\if :has_correction
+REVOKE ALL ON FUNCTION public.mp_shipping_correct_manual(jsonb) FROM PUBLIC, mp_shipping_print, mp_shipping_worker;
+GRANT EXECUTE ON FUNCTION public.mp_shipping_correct_manual(jsonb) TO mp_shipping_operator;
+\endif
+
 \ir 066_shipping_verify_roles.inc
 COMMIT;

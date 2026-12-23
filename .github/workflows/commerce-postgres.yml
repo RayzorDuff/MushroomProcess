@@ -63,6 +63,7 @@ jobs:
       - run: python3 -m pip install 'psycopg[binary]==3.3.9'
       - run: python3 schema/pgsql/tests/060_fulfillment_concurrency.py
       - run: python3 schema/pgsql/tests/062_product_id_concurrency.py
+      - run: python3 schema/pgsql/tests/101_generated_id_concurrency.py
       - name: Provision and verify restricted catalog mapping roles and 074 lifecycle
         run: |
           set -euo pipefail
@@ -81,6 +82,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/097_catalog_local_lifecycle.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/098_catalog_publication_readiness.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/099_catalog_automatic_processing.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/101_generated_id_collisions.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/102_manual_shipment_correction.sql
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js
