@@ -79,6 +79,12 @@ Recheck after every import. These behaviors are documented against the
    Preserve working settings. If migrating a legacy plain header, review and
    verify the replacement on the same record, then remove the plain header.
    Use Appsmith's protected credential fields and the approved secret source.
+   Appsmith encrypts values in the authentication form only. Values in the plain
+   header list stay readable in its database, backups and API. For each REST
+   datasource, record `authenticationType` and `headerNames` (names only) in the
+   observation. The gate refuses a missing type, and any plain header other than
+   `Accept` and `Content-Type`. Rotate a credential that was stored as a plain
+   header after moving it.
 3. Check effective operator access to the app and action execution, with a
    rejected non-operator control. Before any test probes, enforce egress
    restrictions from Appsmith and every downstream test backend. Verify the
@@ -165,6 +171,8 @@ or a synthetic evidence check alone cannot establish this acceptance.
 Import only the necessary `n8n/workflows/` definition over its identified existing workflow, preserving route, credential, schedule and activation identity. Keep new imports inactive pending review. PostgreSQL-backed workflows are current; the Airtable copies are legacy reference. Source activation metadata alone is not permission to run either.
 
 The current Woo workflow retains six authenticated routes: list, pick, tracking, dispatch, open-order and unpick under `mushroomprocess/fulfillment/woo/`. Search/assignment are direct prepared Appsmith SQL actions; do not recreate retired SQL-only webhooks. Bind Header Auth, WordPress Basic Auth and PostgreSQL credentials to the actual existing nodes. The visible page uses list/open-order externally, not every retained route.
+
+n8n stores every request header of a webhook in the execution data. The Woo Pack and Dispatch, Cash Receipts and Shipping Print workflows therefore save no execution data. Keep **Save failed production executions**, **Save successful production executions** and **Save manual executions** off when importing them, delete executions saved before this setting, and rotate the header credential if those executions were readable by anyone who should not have it. Errors are returned to the calling page.
 
 Commercial inventory/catalog, cash and Clover workflows have separate prerequisites and owners. Do not replace their identities, enable duplicate publishers or activate historical pollers during another page update. RootedOps owns authenticated Woo admission/accounting; inspect the [canonical integration guide](https://github.com/RayzorDuff/RootedOps/blob/main/docs/operations/commerce.md) rather than duplicating its private configuration.
 

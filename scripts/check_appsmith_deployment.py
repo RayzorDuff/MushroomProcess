@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "appsmith/datasources.json"
+PLAIN_HEADERS = {"accept", "content-type"}  # Names that never carry a credential.
 
 
 class CheckFailed(ValueError):
@@ -121,6 +122,14 @@ def gate(app_sha, contract, bindings, profile, observed, phase):
             address = ipaddress.ip_address(host)
             require(any(address in ipaddress.ip_network(network) for network in private_networks),
                     "Use the reviewed private IPv4 Appsmith bridge gateway for production admission")
+        if spec["plugin"] == "restapi-plugin":
+            # Appsmith encrypts the authentication form. A value in the plain header list is stored
+            # readable in its database and returned by its API.
+            require(row.get("authenticationType") == spec["authentication"],
+                    f"Use {spec['authentication']} authentication for {name}")
+            names = row.get("headerNames")
+            require(isinstance(names, list) and {str(item).lower() for item in names} <= PLAIN_HEADERS,
+                    f"Move the plain header credential of {name} into its authentication form")
         require(set(row["verifiedServices"]) == set(spec["services"]), f"Backend checks incomplete for {name}")
         probe = row["probe"]
         require(probe["action"] == spec["probe"] and probe["success"] is True

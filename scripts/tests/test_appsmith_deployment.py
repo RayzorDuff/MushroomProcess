@@ -35,6 +35,8 @@ class DeploymentGateTests(unittest.TestCase):
                 name=name, id=name + "-id", gitSyncId=None, endpoint=endpoint, plugin=spec["plugin"],
                 verifiedServices=spec["services"], probe=dict(action=spec["probe"], success=True,
                                                               readOnly=True, authenticated=True)))
+            if spec["plugin"] == "restapi-plugin":
+                self.observed["datasources"][-1].update(authenticationType=spec["authentication"], headerNames=["Content-Type"])
         self.observed["bindings"] = {action: self.profile["datasources"][name]["id"]
                                      for action, name in self.bindings["unpublishedAction"].items()}
 
@@ -56,6 +58,19 @@ class DeploymentGateTests(unittest.TestCase):
         self.observed["datasources"].pop()
         row["plugin"] = "wrong-plugin"
         with self.assertRaisesRegex(CheckFailed, "identity or plugin differs"):
+            self.check()
+
+    def test_rejects_rest_credentials_outside_the_encrypted_form(self):
+        rows = [row for row in self.observed["datasources"] if row["plugin"] == "restapi-plugin"]
+        self.assertEqual({row["authenticationType"] for row in rows}, {"apiKey", "bearerToken"})
+        for row in rows:
+            saved = dict(row)
+            for change in (dict(authenticationType=None), dict(headerNames=None),
+                           dict(headerNames=["X-MP-Fulfillment-Token"]), dict(headerNames=["authorization"])):
+                row.update(change)
+                with self.assertRaisesRegex(CheckFailed, "authentication"):
+                    self.check()
+                row.update(saved)
             self.check()
 
     def test_rejects_git_sync_identity_on_unrelated_datasource(self):
