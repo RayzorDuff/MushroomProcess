@@ -1,7 +1,11 @@
 """The fulfillment pages: nothing overlaps, hidden controls leave no gaps, and routine work needs no identifiers (#144)."""
 import json
 from pathlib import Path
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import appsmith_graph
 
 APP = json.loads((Path(__file__).resolve().parents[2] / 'appsmith/MushroomProcess.json').read_text())
 PAGES = {'Fulfillment': 'spcWooBand', 'Shipment Preparation': 'spcShipBand', 'Carrier Pickup': 'spcShipBand',
@@ -33,6 +37,14 @@ class FulfillmentLayoutTests(unittest.TestCase):
     def test_rows_with_hidden_controls_close_up(self):
         for name, dsl in self.pages():
             self.assertTrue(any(w['widgetName'].startswith(PAGES[name]) for w in dsl['children']), name)
+
+    def test_bindings_have_no_cycle(self):
+        for collection in APP['actionCollectionList']:
+            body = collection['unpublishedCollection']
+            if body.get('pageId') in PAGES:
+                for state in ('unpublishedPage', 'publishedPage'):
+                    graph = appsmith_graph.build_graph(APP, body['pageId'], body['name'], state)[0]
+                    self.assertIsNone(appsmith_graph.find_cycle(graph), (body['pageId'], body['name']))
 
     def test_product_fulfillment_is_in_working_order(self):
         order = ['tblWooOrders', 'txtWooProgress', 'txtWooCustomerUpdates', 'tblWooLines', 'inpWooScan', 'txtWooScanResult',
