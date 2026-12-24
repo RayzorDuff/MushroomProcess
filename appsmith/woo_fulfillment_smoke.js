@@ -256,6 +256,30 @@ context.WooFulfillment=ui;
   await assert.rejects(ui.assign('PROD-SYNTHETIC-C'),/Unavailable/);
   assert.strictEqual(store.woo_busy,false);
 
+  // Cash orders: Processing is not payment. The page asks for the full amount once and never repeats a receipt.
+  let cashState={status:'processing',amount_due:'20.00',total:'20.00',preparation_released:true,deferred:{shipping_method:'pickup_location'},receipt:null},received=[];
+  context.qWooCash={run:async()=>[{result:cashState}]};
+  context.qWooCashReceive={run:async p=>{received.push(p);cashState={...cashState,amount_due:'0.00',receipt:{amount:'20.00',received_at:'2026-12-24T12:00:00Z',woo_acknowledged_at:null,last_error:null}};return [{result:{ok:true,status:'cash_received'}}];}};
+  context.chkWooCashReceived={isChecked:false};context.inpWooCashAmount={text:'20'};
+  await ui.loadCash();
+  assert(ui.cashSummary().startsWith('CASH DUE: $20.00. This order is not paid.'));
+  assert(ui.cashSummary().includes('can be prepared now'));
+  assert.strictEqual(ui.canRecordCash(),false,'The operator must confirm the cash');
+  context.chkWooCashReceived.isChecked=true;context.inpWooCashAmount.text='19.99';
+  assert.strictEqual(ui.canRecordCash(),false,'Only the full amount is accepted');
+  await ui.recordCash();assert.strictEqual(received.length,0);
+  context.inpWooCashAmount.text='20';
+  await ui.recordCash();
+  assert.strictEqual(JSON.stringify(received),JSON.stringify([{external_order_id:'214',amount:'20.00',operator:'operator@example.invalid'}]));
+  assert.strictEqual(store.woo_busy,false);
+  assert.strictEqual(ui.cashDue(),false);assert(ui.cashSummary().startsWith('Cash received: $20.00'));
+  await ui.recordCash();assert.strictEqual(received.length,1,'A recorded receipt is not repeated');
+  cashState.receipt.last_error='erp_cash:transport';await ui.loadCash();assert(ui.cashSummary().includes('Do not record the cash again'));
+  cashState={status:'processing',amount_due:'20.00',preparation_released:false,deferred:null,receipt:null};await ui.loadCash();
+  assert(ui.cashSummary().includes('Record the cash to release this order'));
+  cashState={...cashState,status:'cancelled'};await ui.loadCash();assert.strictEqual(ui.cashDue(),false);assert(ui.cashSummary().includes('not paid. The order is cancelled'));
+  cashState=null;await ui.loadCash();assert.strictEqual(ui.cashSummary(),'','Card and zero-balance orders show no cash controls');
+
   // Delayed candidate queries cannot replace a newly selected order's results.
   let release;context.qWooInventorySearch.run=()=>new Promise(r=>release=r);const pending=ui.search('SYN');await new Promise(r=>setImmediate(r));store.woo_line_id='other';store.woo_candidates=[];release([{result:{ok:true,products:[{product_code:'STALE'}]}}]);await pending;assert.strictEqual(store.woo_candidates.length,0);
 

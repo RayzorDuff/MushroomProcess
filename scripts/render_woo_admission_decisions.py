@@ -25,6 +25,16 @@ DECISION_WIDGET_NAMES = (
     "txtWooDecisionHint",
 )
 SHIFT_ROWS = 24
+# The operator's own database records the receipt. RootedOps posts it to ERPNext and WooCommerce.
+CASH_QUERIES = {
+    "qWooCash": """SELECT public.mp_commerce_cash_state('danks.store',
+    {{ String(this.params?.external_order_id ?? '') }}::text) AS result;""",
+    "qWooCashReceive": """SELECT public.mp_commerce_receive_cash(jsonb_build_object(
+    'provider','woocommerce','site_key','danks.store','currency','USD','cash_received',true,
+    'external_order_id',{{ String(this.params?.external_order_id ?? '') }}::text,
+    'amount',{{ String(this.params?.amount ?? '') }}::text,
+    'operator',{{ String(this.params?.operator ?? '') }}::text)) AS result;""",
+}
 
 
 def git_sync_id(kind, identity):
@@ -214,6 +224,20 @@ def render(original):
         d["jsonPathKeys"] = [dec_path_key, dec_body_key]
         d.pop("createdAt", None)
 
+    assign = next(a for a in app["actionList"] if a["id"] == "Fulfillment_qWooAssign")
+    for name, body in CASH_QUERIES.items():
+        action_id = "Fulfillment_" + name
+        action = next((a for a in app["actionList"] if a["id"] == action_id), None)
+        if action is None:
+            action = copy.deepcopy(assign)
+            action.update(id=action_id, gitSyncId=git_sync_id("action", action_id))
+            app["actionList"].append(action)
+        for side in ("publishedAction", "unpublishedAction"):
+            d = action[side]
+            d.update(name=name, fullyQualifiedName=name, jsonPathKeys=re.findall(r"\{\{(.*?)\}\}", body))
+            d["actionConfiguration"]["body"] = body
+            d.pop("createdAt", None)
+
     # 4. Update Fulfillment page layout with contextual Guided Decision panel and helpful tooltips
     page = next(p for p in app["pageList"] if p["unpublishedPage"]["name"] == "Fulfillment")
     for side in ("publishedPage", "unpublishedPage"):
@@ -368,7 +392,19 @@ def arrange_page(app, dsl, side):
              _configure_widget(text, 'txtWooAdmissionDetail', 0, 8, 0, 64, text='{{ WooFulfillment.admissionSummary() }}',
                                isVisible='{{ chkWooDetails.isChecked }}'),
              _configure_widget(toggle, 'chkWooDetails', 0, 5, 0, 16, label='Show order details', defaultCheckedState=False,
-                               isVisible=True)]
+                               isVisible=True),
+             _configure_widget(text, 'txtWooCash', 0, 5, 0, 64, text='{{ WooFulfillment.cashSummary() }}',
+                               isVisible='{{ !!WooFulfillment.cashSummary() }}'),
+             _configure_widget(named(children, 'inpWooScan'), 'inpWooCashAmount', 0, 7, 0, 20,
+                               label='Cash received (USD)', labelText='Cash received (USD)', defaultText='', isRequired=False,
+                               placeholderText='Full amount due', onTextChanged='', onSubmit='',
+                               isVisible='{{ WooFulfillment.cashDue() }}', isDisabled='{{ !!appsmith.store.woo_busy }}'),
+             _configure_widget(toggle, 'chkWooCashReceived', 0, 7, 20, 42, label='I received the full amount in cash',
+                               defaultCheckedState=False, isVisible='{{ WooFulfillment.cashDue() }}'),
+             _configure_widget(named(children, 'btnWooAdmissionRefresh'), 'btnWooCashReceived', 0, 7, 42, 64,
+                               text='Record cash received', onClick='{{ WooFulfillment.recordCash() }}',
+                               isVisible='{{ WooFulfillment.cashDue() }}', isDisabled='{{ !WooFulfillment.canRecordCash() }}',
+                               tooltip='Records your name, the time and the amount. It does not charge a card.')]
     children[:] = [w for w in children if w['widgetName'] not in {a['widgetName'] for a in added}] + added
     bind(text, 'text', 'WooFulfillment.admissionHeadline()')
     bind(named(children, 'txtWooAssignTitle'), 'text', 'WooFulfillment.assignTitle()')
@@ -388,6 +424,7 @@ def arrange_page(app, dsl, side):
         (5, ['navMainNavigation']), (4, ['txtTitle']),
         (5, [('txtWooFulfillment', 0, 48), ('btnWooRefresh', 48, 64)]), (24, ['tblWooOrders']),
         (5, ['txtWooProgress']), (4, ['txtWooAdmission']), (5, ['txtWooCustomerUpdates']),
+        (5, ['txtWooCash']), (7, [('inpWooCashAmount', 0, 20), ('chkWooCashReceived', 20, 42), ('btnWooCashReceived', 42, 64)]),
         (10, ['txtWooDecisionDetail']), (7, ['selWooDecision', 'inpWooDecisionReason', 'inpWooDecisionRef']),
         (5, [('btnWooDecisionSubmit', 0, 28), ('txtWooDecisionHint', 29, 64)]),
         (5, [('chkWooDetails', 0, 14), ('btnWooAdmissionRefresh', 14, 24), ('btnWooAdmissionSalesOrder', 24, 34),

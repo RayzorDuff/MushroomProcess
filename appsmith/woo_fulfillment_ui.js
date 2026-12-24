@@ -211,6 +211,62 @@ export default {
     return 'Customer emails after the order confirmation: ' + (shown.join(' · ') ||
       (order.status === 'processing' ? 'none yet. The first is sent after a unit is assigned.' : 'none recorded.'));
   },
+  cash() {
+    const saved = appsmith.store.woo_cash;
+    return saved?.orderId === String(this.order().order_id) ? saved.state : null;
+  },
+  cashDue() { return Number(this.cash()?.amount_due || 0) > 0 && this.cash().status === 'processing'; },
+  cashSummary() {
+    const cash = this.cash();
+    if (!cash) return '';
+    const receipt = cash.receipt;
+    if (receipt) {
+      const posted = receipt.woo_acknowledged_at ? 'Recorded in ERPNext and WooCommerce.'
+        : cash.status !== 'processing' && cash.status !== 'completed'
+          ? 'The order is ' + cash.status + '. An administrator must settle this cash in ERPNext.'
+          : receipt.last_error ? 'Posting to ERPNext or WooCommerce did not succeed yet and is retried automatically. Do not record the cash again.'
+            : 'Posting to ERPNext and WooCommerce…';
+      return `Cash received: $${receipt.amount} on ${this.formatLocalTime(receipt.received_at)}. ${posted}`;
+    }
+    if (cash.status !== 'processing') return `Cash order, not paid. The order is ${cash.status}.`;
+    const next = cash.deferred
+      ? 'It can be prepared now. Collect and record the full amount before you confirm delivery or collection.'
+      : cash.preparation_released ? '' : 'Record the cash to release this order for preparation.';
+    return `CASH DUE: $${cash.amount_due}. This order is not paid. ${next}`.trim();
+  },
+  canRecordCash() {
+    return this.cashDue() && chkWooCashReceived.isChecked && !appsmith.store.woo_busy &&
+      Number(inpWooCashAmount.text) === Number(this.cash().amount_due);
+  },
+  async loadCash() {
+    const orderId = String(this.order().order_id || '');
+    if (!/^[1-9][0-9]{0,18}$/.test(orderId) || typeof qWooCash === 'undefined') return;
+    try {
+      const rows = await qWooCash.run({ external_order_id: orderId });
+      if (String(this.order().order_id || '') !== orderId) return;
+      const value = rows?.[0]?.result;
+      await storeValue('woo_cash', { orderId, state: (typeof value === 'string' ? JSON.parse(value) : value) || null }, false);
+    } catch { await storeValue('woo_cash', null, false); }
+  },
+  async recordCash() {
+    if (!this.canRecordCash()) return showAlert('Count the cash, enter the full amount due and confirm that you received it.', 'warning');
+    const orderId = String(this.order().order_id), amount = Number(this.cash().amount_due).toFixed(2);
+    await storeValue('woo_busy', true);
+    try {
+      const rows = await qWooCashReceive.run({ external_order_id: orderId, amount, operator: appsmith.user.email || appsmith.user.name || '' });
+      const result = typeof rows?.[0]?.result === 'string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;
+      if (result?.ok !== true) throw new Error('No receipt was returned.');
+      showAlert(`Cash received for order #${orderId}: $${amount}. ERPNext and WooCommerce are updated automatically.`, 'success');
+      await resetWidget('chkWooCashReceived', true);
+      await resetWidget('inpWooCashAmount', true);
+    } catch (error) {
+      showAlert(`The cash receipt for order #${orderId} could not be confirmed. Refresh the order before you try again. ${error?.message || ''}`.trim(), 'error');
+      throw error;
+    } finally {
+      await storeValue('woo_busy', false);
+      await this.loadCash();
+    }
+  },
   showDecisionPanel() {
     if (!this.order().order_id) return false;
     const status = this.admission().status;
@@ -336,6 +392,7 @@ export default {
       await this.stopAdmissionPolling();
       return { completed: false, orderId, admissionStatus: null };
     }
+    await this.loadCash();
     const silent = !!opts?.silent;
     const { seq, token } = this.nextAdmissionToken();
     await storeValue('woo_admission_seq', seq, false);
@@ -479,7 +536,9 @@ export default {
         showAlert('Decision recorded. Automatic admission is resuming in the background.', 'success');
       }
       if (typeof resetWidget === 'function') {
-        try { await resetWidget('inpWooDecisionReason', true); } catch {}
+        try { await resetWidget('chkWooCashReceived', true); } catch {}
+    try { await resetWidget('inpWooCashAmount', true); } catch {}
+    try { await resetWidget('inpWooDecisionReason', true); } catch {}
         try { await resetWidget('inpWooDecisionRef', true); } catch {}
       }
       if (String(this.order().order_id) === orderId) {

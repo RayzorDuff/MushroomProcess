@@ -269,6 +269,18 @@ To roll back, finish or cancel open publications first, then restore the previou
 functions can stay. An older RootedOps release creates products without the chosen categories and does not publish
 approvals that contain search texts.
 
+### Cash orders (107)
+
+`107_cash_orders.sql` requires 106. It adds the release of approved unpaid orders, the posting progress of cash
+receipts and the check that a cash order is paid before collection or delivery is confirmed. It changes no existing order or receipt.
+
+Install the migration first, then the matching RootedOps release, then the Appsmith export. The roles that can already
+run order intake or assign inventory receive the new functions from the migration. Cash orders stay in review until
+RootedOps enables them; its `docs/operations/commerce.md` has the steps.
+
+To roll back, turn cash orders off in RootedOps, finish the released orders, then restore the previous Appsmith export.
+Keep the migration and its records.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
