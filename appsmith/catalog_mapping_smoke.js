@@ -414,9 +414,14 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.statusLabel('Sterilized'), 'Sterilized lots + matching Products');
   assert.strictEqual(CatalogMapping.filteredUnmapped()[0].lot_status, 'Products only (no lots)');
   assert.strictEqual(CatalogMapping.filteredUnmapped()[0].status_value, '');
-  ctx.tblUnmappedSpecs.selectedRow = { item_id: 13, discovery_status: 'unsupported_lot_status', status_value: 'Unsupported: (blank)' };
+  ctx.tblUnmappedSpecs.selectedRow = { item_id: 13, item_name: 'Fruiting block', strain_id: 2, discovery_status: 'unsupported_lot_status', status_value: 'Unsupported: Fruiting' };
   await CatalogMapping.prefillFromUnmapped();
-  assert(alerts[alerts.length - 1].msg.includes('no supported lot status'));
+  assert(alerts[alerts.length - 1].msg.includes('the lots are not changed'));
+  assert.deepStrictEqual([store.catalog_draft_prefill.item_id, store.catalog_draft_prefill.strain_id, store.catalog_draft_prefill.status,
+    store.catalog_draft_prefill.choose_status], [13, 2, '', true], 'item and strain are kept, the unsellable stage is not');
+  ctx.selPubStatus.selectedOptionValue = 'CHOOSE';
+  assert(CatalogMapping.publishIssue().includes('sellable inventory'), 'nothing is chosen for the operator');
+  ctx.selPubStatus.selectedOptionValue = '';
   ctx.tblUnmappedSpecs.selectedRow = { item_id: 12, strain_id: 2, item_name: 'Dried Lion Mane', strain_name: 'Lions Mane', status_value: '' };
 
   // 9. Start a draft, preview with progress/specification echo, and invalidate a stale preview.

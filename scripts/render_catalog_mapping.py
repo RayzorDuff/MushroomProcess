@@ -459,8 +459,9 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         select('selPubStrain', 'Strain (optional)', row, 16, 32, visible=no_mapping,
                source=lookup.format('(None)', 'strains', 'x.name'),
                default='String(appsmith.store.catalog_draft_prefill?.strain_id || "")')
-        select('selPubStatus', 'Sellable Inventory', row, 32, 48, visible=no_mapping, options=SPEC_STATUS_OPTIONS,
-               default='appsmith.store.catalog_draft_prefill?.status || ""')
+        select('selPubStatus', 'Sellable Inventory', row, 32, 48, visible=no_mapping,
+               options=[{'label': 'Choose what will be sold', 'value': 'CHOOSE'}] + SPEC_STATUS_OPTIONS,
+               default='appsmith.store.catalog_draft_prefill?.choose_status ? "CHOOSE" : appsmith.store.catalog_draft_prefill?.status || ""')
         select('selPubRecipe', 'Recipe (optional)', row, 48, 64, visible=no_mapping,
                source=lookup.format('(Any)', 'recipes', 'x.name + " (" + x.code + ")"'), default='""')
         row += 7

@@ -1005,9 +1005,8 @@ export default {
   async prefillFromUnmapped() {
     const row = tblUnmappedSpecs.selectedRow;
     if (!row || !row.item_id) return showAlert('Select an unmapped inventory specification first.', 'warning');
-    if (row.discovery_status === 'unsupported_lot_status') {
-      return showAlert('These lots have no supported lot status, so they cannot be mapped. Correct the lot status in inventory first.', 'warning');
-    }
+    // Lots that cannot be sold in their present stage: the item is taken over, the operator chooses what will be sold.
+    const unsellable = row.discovery_status === 'unsupported_lot_status';
     await storeValue('catalog_selected_id', 0);
     await removeValue('catalog_preview');
     await removeValue('catalog_readiness');
@@ -1015,11 +1014,16 @@ export default {
     await storeValue('catalog_draft_prefill', {
       item_id: row.item_id,
       strain_id: row.strain_id || '',
-      status: row.status_value || '',
+      status: unsellable ? '' : row.status_value || '',
+      choose_status: unsellable,
       name: row.strain_name && row.strain_name !== '—' ? `${row.item_name} — ${row.strain_name}` : row.item_name
     });
     await this.switchView('mappings');
     await this.resetPublishInputs();
+    if (unsellable) {
+      return showAlert('These lots cannot be sold in their present stage. Choose under Sellable Inventory what customers will buy later. ' +
+        'The product shows as out of stock until such inventory exists; the lots are not changed.', 'info');
+    }
     showAlert('Started a new product from the selected inventory. Enter the price and other inputs, then Publish & Activate Product.', 'info');
   },
   async loadTaxStatus() {
@@ -1810,6 +1814,7 @@ export default {
     const c = this.classification();
     if (!this.selectedMapping() && !selPubItem.selectedOptionValue) missing.push('inventory item');
     if (this.newProduct()) {
+      if (!this.selectedMapping() && selPubStatus.selectedOptionValue === 'CHOOSE') missing.push('sellable inventory');
       if (!this.fieldText(inpPubTitle)) missing.push('title');
       const group = String(selPubItemGroup.selectedOptionValue || '');
       if (!this.itemGroups()) missing.push('ERPNext Item Groups (choose Refresh Lists)');

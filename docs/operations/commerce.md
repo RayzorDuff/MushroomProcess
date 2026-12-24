@@ -863,8 +863,10 @@ all use the same rule:
 | *Stage* lots + matching Products | Eligible Lots in that stage (Sterilized also counts Sealed) plus the item's eligible Products |
 
 Lots without a supported status are listed in **Inventory Not in the Store** as
-*unsupported lot status*. They are not counted with Products and cannot be mapped
-until their status is corrected in inventory.
+*unsupported lot status*, for example Fruiting lots. They are not counted and cannot be
+sold in that stage. You can still start a product from such a row: the item and strain are
+taken over, and you choose what will be sold later. The lots are not changed, and the
+product is out of stock until matching inventory exists.
 
 #### Create a new product step by step (Advanced Administration)
 
