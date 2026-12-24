@@ -280,6 +280,19 @@ context.WooFulfillment=ui;
   cashState={...cashState,status:'cancelled'};await ui.loadCash();assert.strictEqual(ui.cashDue(),false);assert(ui.cashSummary().includes('not paid. The order is cancelled'));
   cashState=null;await ui.loadCash();assert.strictEqual(ui.cashSummary(),'','Card and zero-balance orders show no cash controls');
 
+  // A slow cash answer for the previous order must not discard the admission status of the selected order.
+  store.woo_orders=[orderA,orderB];store.woo_order=orderA;
+  const slowCash=[];
+  context.qWooCash={run:({external_order_id})=>external_order_id==='215'?new Promise(r=>slowCash.push(r)):Promise.resolve([{result:null}])};
+  admissionHandler=async({orderId})=>({admission_stage:'fulfillment',operational_state:'ready_for_fulfillment',summary:`Order ${orderId} ready.`,fulfillment_prerequisites_verified:true});
+  const slowOrderA=ui.refreshAdmission();
+  await new Promise(r=>setImmediate(r));
+  const selectedB=ui.selectOrder({order_id:'214'});
+  slowCash.forEach(r=>r([{result:{status:'processing',amount_due:'99.00'}}]));
+  await Promise.all([slowOrderA,selectedB]);
+  assert.strictEqual(store.woo_admission.orderId,'214');
+  assert.strictEqual(ui.cashDue(),false,'Cash of another order must not be shown');
+
   // Delayed candidate queries cannot replace a newly selected order's results.
   let release;context.qWooInventorySearch.run=()=>new Promise(r=>release=r);const pending=ui.search('SYN');await new Promise(r=>setImmediate(r));store.woo_line_id='other';store.woo_candidates=[];release([{result:{ok:true,products:[{product_code:'STALE'}]}}]);await pending;assert.strictEqual(store.woo_candidates.length,0);
 

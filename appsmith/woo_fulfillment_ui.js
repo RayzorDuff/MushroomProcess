@@ -246,7 +246,7 @@ export default {
       if (String(this.order().order_id || '') !== orderId) return;
       const value = rows?.[0]?.result;
       await storeValue('woo_cash', { orderId, state: (typeof value === 'string' ? JSON.parse(value) : value) || null }, false);
-    } catch { await storeValue('woo_cash', null, false); }
+    } catch { if (String(this.order().order_id || '') === orderId) await storeValue('woo_cash', null, false); }
   },
   async recordCash() {
     if (!this.canRecordCash()) return showAlert('Count the cash, enter the full amount due and confirm that you received it.', 'warning');
@@ -392,7 +392,8 @@ export default {
       await this.stopAdmissionPolling();
       return { completed: false, orderId, admissionStatus: null };
     }
-    await this.loadCash();
+    // Not awaited: a slow answer must not renew the token of an order that is no longer selected.
+    const cashLoaded = this.loadCash();
     const silent = !!opts?.silent;
     const { seq, token } = this.nextAdmissionToken();
     await storeValue('woo_admission_seq', seq, false);
@@ -470,6 +471,7 @@ export default {
 
       if (!this.isCurrentAdmissionRequest(token, orderId)) return { completed: false, orderId, admissionStatus: null };
       await storeValue('woo_admission', admissionPayload, false);
+      await cashLoaded;
       return { completed: true, orderId, admissionStatus };
     } finally {
       if (appsmith.store.woo_admission_loading?.token === token) {
