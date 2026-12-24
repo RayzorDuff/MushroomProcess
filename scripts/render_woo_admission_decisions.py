@@ -401,7 +401,7 @@ def arrange_page(app, dsl, side):
                                isVisible='{{ WooFulfillment.cashDue() }}', isDisabled='{{ !!appsmith.store.woo_busy }}'),
              _configure_widget(toggle, 'chkWooCashReceived', 0, 7, 20, 42, label='I received the full amount in cash',
                                defaultCheckedState=False, isVisible='{{ WooFulfillment.cashDue() }}'),
-             _configure_widget(named(children, 'btnWooAdmissionRefresh'), 'btnWooCashReceived', 0, 7, 42, 64,
+             _configure_widget(named(children, 'btnWooAdmissionRefresh'), 'btnWooCashRecord', 0, 7, 42, 64,
                                text='Record cash received', onClick='{{ WooFulfillment.recordCash() }}',
                                isVisible='{{ WooFulfillment.cashDue() }}', isDisabled='{{ !WooFulfillment.canRecordCash() }}',
                                tooltip='Records your name, the time and the amount. It does not charge a card.')]
@@ -424,7 +424,7 @@ def arrange_page(app, dsl, side):
         (5, ['navMainNavigation']), (4, ['txtTitle']),
         (5, [('txtWooFulfillment', 0, 48), ('btnWooRefresh', 48, 64)]), (24, ['tblWooOrders']),
         (5, ['txtWooProgress']), (4, ['txtWooAdmission']), (5, ['txtWooCustomerUpdates']),
-        (5, ['txtWooCash']), (7, [('inpWooCashAmount', 0, 20), ('chkWooCashReceived', 20, 42), ('btnWooCashReceived', 42, 64)]),
+        (5, ['txtWooCash']), (7, [('inpWooCashAmount', 0, 20), ('chkWooCashReceived', 20, 42), ('btnWooCashRecord', 42, 64)]),
         (10, ['txtWooDecisionDetail']), (7, ['selWooDecision', 'inpWooDecisionReason', 'inpWooDecisionRef']),
         (5, [('btnWooDecisionSubmit', 0, 28), ('txtWooDecisionHint', 29, 64)]),
         (5, [('chkWooDetails', 0, 14), ('btnWooAdmissionRefresh', 14, 24), ('btnWooAdmissionSalesOrder', 24, 34),

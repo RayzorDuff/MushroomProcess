@@ -149497,7 +149497,7 @@
                   "isDisabled": "{{ !WooFulfillment.canRecordCash() }}",
                   "isLoading": false,
                   "isVisible": "{{ WooFulfillment.cashDue() }}",
-                  "key": "6052078bb8a9e6",
+                  "key": "8a1b9f29506e8f",
                   "leftColumn": 42,
                   "minWidth": 120,
                   "mobileBottomRow": 74,
@@ -149522,8 +149522,8 @@
                   "topRow": 67,
                   "type": "BUTTON_WIDGET",
                   "version": 1,
-                  "widgetId": "6052078bb8a9e6",
-                  "widgetName": "btnWooCashReceived"
+                  "widgetId": "8a1b9f29506e8f",
+                  "widgetName": "btnWooCashRecord"
                 },
                 {
                   "animateLoading": true,
@@ -153927,7 +153927,7 @@
                   "isDisabled": "{{ !WooFulfillment.canRecordCash() }}",
                   "isLoading": false,
                   "isVisible": "{{ WooFulfillment.cashDue() }}",
-                  "key": "6052078bb8a9e6",
+                  "key": "8a1b9f29506e8f",
                   "leftColumn": 42,
                   "minWidth": 120,
                   "mobileBottomRow": 74,
@@ -153952,8 +153952,8 @@
                   "topRow": 67,
                   "type": "BUTTON_WIDGET",
                   "version": 1,
-                  "widgetId": "6052078bb8a9e6",
-                  "widgetName": "btnWooCashReceived"
+                  "widgetId": "8a1b9f29506e8f",
+                  "widgetName": "btnWooCashRecord"
                 },
                 {
                   "animateLoading": true,
