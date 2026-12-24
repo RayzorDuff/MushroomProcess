@@ -254,6 +254,16 @@ A publication whose reconciliation stopped before the upgrade is kept. Select th
 **Check WooCommerce Again**. To roll back, restore the previous Appsmith export and RootedOps release.
 Cancel publications that are still in progress first; the tables and functions can stay.
 
+### Storefront categories and search texts (106)
+
+`106_catalog_storefront_details.sql` requires 105. It stores a copy of WooCommerce's category list and lets a new
+product carry categories, a search title and a search description. It changes no product, stock, price or order.
+
+Install the matching RootedOps release before or together with it; an older worker refuses to publish content with
+search texts. Import the Appsmith export and the workflow *Woo Pack and Dispatch* from the same revision. Without the
+workflow, Product Fulfillment works but does not show customer emails. To roll back, restore the previous Appsmith
+export; the table and functions can stay.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

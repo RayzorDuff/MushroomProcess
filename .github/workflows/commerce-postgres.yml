@@ -88,6 +88,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/commerce_worker_grants.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/104_stock_publisher.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/105_publish_and_activate.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/106_catalog_storefront_details.sql
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js

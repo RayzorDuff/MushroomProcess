@@ -111,6 +111,40 @@ context.WooFulfillment=ui;
   await assert.rejects(ui.openOrder(),/HTTP 401/);
   assert.strictEqual(navigations.length,beforeFailure);
 
+  // Every scan ends with a result that stays on the page, and only a matching unit is assigned.
+  {
+    const saved={...store}, search=context.qWooInventorySearch.run, before=assigned;
+    store.woo_order={...presented[0],assigned_units:[{code:'PROD-SYNTHETIC-A',assigned_at:'2026-01-01T00:00:00Z'}],
+      lines:presented[0].lines.map(line=>({...line,assigned:0,remaining:line.quantity}))};
+    store.woo_line_id='96';
+    await ui.scan('OLD-LABEL-17');assert(ui.scanStatus().includes('not a Product or Lot QR code'));
+    await ui.scan('%E0%A4%A');assert(ui.scanStatus().startsWith('NOT ASSIGNED'));
+    await ui.scan('');assert(ui.scanStatus().includes('Nothing was read'));
+    await ui.scan('PROD-SYNTHETIC-A');assert(ui.scanStatus().includes('already assigned to this order'));
+    context.qWooInventorySearch.run=async()=>[{result:{ok:true,products:[{product_code:'PROD-OTHER'}]}}];
+    await ui.scan('PROD-SYNTHETIC-C');assert(ui.scanStatus().includes('does not match'));
+    context.qWooInventorySearch.run=async()=>{throw Error('offline');};
+    await ui.scan('PROD-SYNTHETIC-C');assert(ui.scanStatus().includes('could not be checked'));
+    assert.strictEqual(assigned,before,'A rejected scan never assigns');
+
+    // Customer emails: what WooCommerce recorded, and a warning when nothing followed the first assignment.
+    const units=[{code:'PROD-SYNTHETIC-A',assigned_at:'2026-01-01T00:00:00Z'}];
+    store.woo_order={order_id:'261',status:'processing',assigned_units:units,customer_updates:[]};
+    assert(ui.customerUpdates().startsWith('CUSTOMER EMAIL NOT SENT'));
+    store.woo_order.assigned_units=[];assert(ui.customerUpdates().includes('none yet'));
+    store.woo_order.assigned_units=units;
+    store.woo_order.customer_updates=[{milestone:'preparing',status:'recorded',withheld:'late',at:'2026-01-01T01:00:00Z'},
+      {milestone:'customer_collected',status:'sent',withheld:'',at:'2026-01-01T02:00:00Z'}];
+    assert(ui.customerUpdates().includes('Preparing order: no email, the step was already past'));
+    assert(ui.customerUpdates().includes('Pickup completed: sent'));
+    const recorded=present([{...woo,meta_data:[{key:'_rootedops_mp_fulfillment_events',value:{a:{milestone:'preparing',status:'sent',
+      recorded_at:'2026-01-01T01:00:00Z',recipient:'synthetic@example.invalid'},b:{milestone:'order_completed',status:'recorded'}}}]}])[0];
+    assert.strictEqual(JSON.stringify(recorded.customer_updates),JSON.stringify([{milestone:'preparing',status:'sent',withheld:'',at:'2026-01-01T01:00:00Z'}]),
+      'Only step, result and time reach the page');
+    context.qWooInventorySearch.run=search;
+    Object.keys(store).forEach(key=>delete store[key]);Object.assign(store,saved);
+  }
+
   // New order awaiting intake -> Processing order intake -> Ready for fulfillment via coherent refresh (no manual loadOrders).
   const order215Awaiting=present([{...woo,id:215}])[0];
   const order215Processing=present([{...woo,id:215}],[{...ledger,order_id:'215',confirmed:false}])[0];

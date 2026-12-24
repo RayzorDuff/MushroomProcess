@@ -25,6 +25,7 @@ let failNextCreate = false;
 let publishReply = null;
 let taxOptionState = { available: false, options: [], message: 'The classifications have not been loaded from ERPNext yet. Choose Refresh Lists.' };
 let failNextRequest = null;
+let categoryState = null;  // null: a database without migration 106
 let itemGroupState = { available: false, groups: [], stale: true,
   message: 'ERPNext Item Groups have not been loaded yet. Choose Refresh Item Groups; they also refresh automatically every 12 hours.' };
 let previewResult = { eligible_products: 4, eligible_lots: 0, gross_eligible: 4, overlapping_active_ids: [], overlapping_draft_ids: [],
@@ -141,6 +142,10 @@ const ctx = {
       if (packet.action === 'request_link_verification') return [{ result: { ok: true, request_id: 'r-2', saved_locally: true, verified: false, status: 'pending' } }];
       if (packet.action === 'request_publication') return [{ result: { ok: true, request_id: 'p-1', status: 'pending', attempt: 1, duplicate: false } }];
       if (packet.action === 'retry_request') return [{ result: { ok: true, request_id: 'r-3', attempt: 2 } }];
+      if (packet.action === 'storefront_categories') {
+        if (!categoryState) throw new Error('Unsupported action: storefront_categories');
+        return [{ result: categoryState }];
+      }
       if (packet.action === 'tax_options') return [{ result: taxOptionState }];
       if (packet.action === 'publish_and_activate') {
         if (publishReply instanceof Error) throw publishReply;
@@ -188,6 +193,7 @@ const ctx = {
   inpCatReason: { text: '' },
   selPubItem: { selectedOptionValue: '' }, selPubStrain: { selectedOptionValue: '' }, selPubStatus: { selectedOptionValue: '' },
   selPubRecipe: { selectedOptionValue: '' }, inpPubTitle: { text: '' }, selPubItemGroup: { selectedOptionValue: '' },
+  inpPubSeoTitle: { text: '' }, inpPubSeoDescription: { text: '' }, selPubCategories: { selectedOptionValues: [] },
   inpPubShort: { text: '' }, inpPubFull: { text: '' }, inpPubWeight: { text: '' }, inpPubPrice: { text: '' },
   selPubVisibility: { selectedOptionValue: '' }, selPubTax: { selectedOptionValue: '' },
   chkPubApprove: { isChecked: false }, chkPubAcknowledge: { isChecked: false },
@@ -298,8 +304,28 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(rows[0].woo_identity, '#2000 / var #2025');
   assert.strictEqual(rows[0].last_synced_display, '2026-12-11 18:30 UTC');
   ctx.selCatDriftFilter.selectedOptionValue = 'drift_detected';
+  assert.strictEqual(CatalogMapping.filteredMappings().length, 2, 'a filter that is not shown must not hide products');
+  const adminBefore = store.catalog_admin_view;
+  store.catalog_admin_view = true;
   assert.strictEqual(CatalogMapping.filteredMappings().length, 1);
+  if (adminBefore === undefined) delete store.catalog_admin_view; else store.catalog_admin_view = adminBefore;
   ctx.selCatDriftFilter.selectedOptionValue = 'ALL';
+
+  // One short status per product, for the everyday view.
+  const publishBefore = store.catalog_list_snapshot.publish;
+  const statusOf = (row, publish) => {
+    store.catalog_list_snapshot.publish = publish ? { 7: publish } : {};
+    return CatalogMapping.productStatus({ ecommerce_id: 7, ...row });
+  };
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 3 }), 'Available (3)');
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 0, woo_status: 'publish' }), 'Published – out of stock');
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 3, woo_status: 'draft' }), 'Not published');
+  assert.strictEqual(statusOf({ display_status: 'draft' }, { state: 'processing', stage: 'creation' }), 'Preparing product');
+  assert.strictEqual(statusOf({ display_status: 'draft' }, { state: 'waiting', stage: 'publication' }), 'Publishing');
+  assert.strictEqual(statusOf({ display_status: 'draft' }, { state: 'failed' }), 'Needs attention');
+  assert.strictEqual(statusOf({ display_status: 'draft' }, { state: 'needs_decision' }), 'Decision needed');
+  assert.strictEqual(statusOf({ display_status: 'draft' }), 'Draft');
+  store.catalog_list_snapshot.publish = publishBefore;
 
   // 3. Trusted admin links & variation note
   assert(CatalogMapping.selectedDetail().includes('Parent product #2000 · Variation #2025'));
@@ -865,7 +891,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
       progress: { state: 'submitted', label: 'Submitted; automatic processing picks it up on its next run.', outstanding: true } } } };
   await CatalogMapping.loadItemGroups();
   assert(CatalogMapping.itemGroupText().includes('Refresh requested by op@example.test: Submitted'));
-  assert.strictEqual(CatalogMapping.itemGroupRefreshIssue(), 'An Item Group refresh is already queued.');
+  assert.strictEqual(CatalogMapping.itemGroupRefreshIssue(), 'The lists are already being refreshed; this takes up to five minutes.');
   assert(CatalogMapping.outstandingRequests().includes('item_groups'));
   // A failure older than the list in use was superseded by a later successful refresh (test3 finding):
   // a new queued request must not bring it back.
@@ -1103,6 +1129,22 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.publishIssue(), 'Still needed: approval of the title and descriptions.');
   ctx.chkPubApprove.isChecked = true;
   assert.strictEqual(CatalogMapping.publishIssue(), '');
+  // Categories come from WooCommerce; search texts and categories are optional and only sent when given.
+  assert.deepStrictEqual(CatalogMapping.categoryOptions(), []);
+  assert(CatalogMapping.categoryText().includes('can be published without one'));
+  assert(!('woo_category_ids' in CatalogMapping.publishPacket().product) && !('seo_title' in CatalogMapping.publishPacket().product));
+  categoryState = { available: true, categories: [{ id: 15, name: 'Kits', path: 'Growing > Kits' }] };
+  await CatalogMapping.loadCategories();
+  assert.deepStrictEqual(CatalogMapping.categoryOptions(), [{ label: 'Growing > Kits', value: '15' }]);
+  assert(CatalogMapping.categoryText().includes('Uncategorized'));
+  ctx.selPubCategories.selectedOptionValues = ['15'];
+  ctx.inpPubSeoTitle.text = 'Oyster kit';
+  ctx.inpPubSeoDescription.text = 'x'.repeat(501);
+  assert.strictEqual(CatalogMapping.categoryText(), '');
+  assert(CatalogMapping.publishIssue().includes('a search description of at most 500 characters'));
+  ctx.inpPubSeoDescription.text = 'Grow oysters at home';
+  const product = CatalogMapping.publishPacket().product;
+  assert.deepStrictEqual([product.woo_category_ids, product.seo_title, product.seo_description], [[15], 'Oyster kit', 'Grow oysters at home']);
   const html = CatalogMapping.publishPacket().product.full_description;
   assert.strictEqual(html, '<p>Line one<br>line two</p><p>Keep &lt; 20 °C &amp; moist</p>');
   assert.strictEqual(CatalogMapping.toText(html), ctx.inpPubFull.text);
@@ -1145,7 +1187,11 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(CatalogMapping.classificationText().includes('is not a tax exemption'));
   assert(CatalogMapping.publishProgressText().startsWith('STOPPED at "Step publication": Reconciliation stopped.'));
   assert(CatalogMapping.publishProgressText().includes('2 of 6 steps done'));
+  const plain = CatalogMapping.publishReadinessText();
+  assert(plain.includes('Customers cannot buy') && plain.includes('Still open: ') && !plain.includes('Technical readiness'), plain);
+  store.catalog_admin_view = true;
   const ready = CatalogMapping.publishReadinessText();
+  delete store.catalog_admin_view;
   for (const t of ['Customers cannot buy', 'Technical readiness: ready', 'Commercial readiness: not ready', 'Last verified in WooCommerce: status draft',
     'Latest check (not verified, 2026-12-23 09:00 UTC): status publish']) assert(ready.includes(t), t);
   ctx.chkPubApprove.isChecked = true;

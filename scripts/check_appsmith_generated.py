@@ -14,6 +14,7 @@ Renderers retired from the current export are listed in ``RETIRED`` with the
 reason, so a new renderer cannot be left out by accident.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import difflib
 import json
 from pathlib import Path
@@ -75,13 +76,16 @@ def check(write=False):
         tmp = Path(tmp)
         chained = tmp / 'chain-0.json'
         shutil.copyfile(EXPORT, chained)
+        if not write:  # Each renderer on its own; independent of each other, so side by side.
+            singles = [tmp / f'single-{index}.json' for index in range(len(RENDERERS))]
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                list(pool.map(run, RENDERERS, [EXPORT] * len(RENDERERS), singles))
+            for renderer, single in zip(RENDERERS, singles):
+                if single.read_text() != committed:
+                    detail = page_summary(committed, single.read_text())
+                    problems.append(f'{renderer} changes the committed export'
+                                    + (': ' + '; '.join(detail) if detail else ''))
         for index, renderer in enumerate(RENDERERS, 1):
-            single = tmp / f'single-{index}.json'
-            run(renderer, EXPORT, single)
-            if single.read_text() != committed and not write:
-                detail = page_summary(committed, single.read_text())
-                problems.append(f'{renderer} changes the committed export'
-                                + (': ' + '; '.join(detail) if detail else ''))
             following = tmp / f'chain-{index}.json'
             run(renderer, chained, following)
             chained = following

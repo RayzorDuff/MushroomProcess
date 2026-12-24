@@ -74,14 +74,14 @@ export default {
       ') · Showing commercial shipments with carrier custody, ready/active local deliveries, and ready/collected customer pickups.';
   },
   primaryActionLabel(box = this.box()) {
-    if (box.method === 'local_delivery') return 'Start local delivery (departed facility)';
-    if (box.method === 'pickup') return 'Confirm customer collection';
+    if (box.method === 'local_delivery') return box.handover_at ? '✓ Out for local delivery' : 'Start local delivery (departed facility)';
+    if (box.method === 'pickup') return box.delivered_at ? '✓ Collected by customer' : 'Confirm customer collection';
     return 'Start local delivery / customer collection';
   },
   deliveryActionLabel(box = this.box()) {
-    if (box.method === 'local_delivery') return 'Confirm local delivery completed';
+    if (box.method === 'local_delivery') return box.delivered_at ? '✓ Local delivery completed' : 'Confirm local delivery completed';
     if (box.method === 'pickup') return 'Customer collection completes pickup';
-    return 'Confirm carrier delivery';
+    return box.delivered_at ? '✓ Carrier delivery confirmed' : 'Confirm carrier delivery';
   },
   noteLabel(box = this.box()) {
     if (box.method === 'local_delivery') {
