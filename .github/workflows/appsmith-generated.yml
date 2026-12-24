@@ -23,3 +23,4 @@ jobs:
       - run: python3 scripts/check_appsmith_generated.py
       - run: python3 -m unittest discover -s scripts/tests -p 'test_check_appsmith_generated.py' -v
       - run: python3 -m unittest discover -s scripts/tests -p 'test_fulfillment_layout_appsmith.py' -v
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_appsmith_binding_cycles.py' -v
