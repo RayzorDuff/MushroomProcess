@@ -8,7 +8,8 @@ import re
 import subprocess
 
 from render_shipping_appsmith import ROOT, configure_query, git_sync_id
-from render_shipment_operations import bind, clone, configure_page_load, named, place, tables, update_collection
+from render_shipment_operations import (anchor_hidden_bands, bind, clone, configure_page_load, named, place, tables,
+                                        update_collection)
 
 PAGE_NAME = 'Inventory - Commerce Mapping'
 PAGE_SLUG = 'inventory-commerce-mapping'
@@ -22,7 +23,8 @@ MAPPING_COLUMNS = {
     'size_display': 'Size / UoM',
     'lot_status': 'Sellable Inventory',
     'recipe_spec': 'Recipe',
-    'erp_public_title': 'Canonical ERP Title',
+    'erp_public_title': 'Store Title',
+    'product_status': 'Status',
     'woo_title': 'Woo Title',
     'external_sku': 'SKU',
     'woo_identity': 'Woo ID / Variation',
@@ -35,7 +37,7 @@ MAPPING_COLUMNS = {
     'eligible_products': 'Products',
     'eligible_lots': 'Lots',
     'holds_total': 'Holds',
-    'net_sellable_qty': 'Net Sellable',
+    'net_sellable_qty': 'In Stock',
     'last_verified_stock': 'Last Woo Stock',
     'last_synced_display': 'Last Sync',
     'editorial_drift_status': 'Editorial Status',
@@ -43,6 +45,10 @@ MAPPING_COLUMNS = {
     'ecommerce_id': 'Mapping ID',
     'revision': 'Rev',
 }
+
+# What an operator needs every day. The other columns are shown in the admin view.
+EVERYDAY_COLUMNS = ('item_name', 'strain_name', 'size_display', 'erp_public_title', 'product_status', 'net_sellable_qty',
+                    'visibility_display')
 
 UNMAPPED_COLUMNS = {
     'item_name': 'Inventory Item',
@@ -185,6 +191,8 @@ def ensure_page_shell(app):
 
 def build_widgets(app, page_obj, prep_root, nav_widget):
     prep_children = prep_root['children']
+    reviews = next(p for p in app['pageList'] if p['unpublishedPage']['name'] == 'Personnel - Reviews')
+    category_template = named(reviews['unpublishedPage']['layouts'][0]['dsl']['children'], 'msPRTags')
     templates = {
         'title': named(prep_children, 'txtShippingTitle'),
         'text': named(prep_children, 'txtShipQuote'),
@@ -270,20 +278,21 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             show_when(widget, f'!!CatalogMapping.groupReason("{group}")', admin_only)
             return widget
 
-        info('txtCatalogSummary', 'CatalogMapping.summaryBanner()', row, 7, 0, 64)
-        row += 8
-
-        # Automatic processing (MushroomProcess 099): status only; n8n runs the requests.
-        info('txtCatalogAutomation', 'CatalogMapping.automationText()', row, 6, 0, 52)
-        btn_status = mk('button', 'btnCatRefreshStatus', row, 5, 52, 64, text='Refresh Status',
-                        tooltip='Reload request status without changing the selected mapping')
+        info('txtCatalogSummary', 'CatalogMapping.summaryLine()', row, 4, 0, 52)
+        btn_status = mk('button', 'btnCatRefreshStatus', row, 4, 52, 64, text='Refresh Status',
+                        tooltip='Reload products and request status without changing the selected product')
         bind_js(btn_status, 'onClick', 'CatalogMapping.refreshStatus()', 'dynamicTriggerPathList')
         widgets.append(btn_status)
+        row += 5
+
+        # Automatic processing (MushroomProcess 099): status only; n8n runs the requests.
+        show_when(info('txtCatalogAutomation', 'CatalogMapping.automationText()', row, 6, 0, 64),
+                  'CatalogMapping.showAutomation()')
         row += 7
 
         for wname, label, vname, (left_c, right_c) in (
-            ('btnViewMappings', 'Inventory Mappings', 'mappings', (0, 14)),
-            ('btnViewUnmapped', 'Unmapped Inventory', 'unmapped', (14, 28)),
+            ('btnViewMappings', 'Products', 'mappings', (0, 14)),
+            ('btnViewUnmapped', 'Inventory Not in the Store', 'unmapped', (14, 28)),
             ('btnViewActivity', 'Synchronization & Activity', 'activity', (28, 42)),
         ):
             btn = mk('button', wname, row, 5, left_c, right_c, text=label)
@@ -292,18 +301,16 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                 bind_js(btn, 'isVisible', admin)
             widgets.append(btn)
         # Store-backed and persisted, so the chosen view survives a page refresh.
-        chk_admin = mk('checkbox', 'chkCatAdminView', row, 5, 42, 54, label='Advanced Administration')
+        chk_admin = mk('checkbox', 'chkCatAdminView', row, 5, 46, 64, label='Advanced Administration')
         bind_js(chk_admin, 'defaultCheckedState', 'CatalogMapping.adminView()')
         bind_js(chk_admin, 'onCheckChange', 'CatalogMapping.setAdminView(chkCatAdminView.isChecked)', 'dynamicTriggerPathList')
-        btn_refresh = mk('button', 'btnCatalogRefresh', row, 5, 54, 64, text='Refresh')
-        bind_js(btn_refresh, 'onClick', 'CatalogMapping.refresh()', 'dynamicTriggerPathList')
-        widgets.extend([chk_admin, btn_refresh])
+        widgets.append(chk_admin)
         row += 6
 
         # Search and filter bar
-        inp_search = mk('input', 'inpCatSearch', row, 6, 0, 20, label='Search', labelText='Search',
-                        defaultText='', placeholderText='Item, strain, SKU, ERP, Woo ID...', onTextChanged='', onSubmit='')
-        sel_status = mk('select', 'selCatStatusFilter', row, 6, 20, 31, label='State', labelText='State',
+        inp_search = mk('input', 'inpCatSearch', row, 6, 0, 30, label='Search', labelText='Search',
+                        defaultText='', placeholderText='Item, strain, title, SKU or product ID', onTextChanged='', onSubmit='')
+        sel_status = mk('select', 'selCatStatusFilter', row, 6, 30, 42, label='State', labelText='State',
                         defaultOptionValue='ALL', onOptionChange='',
                         sourceData=json.dumps([
                             {'label': 'All states', 'value': 'ALL'},
@@ -317,14 +324,14 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                             {'label': 'Shared-pool alias', 'value': 'shared_pool_alias'},
                             {'label': 'Abandoned (audit only)', 'value': 'abandoned'},
                         ]))
-        sel_provider = mk('select', 'selCatProviderFilter', row, 6, 31, 41, label='Channel', labelText='Channel',
+        sel_provider = mk('select', 'selCatProviderFilter', row + 7, 6, 0, 16, label='Channel', labelText='Channel',
                           defaultOptionValue='ALL', onOptionChange='',
                           sourceData=json.dumps([
                               {'label': 'All channels', 'value': 'ALL'},
                               {'label': 'WooCommerce', 'value': 'woocommerce'},
                               {'label': 'Ecwid (legacy)', 'value': 'ecwid'},
                           ]))
-        sel_drift = mk('select', 'selCatDriftFilter', row, 6, 41, 52, label='Editorial', labelText='Editorial',
+        sel_drift = mk('select', 'selCatDriftFilter', row + 7, 6, 16, 32, label='Editorial', labelText='Editorial',
                        defaultOptionValue='ALL', onOptionChange='',
                        sourceData=json.dumps([
                            {'label': 'All editorial', 'value': 'ALL'},
@@ -333,7 +340,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                            {'label': 'Drift detected', 'value': 'drift_detected'},
                            {'label': 'Unknown', 'value': 'unknown'},
                        ]))
-        sel_stock = mk('select', 'selCatStockFilter', row, 6, 52, 64, label='Stock', labelText='Stock',
+        sel_stock = mk('select', 'selCatStockFilter', row, 6, 42, 54, label='Stock', labelText='Stock',
                        defaultOptionValue='ALL', onOptionChange='',
                        sourceData=json.dumps([
                            {'label': 'All stock', 'value': 'ALL'},
@@ -341,20 +348,28 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                            {'label': 'Zero stock', 'value': 'ZERO_STOCK'},
                            {'label': 'Stock drift', 'value': 'DRIFT'},
                        ]))
+        show_when(sel_provider, admin)
+        show_when(sel_drift, admin)
         widgets.extend([inp_search, sel_status, sel_provider, sel_drift, sel_stock])
-        row += 7
 
-        chk_zero = mk('checkbox', 'chkIncludeZeroStock', row, 4, 0, 32,
-                      label='Include zero-stock inventory specifications in Unmapped view',
+        # A product can be created before there is stock. This only lists such inventory; nothing physical changes.
+        chk_zero = mk('checkbox', 'chkIncludeZeroStock', row, 6, 54, 64, label='Include items without stock',
                       defaultCheckedState=False)
+        show_when(chk_zero, 'CatalogMapping.view() === "unmapped"')
         bind_js(chk_zero, 'onCheckChange', 'CatalogMapping.refresh()', 'dynamicTriggerPathList')
         widgets.append(chk_zero)
-        row += 5
+        row += 14
 
         # View 1: Inventory Mappings table + detail + trusted admin links + drilldown
-        tbl_map = mk('table', 'tblCatalogMappings', row, 28, 0, 64, multiRowSelection=False,
+        tbl_map = mk('table', 'tblCatalogMappings', row, 22, 0, 64, multiRowSelection=False,
                      primaryKeyColumn='ecommerce_id', isLoading=False)
         tables(tbl_map, MAPPING_COLUMNS, hidden=('revision',))
+        for key in MAPPING_COLUMNS:
+            if key != 'revision' and key not in EVERYDAY_COLUMNS:
+                for prop in ('isVisible', 'isCellVisible'):
+                    tbl_map['primaryColumns'][key][prop] = '{{ ' + admin + ' }}'
+                    tbl_map['dynamicBindingPathList'].append({'key': f'primaryColumns.{key}.{prop}'})
+                    tbl_map['dynamicPropertyPathList'].append({'key': f'primaryColumns.{key}.{prop}'})
         bind_js(tbl_map, 'tableData', 'CatalogMapping.filteredMappings()')
         # Selection is kept by mapping ID in the store, so refresh, pagination,
         # filters and a newly created draft never move it to another row. The
@@ -366,7 +381,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                 'dynamicTriggerPathList')
         widgets.append(tbl_map)
 
-        row += 29
+        row += 23
 
         # View 2: Unmapped Inventory specifications
         tbl_unmap = mk('table', 'tblUnmappedSpecs', row, 28, 0, 64, multiRowSelection=False,
@@ -392,7 +407,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         btn_prefill = mk('button', 'btnPrefillDraft', row, 5, 0, 32, text='Start New Product from Selected Inventory')
         bind_js(btn_prefill, 'onClick', 'CatalogMapping.prefillFromUnmapped()', 'dynamicTriggerPathList')
         bind_js(btn_prefill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
-        btn_unmap_drill = mk('button', 'btnUnmappedDrilldown', row, 5, 32, 64, text='Inspect Physical Units for Selected Spec')
+        btn_unmap_drill = mk('button', 'btnUnmappedDrilldown', row, 5, 32, 64, text='Show Physical Units')
         bind_js(btn_unmap_drill, 'onClick', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
         bind_js(btn_unmap_drill, 'isVisible', 'CatalogMapping.view() === "unmapped"')
         widgets.extend([btn_prefill, btn_unmap_drill])
@@ -412,11 +427,11 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         new_only = 'CatalogMapping.newProduct()'
         widgets.append(mk('title', 'txtPublishTitle', row, 4, 0, 64, text='Publish & Activate Product'))
         row += 5
-        info('txtPublishHeading', 'CatalogMapping.publishHeading()', row, 5, 0, 50)
-        btn_new = mk('button', 'btnPubNewProduct', row, 5, 50, 64, text='New Product')
+        info('txtPublishHeading', 'CatalogMapping.publishHeading()', row, 4, 0, 50)
+        btn_new = mk('button', 'btnPubNewProduct', row, 4, 50, 64, text='New Product')
         bind_js(btn_new, 'onClick', 'CatalogMapping.startNewProduct()', 'dynamicTriggerPathList')
         widgets.append(btn_new)
-        row += 6
+        row += 5
 
         def select(name, label, top, left, right, source=None, default=None, options=None, visible=None):
             widget = mk('select', name, top, 6, left, right, label=label, labelText=label, onOptionChange='',
@@ -444,8 +459,9 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         select('selPubStrain', 'Strain (optional)', row, 16, 32, visible=no_mapping,
                source=lookup.format('(None)', 'strains', 'x.name'),
                default='String(appsmith.store.catalog_draft_prefill?.strain_id || "")')
-        select('selPubStatus', 'Sellable Inventory', row, 32, 48, visible=no_mapping, options=SPEC_STATUS_OPTIONS,
-               default='appsmith.store.catalog_draft_prefill?.status || ""')
+        select('selPubStatus', 'Sellable Inventory', row, 32, 48, visible=no_mapping,
+               options=[{'label': 'Choose what will be sold', 'value': 'CHOOSE'}] + SPEC_STATUS_OPTIONS,
+               default='appsmith.store.catalog_draft_prefill?.choose_status ? "CHOOSE" : appsmith.store.catalog_draft_prefill?.status || ""')
         select('selPubRecipe', 'Recipe (optional)', row, 48, 64, visible=no_mapping,
                source=lookup.format('(Any)', 'recipes', 'x.name + " (" + x.code + ")"'), default='""')
         row += 7
@@ -453,13 +469,31 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         field('inpPubTitle', 'Title', row, 6, 0, 30, 'CatalogMapping.publishDefault("title")', new_only)
         select('selPubItemGroup', 'ERPNext Item Group', row, 30, 50, source='CatalogMapping.itemGroupOptions()',
                default='CatalogMapping.publishDefault("item_group")', visible=new_only)
-        field('inpPubWeight', 'Weight (oz, optional)', row, 6, 50, 64, '""', new_only, inputType='NUMBER')
+        field('inpPubWeight', 'Weight (oz, optional)', row, 6, 50, 64, 'String(CatalogMapping.publishDefault("weight_oz") ?? "")', new_only, inputType='NUMBER')
         row += 7
         field('inpPubShort', 'Short Description', row, 9, 0, 24, 'CatalogMapping.publishDefault("short_description")', new_only,
               inputType='MULTI_LINE_TEXT')
         field('inpPubFull', 'Full Description (blank line starts a paragraph)', row, 9, 24, 64,
               'CatalogMapping.publishDefault("full_description")', new_only, inputType='MULTI_LINE_TEXT')
         row += 10
+
+        # WooCommerce's own categories (106), and the optional search-engine texts of the ERPNext content.
+        categories = clone(category_template, PAGE_NAME, 'selPubCategories', labelText='WooCommerce Categories (optional)',
+                           placeholderText='Choose one or more', onOptionChange='', isDisabled=False,
+                           dynamicBindingPathList=[e for e in category_template['dynamicBindingPathList'] if e['key'] != 'sourceData'],
+                           dynamicTriggerPathList=[], dynamicPropertyPathList=[])
+        place(categories, row, 7, 0, 24)
+        bind_js(categories, 'sourceData', 'CatalogMapping.categoryOptions()')
+        bind_js(categories, 'defaultOptionValue', 'CatalogMapping.publishDefault("categories")')
+        show_when(categories, new_only)
+        widgets.append(categories)
+        field('inpPubSeoTitle', 'Search Title (optional)', row, 7, 24, 40, 'CatalogMapping.publishDefault("seo_title")', new_only)
+        field('inpPubSeoDescription', 'Search Description (optional)', row, 7, 40, 64,
+              'CatalogMapping.publishDefault("seo_description")', new_only)
+        row += 8
+        show_when(info('txtPubCategories', 'CatalogMapping.categoryText()', row, 4, 0, 64),
+                  f'{new_only} && !!CatalogMapping.categoryText()')
+        row += 5
 
         # Price, visibility and the ERPNext tax classification: the inputs for every product.
         field('inpPubPrice', 'Price (USD)', row, 6, 0, 12, 'CatalogMapping.publishDefault("price")', inputType='NUMBER')
@@ -481,8 +515,8 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                       'CatalogMapping.selectedMapping() !== null')
         action_button('btnPubRefreshLists', 'Refresh Lists', row + 1, 54, 64, 'requestItemGroupRefresh', 'itemGroupRefreshIssue')
         row += 7
-        info('txtPubClassification', 'CatalogMapping.classificationText()', row, 9, 0, 64)
-        row += 10
+        info('txtPubClassification', 'CatalogMapping.classificationText()', row, 7, 0, 64)
+        row += 8
 
         info('txtPubReview', 'CatalogMapping.publishReviewText()', row, 9, 0, 40)
         chk_ok = mk('checkbox', 'chkPubApprove', row, 4, 40, 64, label='I approve this title and description for the store',
@@ -501,9 +535,9 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         why = info('txtPubIssue', 'CatalogMapping.publishIssue()', row, 5, 0, 64)
         show_when(why, '!!CatalogMapping.publishIssue()')
         row += 6
-        info('txtPubProgress', 'CatalogMapping.publishProgressText()', row, 18, 0, 32)
-        info('txtPubReadiness', 'CatalogMapping.publishReadinessText()', row, 18, 32, 64)
-        row += 19
+        info('txtPubProgress', 'CatalogMapping.publishProgressText()', row, 16, 0, 32)
+        info('txtPubReadiness', 'CatalogMapping.publishReadinessText()', row, 16, 32, 64)
+        row += 17
 
         # Direct links (public page only once published).
 
@@ -511,16 +545,16 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         six_spans = [(0, 11), (11, 22), (22, 33), (33, 43), (43, 54), (54, 64)]
         for i, (wname, label, lkey) in enumerate([
             ('btnLinkErpItem', 'ERPNext Item', 'erp_item_url'),
-            ('btnLinkErpContent', 'Canonical Product Content', 'erp_content_url'),
+            ('btnLinkErpContent', 'Edit Title & Description', 'erp_content_url'),
             ('btnLinkErpMapping', 'ERP Channel Mapping', 'erp_channel_mapping_url'),
-            ('btnLinkWooAdmin', 'Woo Admin (Imagery/Layout)', 'woo_admin_edit_url'),
+            ('btnLinkWooAdmin', 'Edit Images in WooCommerce', 'woo_admin_edit_url'),
         ]):
             left_c, right_c = six_spans[i]
             btn = mk('button', wname, row, 5, left_c, right_c, text=label)
             bind_js(btn, 'onClick', f'CatalogMapping.openLink("{lkey}")', 'dynamicTriggerPathList')
             bind_js(btn, 'isDisabled', f'!CatalogMapping.selectedMapping()?.links?.{lkey}')
             # Shown only when its target exists (no unavailable link buttons).
-            bind_js(btn, 'isVisible', f'!!CatalogMapping.selectedMapping()?.links?.{lkey}')
+            show_when(btn, f'!!CatalogMapping.selectedMapping()?.links?.{lkey}', lkey == 'erp_channel_mapping_url')
             widgets.append(btn)
         for (left_c, right_c), (wname, label, lkey, issue) in zip(six_spans[4:], [
             ('btnLinkWooPublic', 'Public Product Page', 'woo_public_url', 'publicPageIssue'),
@@ -635,8 +669,8 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(sel_strain, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? ""')
 
         sel_lstatus = mk('select', 'selEditStatus', row, 6, 32, 48, label='Sellable Inventory', labelText='Sellable Inventory', onOptionChange='',
-                         sourceData=json.dumps(SPEC_STATUS_OPTIONS))
-        bind_js(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
+                         sourceData=json.dumps([{'label': 'Choose what will be sold', 'value': 'CHOOSE'}] + SPEC_STATUS_OPTIONS))
+        bind_js(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.choose_status ? "CHOOSE" : appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
 
         sel_recipe = mk('select', 'selEditRecipe', row, 6, 48, 64, label='Recipe Spec (optional)', labelText='Recipe Spec (optional)', onOptionChange='')
         bind_js(sel_recipe, 'sourceData', '[{label: "(Any)", value: ""}].concat((CatalogMapping.data().lookups?.recipes || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id})))')
@@ -867,57 +901,6 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         root['children'] = widgets
         root['bottomRow'] = max(root.get('bottomRow', 1200), (row + 2) * 10)
         configure_page_load(app, layout, state, PAGE_NAME, 'CatalogMapping.loadCatalog', 'qCatalogList')
-
-
-def anchor_hidden_bands(widgets, make_spacer):
-    """Keep layout aligned when Appsmith collapses hidden widgets in view mode.
-
-    In view mode Appsmith removes the space of an invisible widget, and widgets
-    below it in the same columns move up; widgets under visible neighbours stay.
-    A band with one conditionally hidden widget would therefore shift only part
-    of the content below it (for example half of a filter row). After every
-    vertical band (widgets whose rows overlap) that contains a widget with a
-    bound ``isVisible``, a full-width, always-visible, empty one-row spacer is
-    inserted and the content below is moved down one row, so content below a
-    band can only move as a whole. Returns the number of spacers added.
-    """
-    def hideable(widget):
-        return isinstance(widget.get('isVisible'), str) and '{{' in widget['isVisible']
-
-    added = 0
-    position = 0
-    while True:
-        ordered = sorted(widgets, key=lambda w: (w['topRow'], w['leftColumn']))
-        bands, current = [], None
-        for widget in ordered:
-            if current and widget['topRow'] < current['bottom']:
-                current['members'].append(widget)
-                current['bottom'] = max(current['bottom'], widget['bottomRow'])
-            else:
-                current = {'top': widget['topRow'], 'bottom': widget['bottomRow'], 'members': [widget]}
-                bands.append(current)
-        target = None
-        for index, band in enumerate(bands[:-1]):
-            if band['bottom'] <= position:
-                continue
-            following = bands[index + 1]
-            # A following band that starts with an always-visible full-width widget anchors itself.
-            anchored = any(w.get('rootedopsSpacer') or (not hideable(w) and w['leftColumn'] == 0 and
-                                                        w['rightColumn'] == 64 and w['topRow'] == following['top'])
-                           for w in following['members'])
-            if any(hideable(w) for w in band['members']) and not anchored:
-                target = band
-                break
-        if target is None:
-            return added
-        at = target['bottom']
-        for widget in widgets:
-            if widget['topRow'] >= at:
-                height = widget['bottomRow'] - widget['topRow']
-                place(widget, widget['topRow'] + 1, height, widget['leftColumn'], widget['rightColumn'])
-        added += 1
-        widgets.append(make_spacer(f'spcCatBand{added:02d}', at))
-        position = at + 1
 
 
 def render_catalog_mapping(original):

@@ -4,11 +4,15 @@ MushroomProcess owns physical inventory, lineage and operational availability. E
 
 ## Assign inventory to a Woo order
 
-1. On **Fulfillment**, choose **Load Woo orders** and select the intended order. Review customer, date and purchased items. The current list shows at most the newest 100 orders and warns when truncated.
-2. Select a purchased item and review required, assigned and remaining quantities. An intake/payment/accounting review warning blocks assignment; it is not a request to recreate or manually mark the order paid.
-3. Select the actual delivery method: shipping, pickup or local delivery. Use **Search matching stock**, select the correct eligible unit and **Assign selected product**, or **Scan QR and assign** for a Product/sellable whole Lot.
-4. Review the assignment result and refreshed progress. Partial assignment leaves remaining units open. The order and purchased line are retained for repeated scans where still applicable.
-5. On the rendered shipping application, use **Continue fulfillment** to move to the appropriate shipment stage. The published baseline retains **Open order in WordPress** until the rendered application is separately accepted and promoted.
+1. On **Product Fulfillment**, select the order. The line below the table says what is needed next. **Refresh orders** loads the list again; it shows at most the newest 100 orders and warns when truncated.
+2. Select a purchased item, unless only one is open: then it is selected as soon as the order is confirmed. A review warning blocks assignment; it is not a request to recreate or manually mark the order paid.
+3. Select the actual delivery method: shipping, pickup or local delivery. Scan the QR code of a Product or whole Lot, or search, select the unit and choose **Assign selected unit**.
+4. Read the result of the last scan below the scanner. *NOT ASSIGNED* names the reason: an unknown code, a unit that does not match the item, a unit assigned elsewhere, or a check that failed. Nothing was changed in these cases. *NOT VERIFIED* means the unit may have been assigned: choose **Refresh orders** and check the assigned units. Partial assignment leaves the remaining units open.
+5. Choose **Next: pack this order**. It opens the page where this order continues.
+
+Opening or refreshing an order records nothing. Preparation starts with the first assigned unit; the customer then receives the *Preparing order* email. The page lists the emails that WooCommerce recorded for the order and says so when none followed the assignment. That is expected while customer emails are switched off and for orders older than their start.
+
+**Show order details** adds the admission details, amounts and references. The ERPNext buttons appear when the document exists, and **Retry admission** when a retry is possible.
 
 If a known unit is missing from search results, search by its exact Product or
 Lot ID. The diagnostic shows the saved package size or weight, location, and
@@ -141,6 +145,17 @@ status and what a waiting order still needs. **Needs review** means an administr
 look at the order; repeating the shipping action does not help.
 
 ### Prepare and label a box
+
+What follows the preparation depends on the delivery method. Only the controls for that method are shown:
+
+| Method | Finish the preparation | Then |
+| --- | --- | --- |
+| Customer pickup | **Mark ready for customer pickup** | **Next: confirm customer collection** in Delivery and Completion |
+| Local delivery | **Confirm address and mark ready for delivery** | **Next: start local delivery**, then confirm the delivery |
+| Carrier | **Save package**, postage and label | **Next: hand over to the carrier** in Carrier Pickup |
+
+A finished step shows a check mark and cannot be repeated. To change a ready package, choose **Reopen ready package
+for edits**. Saving a carrier package again stays possible while a quote is open or failed, because it clears the quote.
 
 Select the order in Product Fulfillment. In Shipment Preparation, use the
 **Operational fulfillment method** selector to choose Shipping, Pickup or
@@ -758,11 +773,13 @@ or altering the `058`/`059` shared-pool inventory functions.
 **Publish & Activate Product** is the ordinary way to sell a product. It works for a new product
 and for a draft that is already linked to ERPNext and WooCommerce.
 
-1. Choose the inventory. For a new product, select a row in **Unmapped Inventory** and choose **Start
+1. Choose the inventory. For a new product, select a row in **Inventory Not in the Store** and choose **Start
    New Product from Selected Inventory**, or choose **New Product** and pick the inventory item. For an
-   existing product, select its row in **Inventory Mappings**.
+   existing product, select its row in **Products**.
 2. For a new product, enter the title, ERPNext Item Group and descriptions. A blank line starts a new
-   paragraph. ERPNext keeps this content; later changes are made there.
+   paragraph. ERPNext keeps this content; later changes are made there. Optionally choose WooCommerce categories
+   and enter a search title and search description for search engines. Without a category WooCommerce shows the
+   product as *Uncategorized*.
 3. Enter the price, storefront visibility and tax classification.
 4. Check the approval of the title and description. If the page lists points under *To decide*, read
    them and accept them, or correct their cause.
@@ -777,8 +794,15 @@ the product: it is active, published and has stock that was read back from WooCo
 | Processing, Waiting | Nothing. The text says what it waits for, for example ERPNext or stock |
 | Your decision is needed | Approve or correct what is named, then choose the button again |
 | Stopped | Correct the cause that is shown, then choose the button again. Completed steps are not repeated |
-| Active, no stock | Nothing. It becomes available when sellable stock is added |
+| Active, no stock | Nothing. Customers see the product as out of stock. It becomes available when sellable stock is added |
 | Expired | The product was not active after seven days. Review the inputs and submit again |
+
+A product can be created before there is stock. Check **Include items without stock** to list such inventory. This
+changes no physical inventory.
+
+The product table shows one status: *Preparing product*, *Publishing*, *Available* with the stock, *Published – out of
+stock*, *Decision needed*, *Needs attention*, *Draft*, *Paused* or *Disabled*. Identifiers, synchronization columns and
+the readiness details are in Advanced Administration.
 
 Submitting twice does not create a second product. An existing draft for the same inventory is reused;
 if there are several, select the right one. **Cancel Publication** withdraws steps that have not
@@ -796,7 +820,7 @@ the content as equal when the text, links, images and formatting are the same.
 
 ##### Tax classification
 
-The list comes from ERPNext and includes classifications added there later; **Refresh Lists** loads it again.
+The list comes from ERPNext and includes classifications added there later. **Refresh Lists** loads it again, together with the ERPNext Item Groups and the WooCommerce categories.
 The text below shows what ERPNext returned: the classification, its effective date and reviewer.
 *Not classified*, *not read yet* and *ERPNext not available* are different states. The page never
 chooses a classification itself.
@@ -838,9 +862,11 @@ all use the same rule:
 | Products only (no lots) | Eligible Products of the item (and strain). No Lots. |
 | *Stage* lots + matching Products | Eligible Lots in that stage (Sterilized also counts Sealed) plus the item's eligible Products |
 
-Lots without a supported status are listed in **Unmapped Inventory** as
-*unsupported lot status*. They are not counted with Products and cannot be mapped
-until their status is corrected in inventory.
+Lots without a supported status are listed in **Inventory Not in the Store** as
+*unsupported lot status*, for example Fruiting lots. They are not counted and cannot be
+sold in that stage. You can still start a product from such a row: the item and strain are
+taken over, and you choose what will be sold later. The lots are not changed, and the
+product is out of stock until matching inventory exists.
 
 #### Create a new product step by step (Advanced Administration)
 
@@ -871,8 +897,8 @@ separate: activating starts stock synchronization and does not publish the produ
 and publishing never activates the mapping. Buttons stay unavailable until their
 prerequisites pass, and the missing items are shown as text beside each button group.
 
-1. **Select an unmapped specification.** In **Unmapped Inventory**, select the row and
-   choose **Inspect Physical Units** to see eligible and excluded units with reasons.
+1. **Select an unmapped specification.** In **Inventory Not in the Store**, select the row and
+   choose **Show Physical Units** to see eligible and excluded units with reasons.
 2. Choose **Start New Product from Selected Inventory**. Nothing is selected in the
    mappings table while the new draft is prepared.
 3. Choose **Preview Inventory**. The preview names the specification it evaluated, its
@@ -915,11 +941,11 @@ prerequisites pass, and the missing items are shown as text beside each button g
 8. When the read-back identities match, *Verify identities* and *Storefront visibility*
    are ✓. Content, price and publication remain outstanding.
 9. **Edit the canonical content in ERPNext.** Open **ERPNext Item** and use
-   **Commerce > Edit Commerce Content**, or open **Canonical Product Content**. Edit the
+   **Commerce > Edit Commerce Content**, or open **Edit Title & Description**. Edit the
    public title, short and full description, SEO title and SEO description. When the
    content is approved, set **Publication Status** to *Published* there. Saving in
    ERPNext never changes or publishes WooCommerce.
-10. **Configure images and layout** with **Woo Admin (Imagery/Layout)**. WooCommerce owns
+10. **Configure images and layout** with **Edit Images in WooCommerce**. WooCommerce owns
     product images, gallery and page layout. Do not edit the title, descriptions or
     status there: publication replaces them with ERPNext's content.
 11. **Review price, tax and visibility.** The ERPNext Item Price must equal the

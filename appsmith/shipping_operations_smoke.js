@@ -385,6 +385,8 @@ async function main() {
   assert.equal(methodCalls.at(-1).action, 'delivered');
   boxLocal.delivered_at = '2026-12-14T11:05:00-07:00';
   assert.match(deliveryOps.summary(), /Local delivery completed:/);
+  assert.equal(deliveryOps.primaryActionLabel(), '✓ Out for local delivery');
+  assert.equal(deliveryOps.deliveryActionLabel(), '✓ Local delivery completed');
 
   // Customer pickup: single atomic collection action completes fulfillment without second delivery step
   await deliveryOps.selectBox(boxPickup, 'delivery');
@@ -398,6 +400,34 @@ async function main() {
   boxPickup.handover_at = '2026-12-14T13:30:00-07:00';
   boxPickup.delivered_at = '2026-12-14T13:30:00-07:00';
   assert.match(deliveryOps.summary(), /Customer collected:/);
+  assert.equal(deliveryOps.primaryActionLabel(), '✓ Collected by customer');
+
+  // A finished preparation is marked as finished and leads to the page where the package continues.
+  {
+    const dirty = shipping.formDirty;
+    shipping.formDirty = () => false;
+    const ready = extra => ({id: 'x', preparation: 'ready', postage: 'none', units: [{}], ...extra});
+    const cases = [
+      [ready({method: 'pickup'}), '✓ Ready for customer pickup', 'Delivery and Completion'],
+      [ready({method: 'local_delivery'}), '✓ Ready for local delivery', 'Delivery and Completion'],
+      [ready({method: 'shipping'}), '✓ Package saved', undefined],
+      [ready({method: 'shipping', postage: 'purchased', print_state: 'queued'}), '✓ Package saved', undefined],
+      [ready({method: 'shipping', postage: 'purchased', print_state: 'confirmed'}), '✓ Package saved', 'Carrier Pickup'],
+      [ready({method: 'shipping', postage: 'manual'}), '✓ Package saved', 'Carrier Pickup'],
+      [{...ready({method: 'pickup'}), preparation: 'draft'}, 'Mark ready for customer pickup', undefined],
+    ];
+    for (const [pack, label, page] of cases) {
+      assert.equal(shipping.prepareLabel(pack), label);
+      assert.equal(shipping.nextStep(pack)?.page, page, label);
+    }
+    // Saving again is how an unfinished or failed quote is cleared, so it stays possible.
+    assert.equal(shipping.prepared(ready({method: 'shipping', last_error: 'synthetic'})), false);
+    assert.equal(shipping.prepared(ready({method: 'shipping', quote_requested: true})), false);
+    shipping.formDirty = () => true;
+    assert.equal(shipping.prepareLabel(ready({method: 'pickup'})), 'Mark ready for customer pickup');
+    assert.equal(shipping.nextStep(ready({method: 'pickup'})), null);
+    shipping.formDirty = dirty;
+  }
   assert.doesNotMatch(deliveryOps.summary(), /Handed over \(carrier event\)/);
   assert.doesNotMatch(deliveryOps.summary(), /Carrier:/);
   assert.match(deliveryOps.issue('handover'), /already recorded/);
@@ -601,6 +631,8 @@ async function main() {
         assert.match(table.defaultSelectedRowIndex, /selectedBoxId/);
         assert.equal(table.primaryColumnId, 'id');
         assert.match(widgets.find(widget => widget.widgetName === 'btnShipLocalLabel').isVisible, /local_delivery/);
+        assert.match(widgets.find(widget => widget.widgetName === 'btnShipNext').isVisible, /nextStep/);
+        assert.match(widgets.find(widget => widget.widgetName === 'btnShipNext').onClick, /run\("next"/);
         const operationalMethod = widgets.find(widget => widget.widgetName === 'selOperationalMethod');
         assert.equal(operationalMethod.isVisible, true);
         assert(!operationalMethod.dynamicBindingPathList.some(binding => binding.key === 'isVisible'));

@@ -30,6 +30,7 @@ UNIT_COLUMNS = {
     'item_name': 'Product title', 'product_code': 'Product / Lot ID',
     'strain': 'Species / strain', 'size': 'Package size', 'box_reference': 'Box',
 }
+PICKUP_WIDGETS = ('tblPickup', 'btnPickup', 'inpPickup', 'txtPickupGroup', 'chkPickup', 'selPickup')
 DATE_COLUMNS = {'created_at', 'assigned_at', 'handover_at', 'delivered_at', 'acknowledged_at', 'at', 'order_date'}
 
 
@@ -61,6 +62,73 @@ def clone(template, page, name, **props):
     identity = hashlib.sha256(f'{page}/{name}'.encode()).hexdigest()[:10]
     widget.update(widgetId=identity, key=identity, widgetName=name, parentId='0', **props)
     return widget
+
+
+def anchor_hidden_bands(widgets, make_spacer, prefix='spcCatBand'):
+    """Keep layout aligned when Appsmith collapses hidden widgets in view mode.
+
+    In view mode Appsmith removes the space of an invisible widget, and widgets
+    below it in the same columns move up; widgets under visible neighbours stay.
+    A band with one conditionally hidden widget would therefore shift only part
+    of the content below it (for example half of a filter row). After every
+    vertical band (widgets whose rows overlap) that contains a widget with a
+    bound ``isVisible``, a full-width, always-visible, empty one-row spacer is
+    inserted and the content below is moved down one row, so content below a
+    band can only move as a whole. Returns the number of spacers added.
+    """
+    def hideable(widget):
+        return isinstance(widget.get('isVisible'), str) and '{{' in widget['isVisible']
+
+    added = 0
+    position = 0
+    while True:
+        ordered = sorted(widgets, key=lambda w: (w['topRow'], w['leftColumn']))
+        bands, current = [], None
+        for widget in ordered:
+            if current and widget['topRow'] < current['bottom']:
+                current['members'].append(widget)
+                current['bottom'] = max(current['bottom'], widget['bottomRow'])
+            else:
+                current = {'top': widget['topRow'], 'bottom': widget['bottomRow'], 'members': [widget]}
+                bands.append(current)
+        target = None
+        for index, band in enumerate(bands[:-1]):
+            if band['bottom'] <= position:
+                continue
+            following = bands[index + 1]
+            # A following band that starts with an always-visible full-width widget anchors itself.
+            anchored = any(w.get('rootedopsSpacer') or (not hideable(w) and w['leftColumn'] == 0 and
+                                                        w['rightColumn'] == 64 and w['topRow'] == following['top'])
+                           for w in following['members'])
+            if any(hideable(w) for w in band['members']) and not anchored:
+                target = band
+                break
+        if target is None:
+            return added
+        at = target['bottom']
+        for widget in widgets:
+            if widget['topRow'] >= at:
+                height = widget['bottomRow'] - widget['topRow']
+                place(widget, widget['topRow'] + 1, height, widget['leftColumn'], widget['rightColumn'])
+        added += 1
+        widgets.append(make_spacer(f'{prefix}{added:02d}', at))
+        position = at + 1
+
+
+def anchor_bands(children, page, text_template, prefix):
+    """Replace the spacers of an earlier run, so rendering again gives the same page. Returns the last row."""
+    children[:] = [w for w in children if not w['widgetName'].startswith(prefix)]
+
+    def spacer(name, top):
+        widget = clone(text_template, page, name, text='', dynamicHeight='FIXED', isVisible=True)
+        widget['dynamicBindingPathList'] = [e for e in widget['dynamicBindingPathList'] if e['key'] not in ('text', 'isVisible')]
+        place(widget, top, 1, 0, 64)
+        widget['rootedopsSpacer'] = True
+        return widget
+    anchor_hidden_bands(children, spacer, prefix)
+    for widget in children:
+        widget.pop('rootedopsSpacer', None)
+    return max(w['bottomRow'] for w in children)
 
 
 def bind_column(widget, column, prop, expression):
@@ -173,6 +241,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
     stage = ['preparation', 'carrier', 'delivery'][PAGES.index(page)]
     checkout = named(children, 'txtShipQuote')
     bind(checkout, 'text', 'ShippingOps.summary()')
+    checkout['overflow'] = 'SCROLL'
     boxes = named(children, 'tblShippingBoxes')
     box_columns = {**BOX_COLUMNS, 'id': 'Box identifier'}
     table_rows(boxes, f'ShippingOps.boxes("{stage}").map(box => ({{...box, internal_print_status: box.internal_print?.status || ""}}))',
@@ -212,6 +281,9 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
     bind(scope_banner, 'text', 'ShippingOps.scopeSummary()')
     queue = clone(button, page, 'btnShipQueue', text='Open this box in Print Queue')
     track_btn = clone(button, page, 'btnOpenTracking', text='Track package on carrier site')
+    # Pickup and local delivery have no carrier tracking. A pickup package needs the queue only for an open test print.
+    bind(track_btn, 'isVisible', '!!ShippingOps.trackingUrl()')
+    bind(queue, 'isVisible', '!!ShippingOps.box().id && (ShippingOps.box().method !== "pickup" || !!ShippingOps.box().print_pending)')
     children[:] = [w for w in children if w['widgetName'] not in {
         'navMainNavigation', 'txtActionEligibility', 'txtShipScope', 'btnShipQueue', 'btnOpenTracking', 'btnShipMethod',
         'btnShipLocalLabel', 'btnShipTestLabel',
@@ -219,7 +291,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         'txtBulkSummary', 'btnBulkSelectAll', 'btnBulkClear', 'selBulkPrecision', 'inpBulkDate',
         'inpBulkTime', 'selBulkTimezone', 'selBulkSource', 'inpBulkRef', 'btnBulkHandover',
         'txtShipApprovalQuote', 'txtCarrierProgress', 'btnShipRefreshCarrier',
-        'btnShipSelectAll', 'btnShipClearUnits', 'txtShipUnitCount', 'btnShipDiscardPackage',
+        'btnShipSelectAll', 'btnShipClearUnits', 'txtShipUnitCount', 'btnShipDiscardPackage', 'btnShipNext',
         'chkShipIdle', 'btnShipConfirm', 'btnShipReprint', 'btnShipRecover', 'txtPickupManual',
         'inpManualCarrier', 'selManualCarrier', 'btnShipCorrect',
     } and not (stage == 'delivery' and w['widgetName'] == 'inpManualTracking')]
@@ -274,6 +346,14 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         children.append(clone(button, page, 'btnShipDiscardPackage', text='Discard package edits and reload',
                               buttonVariant='SECONDARY'))
         actions['btnShipDiscardPackage'] = 'discard'
+        # The next step of a finished package, prominent and only when there is one.
+        following = clone(button, page, 'btnShipNext', buttonVariant='PRIMARY')
+        bind(following, 'text', 'ShippingOps.nextStep()?.label || ""')
+        bind(following, 'isVisible', '!!ShippingOps.nextStep()')
+        children.append(following)
+        actions['btnShipNext'] = 'next'
+        bind(named(children, 'btnShipReopen'), 'isVisible',
+             'ShippingOps.box().preparation === "ready" && ShippingOps.box().postage === "none"')
         named(children, 'btnShipCreate')['text'] = 'Create box with selected units'
         named(children, 'btnShipUnits')['text'] = 'Add selected units'
         for name, label in [('btnShipMethod', 'Change box method'),
@@ -500,7 +580,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         if name == 'btnShipRelease':
             widget['text'] = 'Release unused box with reason'
         if name == 'btnShipPrepare':
-            bind(widget, 'text', 'ShippingOps.box().method === "pickup" ? "Mark ready for customer pickup" : ShippingOps.box().method === "local_delivery" ? "Confirm address and mark ready for delivery" : "Save measured package and address"')
+            bind(widget, 'text', 'ShippingOps.prepareLabel()')
         if name == 'btnShipFacility':
             bind(widget, 'text', 'ShippingOps.context().last_order_id && !ShippingOps.context().order_id ? "Return to order #" + ShippingOps.context().last_order_id : "Show facility queue for all orders"')
             bind(widget, 'tooltip', f'ShippingOps.facilityTooltip("{stage}")')
@@ -515,12 +595,12 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         (4, ['txtShippingTitle']), (5, ['navMainNavigation']),
         (5, [f'btnStage{i}' for i in range(4)]), (5, list(COMMON_ACTIONS) + ['btnShipQueue', 'btnOpenTracking']),
         (5, ['txtShipScope']),
-        (26, ['tblShippingBoxes']), (9, ['txtActionEligibility']), (23, ['txtShipQuote']),
-    ]
+        (20, ['tblShippingBoxes']), (6, ['txtActionEligibility']),
+    ] + ([(5, ['btnShipNext'])] if stage == 'preparation' else []) + [(14, ['txtShipQuote'])]
     if stage == 'preparation':
         rows += [
             (6, ['txtShipUnitCount', 'btnShipSelectAll', 'btnShipClearUnits']),
-            (52, ['tblShippingUnits']), (7, ['selOperationalMethod', 'inpShipNote']),
+            (36, ['tblShippingUnits']), (7, ['selOperationalMethod', 'inpShipNote']),
             (5, ['btnShipCreate', 'btnShipUnits', 'btnShipMethod', 'btnShipReopen']),
             (7, ['inpShipFirst', 'inpShipLast', 'inpShipStreet', 'inpShipApt']),
             (7, ['inpShipCity', 'inpShipState', 'inpShipZip']),
@@ -576,7 +656,11 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         top += height + 1
     if page == PAGES[0]:
         named(children, 'inpShipZip')['placeholderText'] = '01234 or 01234-0056'
-    root['bottomRow'] = max(root['bottomRow'], top * 10)
+    # The USPS pickup section is placed below the page afterwards (update_pickup).
+    pickup = [w for w in children if w['widgetName'].startswith(PICKUP_WIDGETS)]
+    children[:] = [w for w in children if w not in pickup]
+    root['bottomRow'] = (anchor_bands(children, page, checkout, 'spcShipBand') + 2) * 10
+    children.extend(pickup)
 
 
 COMPLETION_COLUMNS = {'order_id': 'Order', 'state': 'Completion', 'reason': 'Reason', 'updated_at': 'Updated'}
@@ -605,8 +689,7 @@ def update_pickup(root, service_select):
     templates['select'] = service_select
     # Preserve native shipping controls and regenerate only the pickup section.
     names = set()
-    row = max(w['bottomRow'] for w in children if not w['widgetName'].startswith(
-        ('tblPickup', 'btnPickup', 'inpPickup', 'txtPickupGroup', 'chkPickup', 'selPickup'))) + 2
+    row = max(w['bottomRow'] for w in children if not w['widgetName'].startswith(PICKUP_WIDGETS)) + 2
 
     def add(kind, name, height, left=0, right=64, **props):
         widget = clone(templates[kind], page, name, **props)
@@ -962,6 +1045,9 @@ SELECT CASE WHEN NULLIF(packet->>'id', '') IS NOT NULL
         orders['primaryColumns']['order_date'].pop('outputFormat', None)
         bind_column(orders, 'order_date', 'computedValue', 'currentRow.order_date_display || currentRow.order_date || ""')
         orders['primaryColumns']['customer_name']['label'] = 'Billing customer'
+        orders['primaryColumns']['assignment_status']['label'] = 'Assignment'
+        orders['primaryColumns']['status']['label'] = 'Order status'
+        orders['primaryColumns']['currency'].update(isVisible=False, isCellVisible=False)
         orders['columnOrder'] = [key for key in orders['columnOrder'] if key != 'recipient_name']
         orders['columnOrder'].insert(2, 'recipient_name')
         orders['primaryColumns']['recipient_name'] = dict(orders['primaryColumns']['customer_name'],

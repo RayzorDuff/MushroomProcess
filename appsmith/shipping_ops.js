@@ -232,6 +232,7 @@ export default {
     }
     if (!box.id) return 'Select a box.';
     if (action === 'queue') return '';
+    if (action === 'next') return this.nextStep(box) ? '' : 'Finish preparing this package first.';
     const editable = !box.handover_at && box.postage === 'none';
     const ready = box.preparation === 'ready';
     const draft = editable && !ready && !box.print_pending;
@@ -251,6 +252,7 @@ export default {
         return 'Enter a domestic delivery destination.';
       }
       if (!box.units?.length) return 'Add assigned units to the box.';
+      if (this.prepared(box)) return 'This package is already ready. Use Reopen ready package for edits to change its contents.';
       return this.packageIssue(this.packageDetails(), box.method);
     }
     if (action === 'reopen') {
@@ -306,6 +308,25 @@ export default {
       return 'Resolve postage and printing before releasing an unused box.';
     }
     return this.reasonIssue();
+  },
+  // Ready, and saving again would change nothing. (Saving again clears an unfinished or failed quote.)
+  prepared(box = this.box()) {
+    return box.preparation === 'ready' && !this.formDirty() &&
+      !(box.method === 'shipping' && (box.quote || box.quote_requested || box.quote_processing || box.last_error));
+  },
+  prepareLabel(box = this.box()) {
+    const done = this.prepared(box);
+    if (box.method === 'pickup') return done ? '✓ Ready for customer pickup' : 'Mark ready for customer pickup';
+    if (box.method === 'local_delivery') return done ? '✓ Ready for local delivery' : 'Confirm address and mark ready for delivery';
+    return done ? '✓ Package saved' : 'Save package';
+  },
+  // The page where this package continues, once its preparation is finished.
+  nextStep(box = this.box()) {
+    if (!box.id || box.preparation !== 'ready' || this.formDirty()) return null;
+    if (box.method === 'pickup') return {page: 'Delivery and Completion', label: 'Next: confirm customer collection'};
+    if (box.method === 'local_delivery') return {page: 'Delivery and Completion', label: 'Next: start local delivery'};
+    return box.postage === 'manual' || (box.postage === 'purchased' && box.print_state === 'confirmed')
+      ? {page: 'Carrier Pickup', label: 'Next: hand over to the carrier'} : null;
   },
   manualAmount() {
     // Appsmith number inputs return a number, so 0 must not be treated as blank.
@@ -740,6 +761,7 @@ export default {
       return;
     }
     if (action === 'queue') return this.stage('Print Queue');
+    if (action === 'next') return this.stage(this.nextStep().page);
     if (action === 'create') return this.create();
     if (action === 'add_units') return this.units();
     if (action === 'prepare') return this.prepare();

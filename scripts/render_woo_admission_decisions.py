@@ -13,6 +13,8 @@ import re
 import subprocess
 import uuid
 
+from render_shipment_operations import anchor_bands, bind, named, place
+
 ROOT = Path(__file__).resolve().parents[1]
 DECISION_WIDGET_NAMES = (
     "txtWooDecisionDetail",
@@ -321,6 +323,8 @@ def render(original):
         ]
         children.extend(new_widgets)
 
+        arrange_page(app, dsl, side)
+
         # Confirm #144/#170 table projection and static-tooltip invariants on Fulfillment
         lines_tbl = by_name["tblWooLines"]
         erp_col = lines_tbl["primaryColumns"]["erp_item_code"]
@@ -345,6 +349,66 @@ def render(original):
         assert unrelated(app[key]) == unrelated(original[key]), f"Unrelated {key} modified"
     assert app["datasourceList"] == original["datasourceList"], "Datasource list modified"
     return app
+
+
+def arrange_page(app, dsl, side):
+    """Order the page as the work is done: order, what is next, assignment, then packing (#144).
+
+    Details that a routine order does not need are behind one checkbox, and controls that do not apply are hidden.
+    """
+    children = dsl['children']
+    children[:] = [w for w in children if w['widgetName'] not in ('txtFulfillmentHint', 'txtWooShippingHint', 'txtWooShipTitle')]
+    text = named(children, 'txtWooAdmission')
+    prep = next(p for p in app['pageList'] if p['unpublishedPage']['name'] == 'Shipment Preparation')
+    toggle = named(prep[side]['layouts'][0]['dsl']['children'], 'chkShipDetails')
+    added = [_configure_widget(text, 'txtWooCustomerUpdates', 0, 5, 0, 64, text='{{ WooFulfillment.customerUpdates() }}',
+                               isVisible='{{ !!WooFulfillment.customerUpdates() }}'),
+             _configure_widget(text, 'txtWooScanResult', 0, 4, 0, 64, text='{{ WooFulfillment.scanStatus() }}',
+                               isVisible='{{ !!WooFulfillment.scanStatus() }}'),
+             _configure_widget(text, 'txtWooAdmissionDetail', 0, 8, 0, 64, text='{{ WooFulfillment.admissionSummary() }}',
+                               isVisible='{{ chkWooDetails.isChecked }}'),
+             _configure_widget(toggle, 'chkWooDetails', 0, 5, 0, 16, label='Show order details', defaultCheckedState=False,
+                               isVisible=True)]
+    children[:] = [w for w in children if w['widgetName'] not in {a['widgetName'] for a in added}] + added
+    bind(text, 'text', 'WooFulfillment.admissionHeadline()')
+    bind(named(children, 'txtWooAssignTitle'), 'text', 'WooFulfillment.assignTitle()')
+    named(children, 'txtWooAssignedTitle')['text'] = 'Assigned units'
+    named(children, 'btnWooRefresh')['text'] = 'Refresh orders'
+    named(children, 'btnWooPick')['text'] = 'Assign selected unit'
+    loaded = '!!WooFulfillment.order().order_id'
+    bind(named(children, 'btnWooAdmissionRefresh'), 'isVisible', loaded)
+    bind(named(children, 'btnWooAdmissionRetry'), 'isVisible', '!!WooFulfillment.admission().status?.safe_retry_event_id')
+    for name, key in (('SalesOrder', 'sales_order'), ('SalesInvoice', 'sales_invoice'), ('PaymentEntry', 'payment_entry')):
+        bind(named(children, 'btnWooAdmission' + name), 'isVisible', f'!!WooFulfillment.admission().status?.erp_documents?.{key}')
+    label = named(children, 'btnWooLabel')
+    label['text'] = 'Next: pack this order'
+    bind(label, 'isDisabled', '!WooFulfillment.order().assigned_units?.length || !!appsmith.store.woo_busy')
+    label['tooltip'] = 'Available when at least one unit is assigned.'
+    rows = [
+        (5, ['navMainNavigation']), (4, ['txtTitle']),
+        (5, [('txtWooFulfillment', 0, 48), ('btnWooRefresh', 48, 64)]), (24, ['tblWooOrders']),
+        (5, ['txtWooProgress']), (4, ['txtWooAdmission']), (5, ['txtWooCustomerUpdates']),
+        (10, ['txtWooDecisionDetail']), (7, ['selWooDecision', 'inpWooDecisionReason', 'inpWooDecisionRef']),
+        (5, [('btnWooDecisionSubmit', 0, 28), ('txtWooDecisionHint', 29, 64)]),
+        (5, [('chkWooDetails', 0, 14), ('btnWooAdmissionRefresh', 14, 24), ('btnWooAdmissionSalesOrder', 24, 34),
+             ('btnWooAdmissionSalesInvoice', 34, 44), ('btnWooAdmissionPaymentEntry', 44, 54), ('btnWooAdmissionRetry', 54, 64)]),
+        (8, ['txtWooAdmissionDetail']),
+        (4, ['txtWooItemsTitle']), (16, ['tblWooLines']), (4, ['txtWooAssignTitle']),
+        (7, [('selWooMethod', 0, 14), ('inpWooScan', 14, 46), ('btnWooSearch', 46, 64)]),
+        (5, [('scnWooInventory', 0, 26)]), (4, ['txtWooScanResult']),
+        (18, ['tblWooCandidates']), (5, [('btnWooPick', 0, 30)]),
+        (4, ['txtWooAssignedTitle']), (16, ['tblWooAssigned']), (6, [('btnWooLabel', 0, 30)]),
+    ]
+    top = 0
+    for height, names in rows:
+        for index, entry in enumerate(names):
+            name, left, right = entry if isinstance(entry, tuple) else (
+                entry, index * 64 // len(names), (index + 1) * 64 // len(names))
+            place(named(children, name), top, height, left, right)
+        top += height + 1
+    unplaced = {w['widgetName'] for w in children} - {e[0] if isinstance(e, tuple) else e for _, names in rows for e in names}
+    assert all(name.startswith('spcWooBand') for name in unplaced), f'Widgets without a place: {sorted(unplaced)}'
+    dsl['bottomRow'] = (anchor_bands(children, 'Fulfillment', text, 'spcWooBand') + 2) * 10
 
 
 def main():

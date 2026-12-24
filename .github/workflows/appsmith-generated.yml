@@ -2,9 +2,9 @@ name: Appsmith generated export
 on:
   push:
     branches: [main]
-    paths: ['appsmith/**', 'scripts/render_*.py', 'scripts/check_appsmith_generated.py', 'scripts/tests/test_check_appsmith_generated.py', '.github/workflows/appsmith-generated.yml']
+    paths: ['appsmith/**', 'scripts/render_*.py', 'scripts/check_appsmith_generated.py', 'scripts/tests/test_check_appsmith_generated.py', 'scripts/tests/test_fulfillment_layout_appsmith.py', '.github/workflows/appsmith-generated.yml']
   pull_request:
-    paths: ['appsmith/**', 'scripts/render_*.py', 'scripts/check_appsmith_generated.py', 'scripts/tests/test_check_appsmith_generated.py', '.github/workflows/appsmith-generated.yml']
+    paths: ['appsmith/**', 'scripts/render_*.py', 'scripts/check_appsmith_generated.py', 'scripts/tests/test_check_appsmith_generated.py', 'scripts/tests/test_fulfillment_layout_appsmith.py', '.github/workflows/appsmith-generated.yml']
 permissions:
   contents: read
 jobs:
@@ -22,3 +22,4 @@ jobs:
       # appsmith/*.js or a renderer commits the complete regenerated MushroomProcess.json.
       - run: python3 scripts/check_appsmith_generated.py
       - run: python3 -m unittest discover -s scripts/tests -p 'test_check_appsmith_generated.py' -v
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_fulfillment_layout_appsmith.py' -v

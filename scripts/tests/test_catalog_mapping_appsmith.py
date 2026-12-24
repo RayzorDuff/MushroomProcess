@@ -297,8 +297,9 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             self.assertIn('suggested_sku', w['inpNewSku']['placeholderText'])
             self.assertIn('suggestedTitle()', w['inpNewTitle']['defaultText'])
             options = json.loads(w['selEditStatus']['sourceData'])
-            self.assertEqual(options[0], {'label': 'Products only (no lots)', 'value': ''})
-            self.assertTrue(all('lots + matching Products' in o['label'] for o in options[1:]))
+            self.assertEqual(options[0], {'label': 'Choose what will be sold', 'value': 'CHOOSE'})
+            self.assertEqual(options[1], {'label': 'Products only (no lots)', 'value': ''})
+            self.assertTrue(all('lots + matching Products' in o['label'] for o in options[2:]))
             self.assertIn('Abandoned', w['selCatStatusFilter']['sourceData'])
             for name in ('chkConfirmRemoteReviewed', 'chkConfirmSourceKeyWrite', 'chkConfirmAbandon', 'chkAllowDuplicateDraft'):
                 self.assertEqual(w[name]['type'], 'CHECKBOX_WIDGET', name)

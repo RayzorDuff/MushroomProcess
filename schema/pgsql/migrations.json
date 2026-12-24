@@ -749,6 +749,16 @@
       ]
     },
     {
+      "id": "106_catalog_storefront_details",
+      "kind": "migration",
+      "path": "schema/pgsql/106_catalog_storefront_details.sql",
+      "sha256": "08e0d957e8441d9c2a6a9e9d8901159b3123599be88582a14d3a317097ce93c7",
+      "released": false,
+      "requires": [
+        "105_publish_and_activate"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",
