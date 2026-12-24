@@ -281,9 +281,9 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
     bind(scope_banner, 'text', 'ShippingOps.scopeSummary()')
     queue = clone(button, page, 'btnShipQueue', text='Open this box in Print Queue')
     track_btn = clone(button, page, 'btnOpenTracking', text='Track package on carrier site')
-    # Pickup and local delivery have no carrier tracking, and a pickup package has no label.
+    # Pickup and local delivery have no carrier tracking. A pickup package needs the queue only for an open test print.
     bind(track_btn, 'isVisible', '!!ShippingOps.trackingUrl()')
-    bind(queue, 'isVisible', '!!ShippingOps.box().id && ShippingOps.box().method !== "pickup"')
+    bind(queue, 'isVisible', '!!ShippingOps.box().id && (ShippingOps.box().method !== "pickup" || !!ShippingOps.box().print_pending)')
     children[:] = [w for w in children if w['widgetName'] not in {
         'navMainNavigation', 'txtActionEligibility', 'txtShipScope', 'btnShipQueue', 'btnOpenTracking', 'btnShipMethod',
         'btnShipLocalLabel', 'btnShipTestLabel',

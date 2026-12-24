@@ -712,7 +712,8 @@ export default {
     const count = test => rows.filter(row => test(this.productStatus(row))).length;
     return [`${count(s => s.startsWith('Available'))} available`, `${count(s => s === 'Published – out of stock')} out of stock`,
       `${count(s => s === 'Preparing product' || s === 'Publishing')} in progress`,
-      `${count(s => s === 'Decision needed' || s === 'Needs attention')} need attention`, `${count(s => s === 'Draft')} drafts`].join(' · ');
+      `${count(s => s === 'Decision needed' || s === 'Needs attention')} need attention`, `${count(s => s === 'Draft')} drafts`,
+      `${count(s => ['Paused', 'Not published', 'Stopping sale'].includes(s))} paused or not published`].join(' · ');
   },
   showAutomation() {
     const a = this.automation();
@@ -720,18 +721,24 @@ export default {
   },
   // One short status for each product.
   productStatus(row) {
+    // An ended mapping stays ended, whatever its last publication attempt did.
+    const ended = {disabled: 'Disabled', shared_pool_alias: 'Shares other inventory', abandoned: 'Abandoned'}[row.display_status];
+    if (ended) return ended;
+    if (row.display_status === 'disable_pending') return row.last_sync_error ? 'Needs attention' : 'Stopping sale';
     const p = this.data().publish?.[String(row.ecommerce_id)];
     if (['accepted', 'processing', 'waiting'].includes(p?.state)) {
       return ['publication', 'activation', 'storefront'].includes(p.stage) ? 'Publishing' : 'Preparing product';
     }
+    if (row.display_status === 'paused') return 'Paused';
     if (p?.state === 'needs_decision') return 'Decision needed';
-    if (['failed', 'expired'].includes(p?.state) || row.last_sync_error) return 'Needs attention';
+    // An approval that lapsed does not change a product that is already on sale.
+    if (p?.state === 'failed' || (p?.state === 'expired' && row.display_status !== 'active') || row.last_sync_error
+        || row.display_status === 'review_required') return 'Needs attention';
     if (row.display_status === 'active') {
       if (row.woo_status && row.woo_status !== 'publish') return 'Not published';
       return Number(row.net_sellable_qty || 0) > 0 ? `Available (${row.net_sellable_qty})` : 'Published – out of stock';
     }
-    return {paused: 'Paused', disabled: 'Disabled', disable_pending: 'Stopping sale', shared_pool_alias: 'Shares other inventory',
-      abandoned: 'Abandoned'}[row.display_status] || 'Draft';
+    return 'Draft';
   },
 
   // ---- Specification semantics shared by every view.
@@ -1323,6 +1330,9 @@ export default {
     const m = this.selectedMapping();
     const r = this.readiness();
     const reason = this.fieldText(inpCatReason);
+    if (['preview', 'create_draft', 'update_draft'].includes(action) && selEditStatus.selectedOptionValue === 'CHOOSE') {
+      return 'Choose the sellable inventory.';
+    }
     if (action === 'preview') {
       return selEditItem.selectedOptionValue ? '' : 'Select an inventory item.';
     }

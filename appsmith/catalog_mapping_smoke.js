@@ -325,6 +325,19 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(statusOf({ display_status: 'draft' }, { state: 'failed' }), 'Needs attention');
   assert.strictEqual(statusOf({ display_status: 'draft' }, { state: 'needs_decision' }), 'Decision needed');
   assert.strictEqual(statusOf({ display_status: 'draft' }), 'Draft');
+  assert.strictEqual(statusOf({ display_status: 'incomplete' }), 'Draft');
+  assert.strictEqual(statusOf({ display_status: 'review_required' }), 'Needs attention');
+  assert.strictEqual(statusOf({ display_status: 'abandoned' }, { state: 'failed' }), 'Abandoned');
+  assert.strictEqual(statusOf({ display_status: 'disabled' }, { state: 'needs_decision' }), 'Disabled');
+  assert.strictEqual(statusOf({ display_status: 'paused' }, { state: 'needs_decision' }), 'Paused');
+  assert.strictEqual(statusOf({ display_status: 'paused' }, { state: 'processing', stage: 'activation' }), 'Publishing');
+  assert.strictEqual(statusOf({ display_status: 'disable_pending', last_sync_error: 'timeout' }), 'Needs attention');
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 4 }, { state: 'expired' }), 'Available (4)');
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 4 }, { state: 'failed' }), 'Needs attention');
+  const editStatus = ctx.selEditStatus.selectedOptionValue;
+  ctx.selEditStatus.selectedOptionValue = 'CHOOSE';
+  for (const action of ['preview', 'create_draft', 'update_draft']) assert.strictEqual(CatalogMapping.issue(action), 'Choose the sellable inventory.');
+  ctx.selEditStatus.selectedOptionValue = editStatus;
   store.catalog_list_snapshot.publish = publishBefore;
 
   // 3. Trusted admin links & variation note

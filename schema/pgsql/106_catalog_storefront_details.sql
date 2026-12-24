@@ -28,6 +28,7 @@ CREATE TABLE public.mp_catalog_storefront_categories (
   categories jsonb CHECK (jsonb_typeof(categories) = 'array' AND jsonb_array_length(categories) BETWEEN 1 AND 1000),
   observed_at timestamptz,
   attempted_at timestamptz,
+  refresh_requested_at timestamptz,
   CHECK ((categories IS NULL) = (observed_at IS NULL)),
   PRIMARY KEY (provider, site_key)
 );
@@ -158,6 +159,7 @@ DECLARE
   res jsonb;
   ec_id bigint;
   latest jsonb;
+  repeated boolean;
 BEGIN
   IF act = 'storefront_categories' THEN
     RETURN coalesce((SELECT jsonb_build_object('available', true, 'categories', c.categories, 'observed_at', c.observed_at)
@@ -180,13 +182,20 @@ BEGIN
       IF jsonb_typeof(wanted) <> 'array' OR jsonb_array_length(wanted) > 20 THEN
         RAISE EXCEPTION 'Choose at most 20 WooCommerce categories';
       END IF;
-      SELECT jsonb_agg(jsonb_build_object('id', x->'id', 'name', x->>'name') ORDER BY (x->>'id')::bigint) INTO chosen
-      FROM public.mp_catalog_storefront_categories c, jsonb_array_elements(c.categories) x
-      WHERE c.provider = 'woocommerce'
-        AND c.site_key = coalesce(nullif(btrim(p->'specification'->>'site_key'), ''), (SELECT nullif(btrim(e.site_key), '')
-              FROM public.ecommerce e WHERE e.nocopk::text = p->>'ecommerce_id'), 'danks.store')
-        AND EXISTS (SELECT FROM jsonb_array_elements_text(wanted) w WHERE w = x->>'id');
-      IF coalesce(jsonb_array_length(chosen), 0) <> (SELECT count(DISTINCT w) FROM jsonb_array_elements_text(wanted) w) THEN
+      IF EXISTS (SELECT FROM jsonb_array_elements(wanted) w WHERE coalesce(w #>> '{}', '') !~ '^[1-9][0-9]{0,17}$') THEN
+        RAISE EXCEPTION 'WooCommerce category IDs must be positive whole numbers';
+      END IF;
+      -- IDs only: a category that is renamed later must not make a repeated submission look different.
+      SELECT jsonb_agg(jsonb_build_object('id', w.id) ORDER BY w.id) INTO chosen
+      FROM (SELECT DISTINCT x::bigint AS id FROM jsonb_array_elements_text(wanted) x) w;
+      repeated := EXISTS (SELECT FROM public.mp_catalog_publish_authorizations a
+                          WHERE a.request_key = nullif(btrim(coalesce(p->>'request_key', '')), ''));
+      -- An existing mapping keeps its own site. 105 compares a repeated submission with the first one.
+      IF NOT repeated AND EXISTS (SELECT FROM jsonb_array_elements(chosen) w WHERE NOT EXISTS (
+           SELECT FROM public.mp_catalog_storefront_categories c, jsonb_array_elements(c.categories) x
+           WHERE c.provider = 'woocommerce' AND x->'id' = w->'id'
+             AND c.site_key = coalesce((SELECT nullif(btrim(e.site_key), '') FROM public.ecommerce e WHERE e.nocopk::text = p->>'ecommerce_id'),
+                                       nullif(btrim(p->'specification'->>'site_key'), ''), 'danks.store'))) THEN
         RAISE EXCEPTION 'A chosen category is not in the current WooCommerce list. Choose Refresh Lists and select it again.';
       END IF;
       IF chosen IS NOT NULL THEN prod := prod || jsonb_build_object('woo_categories', chosen); END IF;
@@ -196,7 +205,24 @@ BEGIN
 
   res := public.mp_catalog_operator_105(p);
 
-  IF act = 'publish_and_activate' AND prod IS NOT NULL AND res->>'authorization_id' IS NOT NULL THEN
+  IF act = 'request_item_group_refresh' AND coalesce((res->>'ok')::boolean, false) THEN
+    -- Kept here as well: 099 answers "already running" when a scheduled refresh is open, and records no operator request.
+    INSERT INTO public.mp_catalog_storefront_categories AS c (provider, site_key, refresh_requested_at)
+    SELECT q.provider, q.site_key, clock_timestamp() FROM public.mp_catalog_metadata_requests q
+    WHERE q.request_id = (res->>'request_id')::uuid
+    ON CONFLICT (provider, site_key) DO UPDATE SET refresh_requested_at = excluded.refresh_requested_at;
+  ELSIF act = 'publish_and_activate' AND prod IS NOT NULL AND res->>'authorization_id' IS NOT NULL THEN
+    -- 105 waits for an earlier creation that is still open. It would create the product with its own inputs.
+    IF NOT coalesce((res->>'duplicate')::boolean, false) AND EXISTS (
+         SELECT FROM public.mp_catalog_publish_authorizations a JOIN public.mp_catalog_requests q ON q.ecommerce_id = a.ecommerce_id
+         WHERE a.authorization_id = (res->>'authorization_id')::uuid AND q.request_kind = 'create_new_product'
+           AND q.status NOT IN ('completed', 'failed', 'cancelled')
+           AND (coalesce((SELECT jsonb_agg(x->'id' ORDER BY (x->>'id')::bigint) FROM jsonb_array_elements(q.payload->'woo_categories') x), '[]'::jsonb)
+                  <> coalesce((SELECT jsonb_agg(x->'id' ORDER BY (x->>'id')::bigint) FROM jsonb_array_elements(chosen) x), '[]'::jsonb)
+             OR coalesce(q.payload->>'seo_title', '') <> btrim(coalesce(prod->>'seo_title', ''))
+             OR coalesce(q.payload->>'seo_description', '') <> btrim(coalesce(prod->>'seo_description', '')))) THEN
+      RAISE EXCEPTION 'An earlier creation of this product is not finished and has other categories or search texts. Enter the same ones, or settle the earlier request under Advanced Administration first.';
+    END IF;
     -- The approval of a new product covers its search-engine texts.
     UPDATE public.mp_catalog_publish_authorizations
     SET approved_content = jsonb_set(approved_content, '{fields}', approved_content->'fields' || jsonb_build_object(
@@ -240,9 +266,8 @@ BEGIN
     UPDATE public.mp_catalog_storefront_categories c SET attempted_at = clock_timestamp()
     WHERE c.provider = prov AND c.site_key = site
       AND (c.attempted_at IS NULL OR c.attempted_at < clock_timestamp() - interval '5 minutes')
-      AND (c.observed_at IS NULL OR c.observed_at < clock_timestamp() - interval '12 hours' OR EXISTS (
-        SELECT FROM public.mp_catalog_metadata_requests q WHERE q.provider = prov AND q.site_key = site
-          AND q.trigger = 'operator' AND q.created_at > c.observed_at));
+      AND (c.observed_at IS NULL OR c.observed_at < clock_timestamp() - interval '12 hours'
+           OR c.refresh_requested_at > c.observed_at);
     RETURN jsonb_build_object('due', FOUND);
   END IF;
   RETURN public.mp_catalog_worker_105(p);

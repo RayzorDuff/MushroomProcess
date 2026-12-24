@@ -752,7 +752,7 @@
       "id": "106_catalog_storefront_details",
       "kind": "migration",
       "path": "schema/pgsql/106_catalog_storefront_details.sql",
-      "sha256": "fe3b76864bafdf7848f45e96b62a190bba3ae2f71c1273b842fedb8040352669",
+      "sha256": "08e0d957e8441d9c2a6a9e9d8901159b3123599be88582a14d3a317097ce93c7",
       "released": false,
       "requires": [
         "105_publish_and_activate"

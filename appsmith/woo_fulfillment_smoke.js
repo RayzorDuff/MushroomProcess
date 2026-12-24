@@ -125,12 +125,36 @@ context.WooFulfillment=ui;
     await ui.scan('PROD-SYNTHETIC-C');assert(ui.scanStatus().includes('does not match'));
     context.qWooInventorySearch.run=async()=>{throw Error('offline');};
     await ui.scan('PROD-SYNTHETIC-C');assert(ui.scanStatus().includes('could not be checked'));
+
+    // An assignment that was saved while the reload failed: the page says so, and scanning again finds the unit.
+    const handler=ordersHandler, assign=context.qWooAssign.run, open=structuredClone(store.woo_order);
+    context.qWooInventorySearch.run=async()=>[{result:{ok:true,products:[{product_code:'PROD-SYNTHETIC-C'}]}}];
+    context.qWooAssign.run=async()=>[{result:{ok:true}}];
+    ordersHandler=async()=>{throw Error('timeout');};
+    await assert.rejects(ui.scan('PROD-SYNTHETIC-C'),/timeout/);
+    assert(ui.scanStatus().startsWith('NOT VERIFIED')&&ui.scanStatus().includes('PROD-SYNTHETIC-C'));
+    context.qWooAssign.run=assign;
+    context.qWooInventorySearch.run=async()=>[{result:{ok:true,products:[],diagnostic:{code:'PROD-SYNTHETIC-C',reason:'picked'}}}];
+    await ui.scan('PROD-SYNTHETIC-C');assert(ui.scanStatus().includes('Refresh orders and check the assigned units'));
+    ordersHandler=async()=>({orders:[{...open,assigned_units:[...open.assigned_units,{line_id:'96',code:'PROD-SYNTHETIC-C'}]}]});
+    await ui.scan('PROD-SYNTHETIC-C');assert(ui.scanStatus().startsWith('Last scan')&&ui.scanStatus().includes('already assigned to this order'));
+    ordersHandler=async()=>({orders:[open]});store.woo_order=open;
+    await ui.scan('PROD-SYNTHETIC-C');assert(ui.scanStatus().includes('Choose another eligible unit'));
+    ordersHandler=handler;
+    // The selection changed while the unit was checked.
+    context.qWooInventorySearch.run=async()=>{store.woo_line_id='other';return [{result:{ok:true,products:[{product_code:'PROD-SYNTHETIC-C'}]}}];};
+    await ui.scan('PROD-SYNTHETIC-C');assert(ui.scanStatus().includes('selected order or item changed'));
+    store.woo_line_id='96';
     assert.strictEqual(assigned,before,'A rejected scan never assigns');
+    // One open item is selected together with its matching stock.
+    store.woo_line_id='';context.qWooInventorySearch.run=search;await ui.selectOnlyOpenLine();
+    assert.strictEqual(store.woo_line_id,'96');assert.strictEqual(store.woo_candidates.length,1);
 
     // Customer emails: what WooCommerce recorded, and a warning when nothing followed the first assignment.
     const units=[{code:'PROD-SYNTHETIC-A',assigned_at:'2026-01-01T00:00:00Z'}];
     store.woo_order={order_id:'261',status:'processing',assigned_units:units,customer_updates:[]};
-    assert(ui.customerUpdates().startsWith('CUSTOMER EMAIL NOT SENT'));
+    assert(ui.customerUpdates().startsWith('No customer email is recorded, although preparation started'));
+    store.woo_order.status='completed';assert(ui.customerUpdates().endsWith('none recorded.'));store.woo_order.status='processing';
     store.woo_order.assigned_units=[];assert(ui.customerUpdates().includes('none yet'));
     store.woo_order.assigned_units=units;
     store.woo_order.customer_updates=[{milestone:'preparing',status:'recorded',withheld:'late',at:'2026-01-01T01:00:00Z'},

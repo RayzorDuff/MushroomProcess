@@ -259,10 +259,15 @@ Cancel publications that are still in progress first; the tables and functions c
 `106_catalog_storefront_details.sql` requires 105. It stores a copy of WooCommerce's category list and lets a new
 product carry categories, a search title and a search description. It changes no product, stock, price or order.
 
-Install the matching RootedOps release before or together with it; an older worker refuses to publish content with
-search texts. Import the Appsmith export and the workflow *Woo Pack and Dispatch* from the same revision. Without the
-workflow, Product Fulfillment works but does not show customer emails. To roll back, restore the previous Appsmith
-export; the table and functions can stay.
+Install in this order, with catalog processing paused: the migration, the matching RootedOps release, then the Appsmith
+export. An older worker refuses to publish content with search texts, and the new page on a database without 106
+accepts search texts but does not keep them. The page also uses the node *Present Woo fulfillment orders* of the
+workflow *Woo Pack and Dispatch* from the same revision; without it, Product Fulfillment works but does not show
+customer emails.
+
+To roll back, finish or cancel open publications first, then restore the previous Appsmith export; the table and
+functions can stay. An older RootedOps release creates products without the chosen categories and does not publish
+approvals that contain search texts.
 
 ## Commerce migration order
 

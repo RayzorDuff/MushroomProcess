@@ -469,7 +469,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         field('inpPubTitle', 'Title', row, 6, 0, 30, 'CatalogMapping.publishDefault("title")', new_only)
         select('selPubItemGroup', 'ERPNext Item Group', row, 30, 50, source='CatalogMapping.itemGroupOptions()',
                default='CatalogMapping.publishDefault("item_group")', visible=new_only)
-        field('inpPubWeight', 'Weight (oz, optional)', row, 6, 50, 64, '""', new_only, inputType='NUMBER')
+        field('inpPubWeight', 'Weight (oz, optional)', row, 6, 50, 64, 'String(CatalogMapping.publishDefault("weight_oz") ?? "")', new_only, inputType='NUMBER')
         row += 7
         field('inpPubShort', 'Short Description', row, 9, 0, 24, 'CatalogMapping.publishDefault("short_description")', new_only,
               inputType='MULTI_LINE_TEXT')
@@ -669,8 +669,8 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         bind_js(sel_strain, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? ""')
 
         sel_lstatus = mk('select', 'selEditStatus', row, 6, 32, 48, label='Sellable Inventory', labelText='Sellable Inventory', onOptionChange='',
-                         sourceData=json.dumps(SPEC_STATUS_OPTIONS))
-        bind_js(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
+                         sourceData=json.dumps([{'label': 'Choose what will be sold', 'value': 'CHOOSE'}] + SPEC_STATUS_OPTIONS))
+        bind_js(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.choose_status ? "CHOOSE" : appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
 
         sel_recipe = mk('select', 'selEditRecipe', row, 6, 48, 64, label='Recipe Spec (optional)', labelText='Recipe Spec (optional)', onOptionChange='')
         bind_js(sel_recipe, 'sourceData', '[{label: "(Any)", value: ""}].concat((CatalogMapping.data().lookups?.recipes || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id})))')

@@ -5,12 +5,12 @@ MushroomProcess owns physical inventory, lineage and operational availability. E
 ## Assign inventory to a Woo order
 
 1. On **Product Fulfillment**, select the order. The line below the table says what is needed next. **Refresh orders** loads the list again; it shows at most the newest 100 orders and warns when truncated.
-2. Select a purchased item, unless only one is open: then it is already selected. A review warning blocks assignment; it is not a request to recreate or manually mark the order paid.
+2. Select a purchased item, unless only one is open: then it is selected as soon as the order is confirmed. A review warning blocks assignment; it is not a request to recreate or manually mark the order paid.
 3. Select the actual delivery method: shipping, pickup or local delivery. Scan the QR code of a Product or whole Lot, or search, select the unit and choose **Assign selected unit**.
-4. Read the result of the last scan below the scanner. *NOT ASSIGNED* names the reason: an unknown code, a unit that does not match the item, a unit that is already assigned, or a check that failed. Nothing was changed in these cases. Partial assignment leaves the remaining units open.
+4. Read the result of the last scan below the scanner. *NOT ASSIGNED* names the reason: an unknown code, a unit that does not match the item, a unit assigned elsewhere, or a check that failed. Nothing was changed in these cases. *NOT VERIFIED* means the unit may have been assigned: choose **Refresh orders** and check the assigned units. Partial assignment leaves the remaining units open.
 5. Choose **Next: pack this order**. It opens the page where this order continues.
 
-Opening or refreshing an order records nothing. Preparation starts with the first assigned unit; the customer then receives the *Preparing order* email. The page lists the emails that WooCommerce recorded for the order and warns when none followed the assignment.
+Opening or refreshing an order records nothing. Preparation starts with the first assigned unit; the customer then receives the *Preparing order* email. The page lists the emails that WooCommerce recorded for the order and says so when none followed the assignment. That is expected while customer emails are switched off and for orders older than their start.
 
 **Show order details** adds the admission details, amounts and references. The ERPNext buttons appear when the document exists, and **Retry admission** when a retry is possible.
 

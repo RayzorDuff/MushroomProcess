@@ -204,10 +204,12 @@ export default {
       `${names[u.milestone]}: ${results[u.status] || (u.withheld ? 'no email, the step was already past' : 'recorded, no email')} (${this.formatLocalTime(u.at)})`);
     const first = (order.assigned_units || []).map(u => Date.parse(u.assigned_at)).filter(Number.isFinite).sort((a, b) => a - b)[0];
     if (!shown.length && first && order.status === 'processing' && Date.now() - first > 15 * 60000) {
-      return 'CUSTOMER EMAIL NOT SENT: preparation started ' + this.formatLocalTime(new Date(first).toISOString()) +
-        ', but WooCommerce has no update for the customer. Ask the administrator to check the customer notification service.';
+      // Neutral: this page cannot see whether customer emails are switched on or whether the order is older than their start.
+      return 'No customer email is recorded, although preparation started ' + this.formatLocalTime(new Date(first).toISOString()) +
+        '. If customer emails are switched on, ask the administrator to check the customer notification service.';
     }
-    return 'Customer emails after the order confirmation: ' + (shown.join(' · ') || 'none yet. The first is sent after a unit is assigned.');
+    return 'Customer emails after the order confirmation: ' + (shown.join(' · ') ||
+      (order.status === 'processing' ? 'none yet. The first is sent after a unit is assigned.' : 'none recorded.'));
   },
   showDecisionPanel() {
     if (!this.order().order_id) return false;
@@ -436,6 +438,8 @@ export default {
       }
     } else {
       await this.stopAdmissionPolling();
+      // The order was selected before its intake finished.
+      if (opts?.fromPoll && !appsmith.store.woo_line_id) await this.selectOnlyOpenLine();
     }
     return result.admissionStatus;
   },
@@ -617,7 +621,9 @@ export default {
   async selectOnlyOpenLine() {
     const open = this.lines().filter(line => line.remaining > 0);
     const eligible = !!this.order().confirmed && !this.order().review_required;
-    if (eligible && open.length === 1) await storeValue('woo_line_id', String(open[0].line_id));
+    if (!eligible || open.length !== 1) return;
+    await storeValue('woo_line_id', String(open[0].line_id));
+    try { await this.search(''); } catch { showAlert('Matching stock could not be loaded. Scanning still works; use Search matching stock to try again.', 'warning'); }
   },
   async selectLine(row) {
     if (appsmith.store.woo_busy) return;
@@ -686,7 +692,7 @@ export default {
   scanStatus() {
     const last = appsmith.store.woo_scan_result;
     if (!last || last.order_id !== String(this.order().order_id || '')) return '';
-    return `${last.ok ? 'Last scan' : 'NOT ASSIGNED'} (${this.formatLocalTime(last.at)}): ${last.message}`;
+    return `${last.ok ? 'Last scan' : last.ok === null ? 'NOT VERIFIED' : 'NOT ASSIGNED'} (${this.formatLocalTime(last.at)}): ${last.message}`;
   },
   async scan(value) {
     if (appsmith.store.woo_busy) return this.scanResult(false, 'The previous unit is still being assigned. Scan again in a moment.');
@@ -696,17 +702,34 @@ export default {
         ? 'This is not a Product or Lot QR code. Scan the label on the unit, or search for its number.'
         : 'Nothing was read. Hold the QR code steady and scan again.');
     }
-    const already = (this.order().assigned_units || []).find(unit => unit.code === code);
-    if (already) return this.scanResult(false, `${code} is already assigned to this order. Nothing was changed.`);
+    const has = order => (order?.assigned_units || []).some(unit => unit.code === code);
+    if (has(this.order())) return this.scanResult(true, `${code} is already assigned to this order. Nothing was changed.`);
     if (!this.canAssign()) return this.scanResult(false, 'Select an order and an item with remaining units first.');
     let found;
+    const orderId = String(this.order().order_id), lineId = String(this.line().line_id);
     try {
-      const line = this.line();
-      const rows = await qWooInventorySearch.run({external_order_id: String(this.order().order_id), line_id: String(line.line_id), query: code});
+      const rows = await qWooInventorySearch.run({external_order_id: orderId, line_id: lineId, query: code});
       found = typeof rows?.[0]?.result === 'string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;
       if (found?.ok !== true) throw new Error('No search result');
     } catch {
       return this.scanResult(false, `${code} could not be checked. Nothing was changed; scan it again.`);
+    }
+    if (String(this.order().order_id) !== orderId || String(this.line().line_id) !== lineId) {
+      return this.scanResult(false, `The selected order or item changed while ${code} was checked. Nothing was changed; scan it again.`);
+    }
+    if (found.diagnostic?.reason === 'picked') {
+      // The unit may belong to this order, when an earlier assignment was saved but the page could not be reloaded.
+      let fresh;
+      try { fresh = await apiWooOrders.run(); } catch { /* handled below */ }
+      const current = Array.isArray(fresh?.orders) && fresh.orders.find(r => String(r.order_id) === orderId);
+      if (!current) return this.scanResult(false, `${code} is already assigned, perhaps to this order. Refresh orders and check the assigned units.`);
+      if (has(current) && String(this.order().order_id) === orderId) {
+        await storeValue('woo_orders', fresh.orders);
+        await storeValue('woo_order', current);
+        await this.scanResult(true, `${code} is already assigned to this order. ${this.line().remaining || 0} more needed for this item.`);
+        if (!this.line().remaining) await this.selectOnlyOpenLine();
+        return;
+      }
     }
     if (!(found.products || []).some(unit => unit.product_code === code)) {
       return this.scanResult(false, found.diagnostic ? this.inventoryDiagnostic(found.diagnostic)
@@ -723,12 +746,13 @@ export default {
     if (!['shipping', 'pickup', 'local_delivery'].includes(method)) throw new Error('Select the delivery method.');
     await storeValue('woo_search_token', '', false);
     await storeValue('woo_busy', true);
+    let response;
     try {
       const rows = await qWooAssign.run({
         external_order_id: String(order.order_id), line_id: String(line.line_id), product_code: productCode, method,
         operator: appsmith.user.email || appsmith.user.name || ''
       });
-      const response = typeof rows?.[0]?.result === 'string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;
+      response = typeof rows?.[0]?.result === 'string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;
       if (response?.ok !== true) throw new Error(response?.error || 'Assignment did not return a receipt. Refresh before retrying.');
       // Reload while keeping the same order and purchased line selected.
       const list = await apiWooOrders.run();
@@ -738,13 +762,15 @@ export default {
       await storeValue('woo_candidates', []);
       await resetWidget('inpWooScan', true);
       await this.scanResult(true, `${productCode} assigned. ${this.line().remaining || 0} more needed for this item.`);
-      if (!this.line().remaining) await this.selectOnlyOpenLine();
-      return response;
     } catch (error) {
+      await storeValue('woo_scan_result', {order_id: String(order.order_id), ok: null, at: new Date().toISOString(),
+        message: `${productCode}: the unit may be assigned. Refresh orders and check the assigned units before scanning again.`}, false);
       showAlert('Assignment could not be verified. Refresh order #' + order.order_id +
         ' and check assigned units, item and stock availability before rescanning.', 'error');
       throw error;
     } finally { await storeValue('woo_busy', false); }
+    if (!this.line().remaining) await this.selectOnlyOpenLine();
+    return response;
   },
   openOrder: async function () {
     if (this.selectionChanged()) return showAlert('Select the intended order again.', 'warning');
