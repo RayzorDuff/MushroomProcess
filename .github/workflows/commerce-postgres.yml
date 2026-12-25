@@ -1,9 +1,9 @@
 name: Commerce PostgreSQL clean rebuild
 on:
   push:
-    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'integrations/commerce/**', 'appsmith/MushroomProcess.json', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'appsmith/heat_treatment*', 'scripts/render_heat_treatment.py', 'scripts/tests/test_heat_treatment_appsmith.py', 'scripts/tests/appsmith_graph.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Inventory Sync - PGSQL.json', '.github/workflows/commerce-postgres.yml']
+    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'integrations/commerce/**', 'appsmith/MushroomProcess.json', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'appsmith/heat_treatment*', 'scripts/render_heat_treatment.py', 'scripts/tests/test_heat_treatment_appsmith.py', 'appsmith/harvest_*', 'scripts/render_harvest_page.py', 'scripts/tests/test_harvest_appsmith.py', 'appsmith/qr_*', 'scripts/render_qr_scanning.py', 'scripts/tests/test_qr_scanning_appsmith.py', 'appsmith/admin_settings*', 'scripts/render_admin_settings.py', 'scripts/tests/test_admin_settings_appsmith.py', 'scripts/tests/appsmith_graph.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Inventory Sync - PGSQL.json', '.github/workflows/commerce-postgres.yml']
   pull_request:
-    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'integrations/commerce/**', 'appsmith/MushroomProcess.json', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'appsmith/heat_treatment*', 'scripts/render_heat_treatment.py', 'scripts/tests/test_heat_treatment_appsmith.py', 'scripts/tests/appsmith_graph.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', '.github/workflows/commerce-postgres.yml']
+    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'integrations/commerce/**', 'appsmith/MushroomProcess.json', 'appsmith/catalog_mapping*', 'scripts/render_catalog_mapping.py', 'scripts/tests/test_catalog_mapping_appsmith.py', 'appsmith/heat_treatment*', 'scripts/render_heat_treatment.py', 'scripts/tests/test_heat_treatment_appsmith.py', 'appsmith/harvest_*', 'scripts/render_harvest_page.py', 'scripts/tests/test_harvest_appsmith.py', 'appsmith/qr_*', 'scripts/render_qr_scanning.py', 'scripts/tests/test_qr_scanning_appsmith.py', 'appsmith/admin_settings*', 'scripts/render_admin_settings.py', 'scripts/tests/test_admin_settings_appsmith.py', 'scripts/tests/appsmith_graph.py', 'scripts/ecwid_inventory*', 'scripts/tests/test_ecwid_inventory*.py', 'n8n/tests/**', 'n8n/workflows/MushroomProcess - Ecwid Order Updated - PGSQL.json', 'n8n/workflows/MushroomProcess - Commercial Catalog Snapshot - PGSQL.json', '.github/workflows/commerce-postgres.yml']
 permissions:
   contents: read
 jobs:
@@ -89,7 +89,32 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/104_stock_publisher.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/105_publish_and_activate.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/106_catalog_storefront_details.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/107_cash_orders.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/107_harvest_multiple_lots.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/108_application_settings.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/109_cash_orders.sql
+      - name: Validate #204 prepared QR lookup and candidate SQL queries
+        run: |
+          python3 - <<'PYSQL'
+          import json, re, subprocess
+          app = json.load(open('appsmith/MushroomProcess.json'))
+          actions = {a['id']: a['publishedAction']['actionConfiguration']['body'] for a in app['actionList']}
+          pages = ('Harvest', 'Lab - Spawn to Bulk', 'Lab - Inoculate', 'Lab - Draw Syringes', 'Lots', 'Products')
+          sample_ctx = json.dumps({
+              'scanned_kind': 'lot', 'scanned_nocopk': 1, 'strain_id': 1,
+              'item_category_mat': 'fruiting_block', 'source_group': 'liquid_culture',
+              'status': 'Fruiting', 'location_id': 1, 'location_group': 'fruiting',
+              'tray_state': 'freezer_tray', 'grouping_dimensions': ['strain_id'],
+          }).replace("'", "''")
+          for p in pages:
+              res_sql = re.sub(r'\{\{.*?\}\}', "'LOT-CI-CHECK'", actions[f'{p}_qQrResolveRecord'], flags=re.S)
+              subprocess.run(['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', res_sql], check=True)
+              cand_sql = re.sub(r'\{\{.*?\}\}', f"'{sample_ctx}'", actions[f'{p}_qQrCandidates'], flags=re.S)
+              subprocess.run(['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', cand_sql], check=True)
+          subprocess.run(['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', actions['Lab - Inoculate_qSourceLotsSearch']], check=True)
+          print('Validated all 13 prepared #204 SQL queries against PostgreSQL 16')
+          PYSQL
+      - run: python3 schema/pgsql/tests/107_harvest_multiple_lots_concurrency.py
+      - run: python3 schema/pgsql/tests/108_application_settings_concurrency.py
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js
@@ -116,6 +141,15 @@ jobs:
       - run: node appsmith/heat_treatment_smoke.js
       - run: python3 -m unittest discover -s scripts/tests -p 'test_heat_treatment_appsmith.py' -v
       - run: python3 scripts/render_heat_treatment.py --output /tmp/heat-treatment.json && cmp appsmith/MushroomProcess.json /tmp/heat-treatment.json
+      - run: node appsmith/harvest_multiple_smoke.js
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_harvest_appsmith.py' -v
+      - run: python3 scripts/render_harvest_page.py --output /tmp/harvest-page.json && cmp appsmith/MushroomProcess.json /tmp/harvest-page.json
+      - run: node appsmith/qr_scanning_smoke.js
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_qr_scanning_appsmith.py' -v
+      - run: python3 scripts/render_qr_scanning.py --output /tmp/qr-scanning.json && cmp appsmith/MushroomProcess.json /tmp/qr-scanning.json
+      - run: node appsmith/admin_settings_smoke.js
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_admin_settings_appsmith.py' -v
+      - run: python3 scripts/render_admin_settings.py --output /tmp/admin-settings.json && cmp appsmith/MushroomProcess.json /tmp/admin-settings.json
 
   ecwid-standalone:
     runs-on: ubuntu-latest

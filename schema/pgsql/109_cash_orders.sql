@@ -7,7 +7,7 @@ DO $$ BEGIN
  IF to_regprocedure('public.mp_commerce_confirm_cash(uuid)') IS NULL
     OR to_regprocedure('public.mp_commerce_completion_status(text,text)') IS NULL
     OR to_regprocedure('public.mp_commerce_assign_inventory(jsonb)') IS NULL THEN
-  RAISE EXCEPTION 'Install migrations through 106 before 107';
+  RAISE EXCEPTION 'Install migrations through 106 before 109';
  END IF;
 END $$;
 

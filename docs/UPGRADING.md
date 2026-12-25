@@ -269,9 +269,29 @@ To roll back, finish or cancel open publications first, then restore the previou
 functions can stay. An older RootedOps release creates products without the chosen categories and does not publish
 approvals that contain search texts.
 
-### Cash orders (107)
+### Multiple-lot harvest and application settings (107, 108)
 
-`107_cash_orders.sql` requires 106. It adds the release of approved unpaid orders, the posting progress of cash
+`107_harvest_multiple_lots.sql` requires `009_harvest_actions`, `036_reporting_lifecycle`, `043_product_return_lineage`, and `106_catalog_storefront_details`. It adds atomic same-strain multiple-lot harvest batches (`mp_harvest_batches`, `mp_harvest_batch_lots`, `products.harvest_batch_id`, and `mp_lots_harvest_create_tray_products_batch`) while preserving the existing scalar harvest signature.
+
+`108_application_settings.sql` requires `086_production_carrier_pickup`. It adds the canonical PostgreSQL settings registry (`public.application_settings`), append-only audit log (`public.application_setting_history`), and DB-owner-managed write authorization table (`public.mp_setting_administrators`), with all tables and `SECURITY DEFINER` routines revoked from `PUBLIC`. Apply both forward migrations with `scripts/deploy_latest_migrations.sh`.
+
+If Appsmith's `mushroomprocess-postgres` datasource connects as a dedicated non-owner PostgreSQL role rather than the database owner, grant least-privilege API execution as the database owner:
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -v app_role=<appsmith_pg_role> -f schema/pgsql/ops/settings_role_grants.sql
+```
+
+Settings writes remain fail-closed until the database owner grants `settings.write` to reviewed operator emails:
+
+```sql
+SELECT public.mp_setting_grant_admin('admin@example.com', 'operator-review', 'Initial settings administrator');
+```
+
+Both migrations are designed for forward-only deployment. Scoped rollback helpers (`schema/pgsql/rollback/107_harvest_multiple_lots.sql` and `schema/pgsql/rollback/108_application_settings.sql`) refuse to drop tables if recorded harvest batches or administrator setting changes exist; take a full `pg_dump` backup before upgrading and restore the previous Appsmith export first if rolling back the UI.
+
+### Cash orders (109)
+
+`109_cash_orders.sql` requires 106. It adds the release of approved unpaid orders, the posting progress of cash
 receipts and the check that a cash order is paid before collection or delivery is confirmed. It changes no existing order or receipt.
 
 Install the migration first, then the matching RootedOps release, then the Appsmith export. The roles that can already
