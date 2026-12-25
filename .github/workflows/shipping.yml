@@ -158,3 +158,29 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -f "$test"
           done < /tmp/mp-migration-tests
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/066_shipping_verify_roles.sql
+      - name: Verify application settings idempotency, concurrency, role grants, and fresh install (#91)
+        run: |
+          set -euo pipefail
+          # Preserve admin-selected values across repeated migration/seed execution.
+          psql -X -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_grant_admin('ci.preserve@example.test', 'ci', 'preserve check');"
+          psql -X -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_set('forecasting.history_window_days', '90'::jsonb, 'ci.preserve@example.test', 'custom');"
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/108_application_settings.sql
+          test "$(psql -X -At -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_get_integer('forecasting.history_window_days', -1)")" = "90"
+          psql -X -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_reset('forecasting.history_window_days', 'ci.preserve@example.test', 'restore');"
+          psql -X -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_revoke_admin('ci.preserve@example.test');"
+          # Concurrent updates and optimistic locking across two PostgreSQL connections.
+          python3 schema/pgsql/tests/108_application_settings_concurrency.py
+          # Verify least-privilege grants script and clean fresh rebuild from scratch.
+          createdb mp_settings_fresh
+          while IFS= read -r rel; do
+            psql -X -q -d mp_settings_fresh -v ON_ERROR_STOP=1 -f "$rel"
+          done < <(python3 scripts/migration_manifest.py plan rebuild)
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "CREATE ROLE mp_settings_ci_app LOGIN NOINHERIT;"
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -v app_role=mp_settings_ci_app -f schema/pgsql/ops/settings_role_grants.sql
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/tests/108_application_settings.sql
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/108_application_settings.sql
+          test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/108_application_settings.sql)" = "pending"
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/108_application_settings.sql
+          test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/108_application_settings.sql)" = "applied"
+          dropdb mp_settings_fresh
+          psql -X -v ON_ERROR_STOP=1 -c "DROP ROLE mp_settings_ci_app;"

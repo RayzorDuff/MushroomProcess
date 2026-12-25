@@ -37,6 +37,55 @@ Every numbered file in `schema/pgsql/` and every operations upgrade belongs in t
 
 If another branch merged the same number first, the base comparison reports that the number is already allocated. Rename your unreleased files and entry to the next free number, update their requirements and hashes, and rebase; never renumber a released entry. Two root files share a number only through a documented `legacy_exceptions` entry (051, and 089 with its grants). A released revision installed before review (093) is listed in `superseded_sha256` with a `revision_note`; its state query must report the earlier revision as pending. Inspect actual installed definitions before deployment. Do not rename applied files, conflate two numeric prefixes or regenerate baseline Airtable views onto live native data. Preserve unknown-signature refusal and invoker/role boundaries. Current source and reviewed contracts override archived plans. Production and main must be compared before work; patch-equivalent commits need not be reimported merely because SHAs differ.
 
+## Application settings registry
+
+Migration `108_application_settings.sql` establishes the single canonical registry (`public.application_settings`) and append-only audit log (`public.application_setting_history`). Do not create a competing settings table for a new subsystem.
+
+### Registering settings in a feature migration
+
+Use the owner-only idempotent registration helper `public.mp_setting_register(...)` with namespaced lowercase keys (`<domain>.<setting_name>`):
+
+```sql
+SELECT public.mp_setting_register(
+  p_setting_key         => 'forecasting.enabled',
+  p_setting_group       => 'Forecasting',
+  p_display_name        => 'Enable lifecycle forecasting',
+  p_description         => 'Controls whether workflows calculate lifecycle forecasts.',
+  p_value_type          => 'boolean',             -- boolean | integer | numeric | text | json
+  p_default_value_json  => 'true'::jsonb,
+  p_allowed_values      => NULL,                  -- optional JSON array for select options
+  p_min_value           => NULL,                  -- optional lower bound (integer/numeric)
+  p_max_value           => NULL,                  -- optional upper bound (integer/numeric)
+  p_validation_schema   => NULL,                  -- optional JSON/text schema (allowed_keys, properties, url_schemes, etc.)
+  p_admin_editable      => true,
+  p_restart_required    => false,
+  p_sort_order          => 10,
+  p_implementation_status => 'implemented',       -- 'implemented' | 'prospective'
+  p_registered_by       => 'migration NNN'
+);
+```
+
+Re-running `mp_setting_register(...)` updates metadata (`display_name`, `description`, `default_value_json`, constraints, and `implementation_status`) while preserving any administrator-selected `value_json`, `version`, `updated_at`, and `updated_by`. Refusing a `value_type` change or a constraint that invalidates the existing saved value protects deployments from silent breakage.
+
+### Consuming settings safely
+
+Feature SQL must read values through the canonical typed getters rather than querying `value_json` directly:
+
+- `public.mp_setting_get_boolean(key, default_value)`
+- `public.mp_setting_get_integer(key, default_value)`
+- `public.mp_setting_get_numeric(key, default_value)`
+- `public.mp_setting_get_text(key, default_value)`
+- `public.mp_setting_get_json(key, default_value)`
+
+Every getter returns `default_value` safely when an optional setting row is missing, and fails loudly if called with the wrong declared type.
+
+### Structured allowlisted policies and security boundaries
+
+- For structured `json` settings such as `qr_context.*` (`qr_context.harvest`, `qr_context.lots`, `qr_context.products`, `qr_context.inoculate`, `qr_context.spawn_to_bulk`, `qr_context.draw_syringes`), declare `validation_schema` with `allowed_keys`, `required_keys`, and `properties.<field>` (`type: "string_array"`, `allowed_values`, `required_values`, `unique_items`). Their defaults, required `strain_id`, and allowlisted dimensions match `QR_CONTEXT_POLICIES` in `appsmith/qr_scan_context.js` (`#204`); those six rows remain marked `implementation_status = 'prospective'` until a follow-up wires live QR queries to read `mp_setting_get_json('qr_context.<interface>')`. Never store arbitrary SQL, executable JavaScript, or overrides of mandatory operation eligibility, inventory safeguards, or transaction validation in settings.
+- Never register secrets, API tokens, passwords, private keys, or provider credentials (`application_settings` rejects secret-like key segments at the table and registration layers). Keep machine-local printer/path settings in `print-daemon/.env`.
+- Write authorization is centralized in `public.mp_setting_has_permission(p_operator, 'settings.write')`. When future RBAC (`permission_groups`, `permissions`, `group_permissions`, `user_permission_groups`) is added, replace only that function body rather than scattering permission logic across Appsmith widgets or settings tables.
+- Dedicated non-owner PostgreSQL roles receive least-privilege API execution via `schema/pgsql/ops/settings_role_grants.sql`; all `SECURITY DEFINER` settings routines revoke `PUBLIC` execution so restricted shipping, catalog, and stock-publisher roles never inherit access.
+
 ## Documentation maintenance
 
 Maintain one primary `docs/` directory and update the authoritative guide when behavior changes. Write for readers without earlier chats. Keep operating instructions, specifications, decisions, acceptance and historical evidence distinct; descriptive task names replace permanent issue/date rollout files. Do not create CHATGPT_HANDOFF or equivalent AI-session files. Agent instructions belong in AGENTS.md with links to maintained contracts.

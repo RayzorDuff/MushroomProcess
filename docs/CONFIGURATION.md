@@ -26,3 +26,16 @@ Review required variables from the exact selected workflow, not a combined legac
 Stock publication is controlled by the reviewed current publisher and its owner/mapping rules. Never enable both old absolute-stock publication and the shared-pool delta publisher. ERPNext and Woo branches require explicit reviewed configuration; source files and active flags are not deployment instructions. [Commerce](operations/commerce.md) explains acceptance limits.
 
 Legacy schema-export tooling can load `schema/.env`; the print daemon reads its selected private env file. Neither is a replacement for Appsmith/n8n credentials. Do not copy example values over an existing installation.
+
+## Application policy settings vs. local and secret configuration
+
+Application-level policy settings live in PostgreSQL (`public.application_settings`, managed through **Administration → Settings**) and are strictly separated from deployment secrets and machine-local runtime files:
+
+| Category | Belongs in | Examples |
+| --- | --- | --- |
+| Application policy defaults | PostgreSQL `public.application_settings` | Forecasting thresholds (`forecasting.*`), allowlisted QR candidate grouping rules (`qr_context.*`), prospective provider defaults (`commerce.default_provider`, `payments.default_processor`), shared non-secret label defaults (`printing.qr_resolver_base_url`, label dimensions) |
+| Secrets and provider credentials | Private `.env`, Appsmith encrypted datasource auth, n8n credentials, systemd `LoadCredential` | `NOCODB_API_TOKEN`, `AIRTABLE_API_KEY`, `ECWID_SECRET_TOKEN`, WooCommerce/ERPNext/USPS/Clover credentials, database passwords |
+| Machine-local print daemon config | Host-local `print-daemon/.env` | `NOCODB_URL`, `NOCODB_BASE_ID`, `DAEMON_INSTANCE_ID`, `PRINTER_NAME`, `STERI_SHEET_PRINTER`, `SUMATRA_EXE`, `LOG_DIR`, `TEMP_DIR`, `LOCK_DIR`, OS/CUPS/Sumatra driver options |
+| Authorization and RBAC | Dedicated authorization tables (`mp_setting_administrators`, future RBAC tables) and PostgreSQL role grants | `settings.write` operator grants, PostgreSQL role execution grants |
+
+Print daemons must always retain safe local startup defaults if optional database-sourced settings are unavailable. Registering prospective settings in `public.application_settings` does not activate new commerce providers, payment processors, or unimplemented runtime behavior, and global defaults never replace per-record `provider` or payment-processor fields.
