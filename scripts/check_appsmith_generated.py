@@ -32,6 +32,8 @@ RENDERERS = (
     'scripts/render_woo_admission_decisions.py',
     'scripts/render_heat_treatment.py',
     'scripts/render_catalog_mapping.py',
+    'scripts/render_harvest_page.py',
+    'scripts/render_qr_scanning.py',
 )
 RETIRED = {
     # Its Fulfillment_FulfillmentUI collection was replaced by the Product Fulfillment
