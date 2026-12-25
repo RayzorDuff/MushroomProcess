@@ -19,17 +19,18 @@ MP="$(cd "$1" && pwd)"; mkdir -p "$2"; OUT="$(cd "$2" && pwd)"
 if [[ -n "$("${D[@]}" ps -aq -f name=^ro320-)$("${D[@]}" volume ls -q -f name=^ro320-)$("${D[@]}" network ls -q -f name=^ro320-)" ]]; then
   echo 'ro320-* already exists; look at it, then run: run.sh --remove' >&2; exit 1
 fi
+exec > >(tee "$OUT/rehearsal.log") 2>&1
 "${D[@]}" ps -a --format '{{.Names}} {{.ID}} {{.State}}' | sort > "$OUT/other-containers-before"
 [[ "${KEEP:-0}" == 1 ]] || trap remove EXIT
 PW="$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')"; export RO320_PASSWORD="$PW" RO320_BASE="http://$SUBNET.30" RO320_PG="$SUBNET.10" RO320_STUB="http://$SUBNET.20:8080" RO320_OUT="$OUT" RO320_EXPORT="$MP/appsmith/MushroomProcess.json"
 "${D[@]}" network create --internal --subnet "$SUBNET.0/24" ro320-net >/dev/null
-"${D[@]}" run -d --name ro320-pg --network ro320-net --ip "$SUBNET.10" -e POSTGRES_USER=commerce_test -e POSTGRES_DB=commerce_test -e POSTGRES_PASSWORD="$PW" postgres:16 >/dev/null
+"${D[@]}" run -d --name ro320-pg --network ro320-net --ip "$SUBNET.10" -e POSTGRES_USER=commerce_test -e POSTGRES_DB=commerce_test -e POSTGRES_PASSWORD="$PW" -v "$MP/schema:/schema:ro" postgres:16 >/dev/null
 "${D[@]}" run -d --name ro320-stub --network ro320-net --ip "$SUBNET.20" -v "$K/stub.py:/stub.py:ro" python:3.12-alpine python -u /stub.py >/dev/null
 "${D[@]}" run -d --name ro320-appsmith --network ro320-net --ip "$SUBNET.30" -e APPSMITH_DISABLE_TELEMETRY=true -v ro320-stacks:/appsmith-stacks appsmith/appsmith-ce:v2.4.2 >/dev/null
 sql() { "${D[@]}" exec -i ro320-pg psql -X -q -v ON_ERROR_STOP=1 -U commerce_test -d commerce_test "$@"; }
 for _ in $(seq 60); do "${D[@]}" exec ro320-pg pg_isready -h 127.0.0.1 -U commerce_test >/dev/null 2>&1 && break; sleep 1; done
 # Schema through 106, then a page login that does not own the database, then 107-109 with the real deployment helper.
-while read -r f; do case "$f" in *10[789]_*) continue;; esac; sql < "$MP/$f" >/dev/null; done < <(cd "$MP" && python3 scripts/migration_manifest.py plan rebuild) 2> "$OUT/schema.err"
+while read -r f; do case "$f" in *10[789]_*) continue;; esac; sql -f "/$f" < /dev/null >/dev/null; done < <(cd "$MP" && python3 scripts/migration_manifest.py plan rebuild) 2> "$OUT/schema.err"
 sql <<SQL
 CREATE ROLE ro320_app LOGIN NOINHERIT PASSWORD '$PW'; GRANT USAGE ON SCHEMA public TO ro320_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ro320_app; GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ro320_app;
