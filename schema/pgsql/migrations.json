@@ -782,6 +782,16 @@
       ]
     },
     {
+      "id": "109_cash_orders",
+      "kind": "migration",
+      "path": "schema/pgsql/109_cash_orders.sql",
+      "sha256": "c811af6bb28636053ca5186400b2f746c5f10d1f3282fd82737b1a6907fbfb56",
+      "released": false,
+      "requires": [
+        "106_catalog_storefront_details"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",

@@ -91,6 +91,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/106_catalog_storefront_details.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/107_harvest_multiple_lots.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/108_application_settings.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/109_cash_orders.sql
       - name: Validate #204 prepared QR lookup and candidate SQL queries
         run: |
           python3 - <<'PYSQL'

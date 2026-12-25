@@ -23,7 +23,20 @@ Assignment revalidates the order, line, pool/specification and current unit avai
 
 **Shipped in MP is the inventory boundary here, not proof of carrier handoff or delivery.** Assignment leaves `handoff_at` unset, enqueues no Woo/ERP delivery, posts no payment/accounting and buys no postage; the shipping extension queues delivery receipts at actual handover. The old dispatch API's label/tracking checks remain for existing callers; they are not a new action on this page. Do not bypass Woo completion-proof guards merely to make an order appear complete.
 
-Cash receipt, Clover matching and detailed legacy shipment forms are absent from the current canonical Fulfillment page. Cash orders need their independently reviewed receipt/accounting flow before inventory assignment becomes eligible. Unlike-product substitutions, destructive unassignment and automatic returns are not supported by this interface.
+Clover matching and detailed legacy shipment forms are absent from the current canonical Fulfillment page.
+
+#### Cash orders
+
+Product Fulfillment shows the cash status of an order that is paid in cash:
+
+- **Waiting for payment.** The stock is held. Nothing can be assigned until the cash is recorded.
+- **Released unpaid.** RootedOps approved this pickup or local delivery method for payment at handover. Assign and pack the order as usual. A local delivery may leave unpaid. Neither collection nor delivery can be confirmed before the cash is recorded.
+- **Recorded.** The receipt is waiting for ERPNext and WooCommerce, or both have confirmed it. A failed step is repeated automatically and shows a short reason.
+
+Record cash only when you have the full amount in hand. Enter the amount, confirm that you received it and submit once; the receipt keeps your name and the time. A partial amount, a second receipt and an order that is cancelled or refunded are refused. If the page shows an uncertain response, refresh it before trying again. Cash collected at the door is recorded before the delivery is marked as completed. An unpaid order can never be shipped by carrier.
+
+If the customer does not come, or refuses the order before anything left the building, cancel it in WooCommerce. MushroomProcess then releases the stock, and no payment exists. If a local delivery comes back refused, the units are not returned to stock automatically: an administrator reviews the units, the WooCommerce order and the draft in ERPNext. Return cash by hand and ask accounting to correct the documents.
+ Unlike-product substitutions, destructive unassignment and automatic returns are not supported by this interface.
 
 ### Guided admission status and operational decisions
 
