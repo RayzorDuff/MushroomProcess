@@ -509,10 +509,11 @@ BEGIN
     RAISE EXCEPTION 'Direct table UPDATE was not blocked for restricted role';
   END IF;
 
-  -- Authorized operator identity succeeds through SECURITY DEFINER API boundary.
-  v_res := public.mp_setting_set('forecasting.enabled', 'false'::jsonb, 'role.admin.synthetic@example.test', 'Role API write');
-  IF NOT (v_res->>'changed')::boolean THEN
-    RAISE EXCEPTION 'Authorized API write failed under unprivileged role';
+  -- Authorized operator identity succeeds through SECURITY DEFINER API boundary
+  -- (flips forecasting.enabled from false set in test 6 back to true).
+  v_res := public.mp_setting_set('forecasting.enabled', 'true'::jsonb, 'role.admin.synthetic@example.test', 'Role API write');
+  IF NOT (v_res->>'changed')::boolean OR public.mp_setting_get_boolean('forecasting.enabled', false) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Authorized API write failed under unprivileged role: %', v_res;
   END IF;
 END
 $test_as_unpriv$;
