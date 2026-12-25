@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated concurrency test for 107_application_settings.sql (#91).
+"""Isolated concurrency test for 108_application_settings.sql (#91).
 
 Uses two independent PostgreSQL connections against an isolated synthetic test
 database to verify row-level locking, optimistic concurrency (expected_version),
@@ -134,7 +134,7 @@ def main():
             assert hist[1][0] == "set" and hist[1][1] == 10 and hist[1][2] == 20 and hist[1][3] == 2 and hist[1][4] == admin1
             assert hist[2][0] == "reset" and hist[2][1] == 20 and hist[2][2] == 10 and hist[2][3] == 3 and hist[2][4] == admin2
         setup.commit()
-        print("107_application_settings_concurrency: PASS")
+        print("108_application_settings_concurrency: PASS")
     finally:
         # Clean up synthetic test records (disable append-only trigger only in isolated test DB cleanup).
         try:

@@ -1,4 +1,4 @@
--- 107_application_settings.sql
+-- 108_application_settings.sql
 -- Canonical PostgreSQL application settings registry, change history,
 -- typed readers, validated/audited writers, and extensible authorization
 -- boundary (#91).
@@ -27,7 +27,7 @@ BEGIN
   IF to_regclass('public.personnel_review_subjects') IS NULL
      OR to_regprocedure('public.mp_normalize_operator_identity(text)') IS NULL
      OR to_regprocedure('public.mp_operator_identity_email(text)') IS NULL THEN
-    RAISE EXCEPTION '107_application_settings requires 021_personnel_reviews.sql and 023_operator_identity.sql';
+    RAISE EXCEPTION '108_application_settings requires 021_personnel_reviews.sql and 023_operator_identity.sql';
   END IF;
 END
 $prerequisites$;
@@ -1451,7 +1451,7 @@ BEGIN
     '"America/Denver"'::jsonb,
     NULL, NULL, NULL,
     '{"allow_blank": false, "max_length": 64}'::jsonb,
-    false, false, 10, 'implemented', 'migration 107'
+    false, false, 10, 'implemented', 'migration 108'
   );
 
   -- Forecasting (prospective: ready for #90 historical lifecycle forecasting)
@@ -1463,7 +1463,7 @@ BEGIN
     'boolean',
     'true'::jsonb,
     NULL, NULL, NULL, NULL,
-    true, false, 10, 'prospective', 'migration 107'
+    true, false, 10, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1474,7 +1474,7 @@ BEGIN
     'integer',
     '1'::jsonb,
     NULL, 1, 1000, NULL,
-    true, false, 20, 'prospective', 'migration 107'
+    true, false, 20, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1485,7 +1485,7 @@ BEGIN
     'integer',
     '1'::jsonb,
     NULL, 1, 1000, NULL,
-    true, false, 30, 'prospective', 'migration 107'
+    true, false, 30, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1496,7 +1496,7 @@ BEGIN
     'integer',
     '0'::jsonb,
     NULL, 0, 100, NULL,
-    true, false, 40, 'prospective', 'migration 107'
+    true, false, 40, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1507,7 +1507,7 @@ BEGIN
     'integer',
     '0'::jsonb,
     NULL, 0, 3650, NULL,
-    true, false, 50, 'prospective', 'migration 107'
+    true, false, 50, 'prospective', 'migration 108'
   );
 
   -- QR Context (prospective: ready for #204 per-interface QR candidate grouping)
@@ -1536,7 +1536,7 @@ BEGIN
         }
       }
     }'::jsonb,
-    true, false, 10, 'prospective', 'migration 107'
+    true, false, 10, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1562,7 +1562,7 @@ BEGIN
         }
       }
     }'::jsonb,
-    true, false, 20, 'prospective', 'migration 107'
+    true, false, 20, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1588,7 +1588,7 @@ BEGIN
         }
       }
     }'::jsonb,
-    true, false, 30, 'prospective', 'migration 107'
+    true, false, 30, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1614,7 +1614,7 @@ BEGIN
         }
       }
     }'::jsonb,
-    true, false, 40, 'prospective', 'migration 107'
+    true, false, 40, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1640,7 +1640,7 @@ BEGIN
         }
       }
     }'::jsonb,
-    true, false, 50, 'prospective', 'migration 107'
+    true, false, 50, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1666,7 +1666,7 @@ BEGIN
         }
       }
     }'::jsonb,
-    true, false, 60, 'prospective', 'migration 107'
+    true, false, 60, 'prospective', 'migration 108'
   );
 
   -- Commerce (prospective system default; does NOT activate providers or alter per-record provider fields)
@@ -1678,7 +1678,7 @@ BEGIN
     'text',
     '"woocommerce"'::jsonb,
     '["woocommerce", "ecwid"]'::jsonb, NULL, NULL, NULL,
-    true, false, 10, 'prospective', 'migration 107'
+    true, false, 10, 'prospective', 'migration 108'
   );
 
   -- Payments (prospective read-only until alternative processor workflows are implemented)
@@ -1690,7 +1690,7 @@ BEGIN
     'text',
     '"clover"'::jsonb,
     '["clover", "moov"]'::jsonb, NULL, NULL, NULL,
-    false, false, 10, 'prospective', 'migration 107'
+    false, false, 10, 'prospective', 'migration 108'
   );
 
   -- Printing (prospective shared non-secret label defaults; machine-local .env stays local)
@@ -1703,7 +1703,7 @@ BEGIN
     '"https://qr.danks.store/r"'::jsonb,
     NULL, NULL, NULL,
     '{"allow_blank": false, "max_length": 255, "url_schemes": ["https", "http"]}'::jsonb,
-    true, true, 10, 'prospective', 'migration 107'
+    true, true, 10, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1714,7 +1714,7 @@ BEGIN
     'numeric',
     '4.0'::jsonb,
     NULL, 1.0, 8.5, NULL,
-    true, true, 20, 'prospective', 'migration 107'
+    true, true, 20, 'prospective', 'migration 108'
   );
 
   PERFORM public.mp_setting_register(
@@ -1725,7 +1725,7 @@ BEGIN
     'numeric',
     '2.0'::jsonb,
     NULL, 1.0, 11.0, NULL,
-    true, true, 30, 'prospective', 'migration 107'
+    true, true, 30, 'prospective', 'migration 108'
   );
 END
 $seed_settings$;

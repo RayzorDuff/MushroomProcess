@@ -39,7 +39,7 @@ If another branch merged the same number first, the base comparison reports that
 
 ## Application settings registry
 
-Migration `107_application_settings.sql` establishes the single canonical registry (`public.application_settings`) and append-only audit log (`public.application_setting_history`). Do not create a competing settings table for a new subsystem.
+Migration `108_application_settings.sql` establishes the single canonical registry (`public.application_settings`) and append-only audit log (`public.application_setting_history`). Do not create a competing settings table for a new subsystem.
 
 ### Registering settings in a feature migration
 

@@ -1,4 +1,4 @@
--- Isolated regression test for 107_application_settings.sql (#91).
+-- Isolated regression test for 108_application_settings.sql (#91).
 -- Synthetic fixtures only; rolls back all changes.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -333,7 +333,7 @@ BEGIN
     'Updated description from later migration',
     'integer',
     '10'::jsonb,
-    NULL, 0, 100, NULL, true, false, 40, 'implemented', 'migration 108'
+    NULL, 0, 100, NULL, true, false, 40, 'implemented', 'migration 109'
   );
   IF (v_res->>'action') <> 'preserved'
      OR public.mp_setting_get_integer('forecasting.minimum_confidence_to_display') <> 70

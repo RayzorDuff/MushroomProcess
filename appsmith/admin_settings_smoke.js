@@ -33,7 +33,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
       restart_required: false,
       version: 1,
       updated_at: '2026-12-25T12:00:00Z',
-      updated_by: 'migration 107',
+      updated_by: 'migration 108',
     },
     {
       setting_key: 'forecasting.enabled',
@@ -53,7 +53,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
       restart_required: false,
       version: 1,
       updated_at: '2026-12-25T12:00:00Z',
-      updated_by: 'migration 107',
+      updated_by: 'migration 108',
     },
     {
       setting_key: 'forecasting.minimum_confidence_to_display',
@@ -73,7 +73,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
       restart_required: false,
       version: 2,
       updated_at: '2026-12-25T12:00:00Z',
-      updated_by: 'migration 107',
+      updated_by: 'migration 108',
     },
     {
       setting_key: 'printing.default_label_width_in',
@@ -93,7 +93,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
       restart_required: true,
       version: 1,
       updated_at: '2026-12-25T12:00:00Z',
-      updated_by: 'migration 107',
+      updated_by: 'migration 108',
     },
     {
       setting_key: 'printing.qr_resolver_base_url',
@@ -113,7 +113,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
       restart_required: true,
       version: 1,
       updated_at: '2026-12-25T12:00:00Z',
-      updated_by: 'migration 107',
+      updated_by: 'migration 108',
     },
     {
       setting_key: 'commerce.default_provider',
@@ -133,7 +133,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
       restart_required: false,
       version: 1,
       updated_at: '2026-12-25T12:00:00Z',
-      updated_by: 'migration 107',
+      updated_by: 'migration 108',
     },
     {
       setting_key: 'qr_context.harvest',
@@ -167,7 +167,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
       restart_required: false,
       version: 1,
       updated_at: '2026-12-25T12:00:00Z',
-      updated_by: 'migration 107',
+      updated_by: 'migration 108',
     },
     {
       setting_key: 'custom.generic_json',
@@ -187,7 +187,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
       restart_required: false,
       version: 1,
       updated_at: '2026-12-25T12:00:00Z',
-      updated_by: 'migration 107',
+      updated_by: 'migration 108',
     },
   ];
 

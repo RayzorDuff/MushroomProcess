@@ -26,12 +26,12 @@ SELECT CASE
          AND EXISTS (
              SELECT 1 FROM pg_trigger
              WHERE tgname = 'trg_application_setting_history_append_only'
-               AND tgrelid = 'public.application_setting_history'::regclass
+               AND tgrelid = to_regclass('public.application_setting_history')
          )
          AND EXISTS (
              SELECT 1 FROM pg_trigger
              WHERE tgname = 'trg_application_settings_validate_row'
-               AND tgrelid = 'public.application_settings'::regclass
+               AND tgrelid = to_regclass('public.application_settings')
          )
          THEN 'applied'
     ELSE 'unknown'
