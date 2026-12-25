@@ -259,7 +259,7 @@ BEGIN
       AND p.net_weight_g = 300
       AND p.harvest_weight_g = 300
       AND p.harvest_batch_id = (v_res ->> 'batch_id')::bigint
-      AND p.origin_lot_ids_json = '["LOT-T107-A1","LOT-T107-A2","LOT-T107-A3"]'
+      AND p.origin_lot_ids_json::jsonb = '["LOT-T107-A1","LOT-T107-A2","LOT-T107-A3"]'::jsonb
   ) THEN
     RAISE EXCEPTION 'Shared tray product fields are incorrect for nocopk %', v_shared_tray_id;
   END IF;
