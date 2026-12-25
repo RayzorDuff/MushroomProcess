@@ -86,6 +86,10 @@ export default {
   },
 
   filteredLots() {
+    const qrCtx = appsmith.store.harvest_qr_context;
+    if (qrCtx && qrCtx.active === true) {
+      return qQrCandidates.data || [];
+    }
     const rows = qLots.data || [];
     const selectedStrain = inpStrains.selectedOptionValue || "All";
     const regulated = !!chkRegulated.isChecked;
@@ -553,10 +557,12 @@ export default {
     return preview;
   },
 
-  async onSelectionChanged() {
-    const ids = this.selectedLotIds();
+  async onSelectionChanged(explicitIds) {
+    const ids = Array.isArray(explicitIds)
+      ? explicitIds.map(Number).filter(n => Number.isFinite(n) && n > 0).sort((a, b) => a - b)
+      : this.selectedLotIds();
     const key = this.selectionKey(ids);
-    if (key === (appsmith.store.harvest_selection_key || "")) {
+    if (!Array.isArray(explicitIds) && key === (appsmith.store.harvest_selection_key || "")) {
       return;
     }
 
@@ -569,10 +575,12 @@ export default {
       return;
     }
 
-    const validation = this.lotModalValidation("harvest");
-    if (!validation.ok) {
-      showAlert(validation.message, "warning");
-      return;
+    if (!Array.isArray(explicitIds)) {
+      const validation = this.lotModalValidation("harvest");
+      if (!validation.ok) {
+        showAlert(validation.message, "warning");
+        return;
+      }
     }
 
     await Promise.allSettled([qHarvestItems.run(), qProductLocations.run()]);
@@ -580,6 +588,9 @@ export default {
   },
 
   async onFilterChanged() {
+    if (appsmith.store.harvest_qr_context?.active === true) {
+      await storeValue("harvest_qr_context", null);
+    }
     await resetWidget("tblLots", false);
     await storeValue("harvest_selection_key", "");
     await storeValue("harvest_selected_lot_ids", []);
@@ -591,8 +602,15 @@ export default {
     await this.onSelectionChanged();
   },
 
-  async refresh() {
-    await qLots.run();
+  async refresh(options = {}) {
+    const qrCtx = appsmith.store.harvest_qr_context;
+    const preserveQr = options && options.preserveQrContext === true && qrCtx && qrCtx.active === true;
+    if (preserveQr) {
+      await qQrCandidates.run({ contextJson: JSON.stringify(qrCtx) });
+    } else {
+      await storeValue("harvest_qr_context", null);
+      await qLots.run();
+    }
     await resetWidget("tblLots", false);
     await storeValue("harvest_selection_key", "");
     await storeValue("harvest_selected_lot_ids", []);
@@ -718,7 +736,8 @@ export default {
         `Harvest recorded for ${lotCount} lot(s): ${created} tray product(s) created.${suffix}`,
         "success"
       );
-      await this.refresh();
+      const keepQr = appsmith.store.harvest_qr_context?.active === true;
+      await this.refresh({ preserveQrContext: keepQr });
       return result;
     } catch (e) {
       showAlert(e?.message || String(e), "error");

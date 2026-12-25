@@ -120,25 +120,26 @@ def render_harvest(app):
         title.update(text='Harvest Lots')
         place(title, 5, 4, 0, 24)
 
+        # Rows 9..16 are reserved for the #204 QR Context bar (rendered by render_qr_scanning.py).
         content = named(children, 'txtHarvestContent')
-        place(content, 9, 7, 0, 64)
+        place(content, 17, 7, 0, 64)
         content.update(dynamicHeight='FIXED', overflow='SCROLL', fontSize='0.875rem')
         set_bind(content, 'text', 'LotsHarvest.formatSelectedLots()')
 
         strains = named(children, 'inpStrains')
-        place(strains, 17, 7, 0, 19)
+        place(strains, 25, 7, 0, 19)
         set_trigger(strains, 'onOptionChange', 'LotsHarvest.onFilterChanged()')
 
         chk_reg = named(children, 'chkRegulated')
-        place(chk_reg, 17, 4, 19, 31)
+        place(chk_reg, 25, 4, 19, 31)
         set_trigger(chk_reg, 'onCheckChange', 'LotsHarvest.onFilterChanged()')
 
         chk_unreg = named(children, 'chkUnRegulated')
-        place(chk_unreg, 21, 4, 19, 31)
+        place(chk_unreg, 29, 4, 19, 31)
         set_trigger(chk_unreg, 'onCheckChange', 'LotsHarvest.onFilterChanged()')
 
         refresh = named(children, 'btnRefreshSources')
-        place(refresh, 17, 4, 50, 64)
+        place(refresh, 25, 4, 50, 64)
         set_trigger(refresh, 'onClick', 'LotsHarvest.refresh()')
         set_bind(
             refresh,
@@ -147,11 +148,11 @@ def render_harvest(app):
         )
 
         chk_term = named(children, 'chkShowTerminalHarvestLots')
-        place(chk_term, 21, 4, 31, 64)
+        place(chk_term, 29, 4, 31, 64)
         set_trigger(chk_term, 'onCheckChange', 'LotsHarvest.refresh()')
 
         tbl = named(children, 'tblLots')
-        place(tbl, 25, 29, 0, 64)
+        place(tbl, 33, 29, 0, 64)
         tbl.update(
             multiRowSelection=True,
             defaultSelectedRowIndex=-1,
@@ -162,52 +163,53 @@ def render_harvest(app):
         set_trigger(tbl, 'onRowSelected', 'LotsHarvest.onSelectionChanged()')
 
         fresh_cnt = named(children, 'inpHarvestFreshTrayCount')
-        place(fresh_cnt, 54, 7, 0, 14)
+        place(fresh_cnt, 62, 7, 0, 14)
         fresh_cnt.update(defaultText='0')
         set_trigger(fresh_cnt, 'onTextChanged', 'LotsHarvest.onHarvestCountsChanged()')
 
         frozen_cnt = named(children, 'inpHarvestFrozenTrayCount')
-        place(frozen_cnt, 54, 7, 15, 30)
+        place(frozen_cnt, 62, 7, 15, 30)
         frozen_cnt.update(defaultText='1')
         set_trigger(frozen_cnt, 'onTextChanged', 'LotsHarvest.onHarvestCountsChanged()')
 
         fresh_loc = named(children, 'selHarvestFreshStorageLocation')
-        place(fresh_loc, 54, 7, 31, 64)
+        place(fresh_loc, 62, 7, 31, 64)
         set_bind(fresh_loc, 'isVisible', 'LotsHarvest.harvestFreshTrayCount() > 0')
         set_trigger(fresh_loc, 'onOptionChange', 'LotsHarvest.onFormChanged()')
 
         flush = named(children, 'inpHarvestFlushNo')
-        place(flush, 61, 7, 0, 14)
+        place(flush, 69, 7, 0, 14)
         flush.update(label='Next Flush(es)', isDisabled=True)
         set_bind(flush, 'defaultText', 'appsmith.store.harvest_flush_no || ""')
 
         weight = named(children, 'inpHarvestWeightG')
-        place(weight, 61, 7, 15, 30)
+        place(weight, 69, 7, 15, 30)
         weight.update(label='Total Harvest Weight (g)')
         set_trigger(weight, 'onTextChanged', 'LotsHarvest.onFormChanged()')
 
         frozen_loc = named(children, 'selHarvestFrozeStorageLocation')
-        place(frozen_loc, 61, 7, 31, 64)
+        place(frozen_loc, 69, 7, 31, 64)
         set_bind(frozen_loc, 'isVisible', 'LotsHarvest.harvestFrozenTrayCount() > 0')
         set_trigger(frozen_loc, 'onOptionChange', 'LotsHarvest.onFormChanged()')
 
         notes = named(children, 'inpHarvestNotes')
-        place(notes, 68, 10, 0, 30)
+        place(notes, 76, 10, 0, 30)
         set_trigger(notes, 'onTextChanged', 'LotsHarvest.onFormChanged()')
 
-        preview = make(content, HARVEST_PAGE, 'txtHarvestPreview', root['widgetId'], 68, 10, 31, 64)
+        preview = make(content, HARVEST_PAGE, 'txtHarvestPreview', root['widgetId'], 76, 10, 31, 64)
         preview.update(dynamicHeight='FIXED', overflow='SCROLL', fontSize='0.875rem', fontStyle='')
         set_bind(preview, 'text', 'LotsHarvest.previewSummary()')
-        children.append(preview)
+        qr_idx = next((i for i, w in enumerate(children) if w.get('widgetName') in ('scnQrScan', 'inpQrCode', 'btnQrLookup', 'btnQrClear', 'txtQrContext')), len(children))
+        children.insert(qr_idx, preview)
 
         submit = named(children, 'btnSubmitHarvestLot')
-        place(submit, 79, 4, 46, 64)
+        place(submit, 87, 4, 46, 64)
         set_bind(submit, 'text', 'LotsHarvest.submitButtonText()')
         set_bind(submit, 'isDisabled', '!LotsHarvest.canSubmitHarvest()')
         set_trigger(submit, 'onClick', 'LotsHarvest.harvestSelectedLot()')
 
         for widget in children:
-            if widget.get('widgetName') == 'navMainNavigation':
+            if widget.get('widgetName') in ('navMainNavigation', 'scnQrScan', 'inpQrCode', 'btnQrLookup', 'btnQrClear', 'txtQrContext'):
                 continue
             handlers = {e['key'] for e in widget.get('dynamicTriggerPathList', [])} | set(TRIGGERS)
             if 'dynamicBindingPathList' in widget:
@@ -215,8 +217,8 @@ def render_harvest(app):
                     e for e in widget['dynamicBindingPathList'] if e['key'] not in handlers
                 ]
 
-        root['bottomRow'] = max(root.get('bottomRow', 0), 880)
-        root['minHeight'] = max(root.get('minHeight', 0), 880)
+        root['bottomRow'] = max(root.get('bottomRow', 0), 960)
+        root['minHeight'] = max(root.get('minHeight', 0), 960)
 
     update_collection(app, HARVEST_PAGE, 'LotsHarvest', 'harvest_lots.js')
     for name, body in HARVEST_QUERIES.items():
