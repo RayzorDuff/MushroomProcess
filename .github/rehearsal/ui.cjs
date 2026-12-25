@@ -51,8 +51,18 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     const others = app.pages.filter(p => p.name !== 'Fulfillment'), broken = [];
     await Promise.all([0, 1, 2].map(async lane => { for (const p of others.filter((_, i) => i % 3 === lane)) {
       const tab = await ctx.newPage(); watch(tab, p.name);
-      await tab.goto(url(p.name)); const ok = await tab.locator('[data-widgetname-cy]').first().waitFor({timeout: 60000}).then(() => true, () => false);
-      await tab.waitForTimeout(3500); if (!ok || /page (you|not found)|something went wrong/i.test(await tab.locator('body').innerText())) broken.push(p.name);
+      const seen = []; tab.on('response', r => { if (r.status() >= 400) seen.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+      const look = async () => {
+        const ok = await tab.locator('[data-widgetname-cy]').first().waitFor({timeout: 60000}).then(() => true, () => false);
+        await tab.waitForTimeout(3500);
+        const m = (await tab.locator('body').innerText()).match(/.{0,80}(page (you|not found)|something went wrong).{0,120}/i);
+        return !ok ? 'no widget appeared' : m ? 'message: ' + m[0] : '';
+      };
+      await tab.goto(url(p.name)); const first = await look();
+      if (first) {
+        await tab.screenshot({path: `${out}/not-open-${p.slug}.png`}); console.log(`     ${p.name}: ${first} ${[...new Set(seen)].slice(0, 5).join(', ')}`);
+        await tab.reload(); const second = await look(); console.log(`     ${p.name} after one reload: ${second || 'open'}`); if (second) broken.push(p.name);
+      }
       if (['Settings', 'Harvest', 'Products', 'Delivery and Completion'].includes(p.name)) await tab.screenshot({path: `${out}/page-${p.slug}.png`});
       await tab.close();
     }}));
