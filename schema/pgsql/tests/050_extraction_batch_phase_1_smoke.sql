@@ -75,4 +75,60 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'Source Product was not transitioned to terminal state'; END IF;
 END $$;
 
+-- Refusals leave no trace; vendor and lineage come from the origin Lot while the
+-- Product stays the direct source (#97).
+DO $$
+DECLARE
+  v_tray_item bigint;
+  v_location_id bigint;
+  v_origin_id bigint;
+  v_source_id bigint;
+  v_other_id bigint;
+  v_lot public.lots%ROWTYPE;
+  v_before bigint[];
+  v_after bigint[];
+  v_case record;
+BEGIN
+  SELECT nocopk INTO v_tray_item FROM public.items WHERE item_id='TRAY-FREEZE';
+  SELECT nocopk INTO v_location_id FROM public.locations WHERE lower(btrim(name)) IN ('products storage','product storage') ORDER BY nocopk LIMIT 1;
+
+  INSERT INTO public.lots(lot_id,vendor_name,vendor_batch,qty)
+  VALUES ('TEST-EXTRACT-ORIGIN','Synthetic Vendor','SV-1',1)
+  RETURNING nocopk INTO v_origin_id;
+
+  INSERT INTO public.products(product_id,item_id,name_mat,item_category_mat,net_weight_g,tray_state,storage_location_id,origin_lot_ids_json)
+  VALUES ('TEST-EXTRACT-VENDOR',v_tray_item,'Freezer Tray','freezer_tray',80,'freezer_tray',v_location_id,jsonb_build_array(v_origin_id)::text)
+  RETURNING nocopk INTO v_source_id;
+
+  INSERT INTO public.products(product_id,item_id,name_mat,item_category_mat,net_weight_g,tray_state,storage_location_id,origin_lot_ids_json)
+  VALUES ('TEST-EXTRACT-NOTTRAY',v_tray_item,'Fresh Tray','fresh_tray',80,'fresh_tray',v_location_id,'[]')
+  RETURNING nocopk INTO v_other_id;
+
+  SELECT ARRAY[(SELECT count(*) FROM public.lots),(SELECT count(*) FROM public.events),(SELECT count(*) FROM public.print_queue)] INTO v_before;
+  FOR v_case IN
+    SELECT * FROM (VALUES
+      (v_source_id, 79::numeric, 'requires the full source Product weight'),
+      (v_other_id, 80::numeric, 'freezer_tray Products only')
+    ) c(product_id, weight, expected)
+  LOOP
+    BEGIN
+      PERFORM public.mp_products_start_extraction_batch(v_case.product_id,v_case.weight,'Ethanol',100,'test');
+      RAISE EXCEPTION 'Extraction was not refused: %', v_case.expected;
+    EXCEPTION WHEN raise_exception THEN
+      IF position(v_case.expected IN SQLERRM) = 0 THEN RAISE; END IF;
+    END;
+  END LOOP;
+  SELECT ARRAY[(SELECT count(*) FROM public.lots),(SELECT count(*) FROM public.events),(SELECT count(*) FROM public.print_queue)] INTO v_after;
+  IF v_after <> v_before THEN RAISE EXCEPTION 'Refused extraction changed data: % -> %', v_before, v_after; END IF;
+  PERFORM 1 FROM public.products WHERE nocopk=v_source_id AND net_weight_g=80 AND tray_state='freezer_tray' AND storage_location_id=v_location_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Refused extraction changed the source Product'; END IF;
+
+  SELECT * INTO v_lot FROM public.lots
+  WHERE nocopk=public.mp_products_start_extraction_batch(v_source_id,80,'Ethanol',100,'test');
+  IF v_lot.source_product_id IS DISTINCT FROM v_source_id THEN RAISE EXCEPTION 'Direct source is not the Product'; END IF;
+  IF v_lot.vendor_name IS DISTINCT FROM 'Synthetic Vendor' OR v_lot.vendor_name_mat IS DISTINCT FROM 'Synthetic Vendor'
+     OR v_lot.vendor_batch IS DISTINCT FROM 'SV-1' THEN RAISE EXCEPTION 'Vendor provenance not propagated'; END IF;
+  IF v_lot.parents_json::jsonb IS DISTINCT FROM jsonb_build_array(v_origin_id) THEN RAISE EXCEPTION 'Origin lineage not preserved: %', v_lot.parents_json; END IF;
+END $$;
+
 ROLLBACK;
