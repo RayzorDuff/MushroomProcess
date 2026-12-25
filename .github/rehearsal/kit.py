@@ -34,6 +34,20 @@ app = imported()
 stores = lambda: {d['name']: d for d in get(f'/api/v1/datasources?workspaceId={ws}')}
 wanted = {d['name'] for d in SOURCE['datasourceList']}
 need(set(stores()) == wanted, f'{len(wanted)} datasources created')
+# Appsmith 2.4.2 sometimes leaves a newly imported datasource without its stored settings; saving to it then answers 200 and keeps nothing.
+def incomplete(): return sorted(n for n, d in stores().items() if not d.get('datasourceStorages'))
+missing = incomplete(); print(f'     first import: datasources without stored settings: {missing or "none"}', flush=True)
+for attempt in range(1, 4):
+    if not missing: break
+    need(imported(f'?applicationId={app}') == app, f'repair import {attempt} into the same application')
+    missing = incomplete(); print(f'     after repair import {attempt}: {missing or "none"}', flush=True)
+for attempt in range(1, 6):
+    if not missing: break
+    s, d = call('DELETE', f'/api/v1/applications/{app}'); need(s == 200, 'removed the incomplete application from the isolated Appsmith')
+    for ds in stores().values(): call('DELETE', f'/api/v1/datasources/{ds["id"]}')
+    need(not stores(), 'removed its datasources'); app = imported(); need(set(stores()) == wanted, 'fresh import')
+    missing = incomplete(); print(f'     after fresh import {attempt}: {missing or "none"}', flush=True)
+need(not missing, 'every datasource has stored settings')
 def bind(ds):
     env = list(ds.get('datasourceStorages') or {'unused_env': 0})[0]
     if ds['name'] == 'mushroomprocess-commerce-n8n' or ds['name'] == 'mushroomprocess-commerce-admission':
@@ -42,7 +56,7 @@ def bind(ds):
         conf = dict(url='', connection=dict(mode='READ_WRITE', ssl=dict(authType='DISABLE')), endpoints=[dict(host=os.environ['RO320_PG'], port=5432)],
                     authentication=dict(authenticationType='dbAuth', databaseName='commerce_test', username='ro320_app', password=PW))
     body = dict(datasourceId=ds['id'], environmentId=env, workspaceId=ws, pluginId=ds['pluginId'], datasourceConfiguration=conf, isConfigured=True)
-    s, d = call('PUT', '/api/v1/datasources/datasource-storages', body=body); need(s == 200, f'bound {ds["name"]} {(d.get("responseMeta", {}).get("error") or {}).get("message", "")}')
+    s, d = call('PUT', '/api/v1/datasources/datasource-storages', body=body); kept = ((stores()[ds['name']].get('datasourceStorages') or {}).get(env) or {}); need(s == 200 and kept.get('isConfigured') is True and (kept.get('datasourceConfiguration') or {}).get('url') == conf['url'], f'bound {ds["name"]} {(d.get("responseMeta", {}).get("error") or {}).get("message", "")}')
     if 'commerce' not in ds['name']:
         for attempt in range(1, 4):
             s, d = call('POST', f'/api/v1/datasources/test?environmentId={env}', body=dict(body, id=ds['id'], name=ds['name'], datasourceStorages={env: body}))

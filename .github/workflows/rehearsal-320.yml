@@ -8,6 +8,7 @@ jobs:
   rehearsal:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy: {fail-fast: false, matrix: {copy: [1, 2, 3]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -20,4 +21,4 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" bash .github/rehearsal/run.sh merged "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: evidence, path: '${{ runner.temp }}/evidence', retention-days: 14}
+        with: {name: 'evidence-${{ matrix.copy }}', path: '${{ runner.temp }}/evidence', retention-days: 14}
