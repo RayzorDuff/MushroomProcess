@@ -762,7 +762,7 @@
       "id": "107_harvest_multiple_lots",
       "kind": "migration",
       "path": "schema/pgsql/107_harvest_multiple_lots.sql",
-      "sha256": "a2841c701f877c32ec030c904e4002a47d069de0868408f684c605a2bdf683fd",
+      "sha256": "0fc953d12dddf3928b70477662daf6cce6680d9ee1cc3b05e5758a6a96a6fb79",
       "released": false,
       "requires": [
         "009_harvest_actions",

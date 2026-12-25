@@ -301,7 +301,7 @@ BEGIN
     );
   END IF;
 
-  SELECT ARRAY(SELECT DISTINCT u.id ORDER BY u.id)
+  SELECT COALESCE(array_agg(DISTINCT u.id ORDER BY u.id), ARRAY[]::bigint[])
   INTO v_lot_nocopks
   FROM unnest(p_block_lot_ids) u(id);
 
@@ -557,7 +557,7 @@ BEGIN
     v_raw_lot_ids := array_append(v_raw_lot_ids, v_parsed_id);
   END LOOP;
 
-  SELECT ARRAY(SELECT DISTINCT u.id ORDER BY u.id)
+  SELECT COALESCE(array_agg(DISTINCT u.id ORDER BY u.id), ARRAY[]::bigint[])
   INTO v_lot_nocopks
   FROM unnest(v_raw_lot_ids) u(id);
 

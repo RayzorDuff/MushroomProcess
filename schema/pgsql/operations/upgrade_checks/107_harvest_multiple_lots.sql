@@ -17,7 +17,7 @@ WITH installed AS (
         EXISTS (
             SELECT 1 FROM pg_trigger
             WHERE tgname = 'mp_harvest_batch_append_only'
-              AND tgrelid = 'public.mp_harvest_batches'::regclass
+              AND tgrelid = to_regclass('public.mp_harvest_batches')
         ) AS batch_trigger
 )
 SELECT CASE
