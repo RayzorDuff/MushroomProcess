@@ -759,6 +759,19 @@
       ]
     },
     {
+      "id": "107_harvest_multiple_lots",
+      "kind": "migration",
+      "path": "schema/pgsql/107_harvest_multiple_lots.sql",
+      "sha256": "a2841c701f877c32ec030c904e4002a47d069de0868408f684c605a2bdf683fd",
+      "released": false,
+      "requires": [
+        "009_harvest_actions",
+        "036_reporting_lifecycle",
+        "043_product_return_lineage",
+        "106_catalog_storefront_details"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",
