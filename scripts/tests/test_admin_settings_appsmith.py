@@ -1,6 +1,8 @@
 """Contract tests for the canonical Administration -> Settings Appsmith page (#91)."""
 import json
 from pathlib import Path
+import re
+import subprocess
 import sys
 import unittest
 
@@ -121,6 +123,60 @@ class AdminSettingsAppsmithTests(unittest.TestCase):
             json.dumps(self.app, indent=2, ensure_ascii=False),
             json.dumps(rerendered, indent=2, ensure_ascii=False),
         )
+
+    def test_coexists_with_multi_lot_harvest_and_all_six_qr_interfaces(self):
+        actions = {a['id']: a for a in self.app['actionList']}
+        collection_ids = {c['id'] for c in self.app['actionCollectionList']}
+        # Administration -> Settings (#91)
+        self.assertIn('Settings_AdminSettings', collection_ids)
+        self.assertIn('Settings_qSettingsAction', actions)
+        # Multiple-lot Harvest (#102)
+        self.assertIn(
+            'mp_lots_harvest_create_tray_products_batch',
+            actions['Harvest_qHarvestLot']['publishedAction']['actionConfiguration']['body'],
+        )
+        self.assertIn(
+            'mp_lots_harvest_preview',
+            actions['Harvest_qHarvestFlushNo']['publishedAction']['actionConfiguration']['body'],
+        )
+        # All 6 context-aware QR scanning interfaces (#204)
+        for page_name in (
+            'Harvest',
+            'Lab - Spawn to Bulk',
+            'Lab - Inoculate',
+            'Lab - Draw Syringes',
+            'Lots',
+            'Products',
+        ):
+            self.assertIn(f'{page_name}_QrScanContext', collection_ids, page_name)
+            self.assertIn(f'{page_name}_qQrResolveRecord', actions, page_name)
+            self.assertIn(f'{page_name}_qQrCandidates', actions, page_name)
+
+    def test_qr_context_settings_contract_matches_qr_scan_context_js(self):
+        js_policies = json.loads(subprocess.check_output(
+            ['node', '-e', 'console.log(JSON.stringify(require("./appsmith/qr_scan_context.js").QR_CONTEXT_POLICIES))'],
+            cwd=ROOT,
+            text=True,
+        ))
+        sql = (ROOT / 'schema/pgsql/108_application_settings.sql').read_text()
+        self.assertEqual(set(js_policies), {'harvest', 'lots', 'products', 'inoculate', 'spawn_to_bulk', 'draw_syringes'})
+        for iface, policy in js_policies.items():
+            key = policy['settingKey']
+            pattern = re.compile(
+                r"mp_setting_register\(\s*'" + re.escape(key) + r"'.*?'\s*(\{.*?\})\s*'::jsonb,\s*NULL,\s*NULL,\s*NULL,\s*'\s*(\{.*?\})\s*'::jsonb,\s*(true|false),\s*(true|false),\s*\d+,\s*'(\w+)'",
+                re.S,
+            )
+            match = pattern.search(sql)
+            self.assertIsNotNone(match, f'Missing mp_setting_register call for {key}')
+            default_val = json.loads(match.group(1))
+            schema = json.loads(match.group(2))
+            impl_status = match.group(5)
+            self.assertEqual(default_val, {'grouping_dimensions': policy['defaultDimensions']}, key)
+            prop = schema['properties']['grouping_dimensions']
+            self.assertEqual(prop['required_values'], policy['requiredDimensions'], key)
+            self.assertEqual(prop['allowed_values'], policy['allowedDimensions'], key)
+            # QR pages currently use centralized local defaults without reading public.application_settings yet.
+            self.assertEqual(impl_status, 'prospective', key)
 
 
 if __name__ == '__main__':

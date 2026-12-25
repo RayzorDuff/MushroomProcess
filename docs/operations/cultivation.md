@@ -66,8 +66,31 @@ Lots is the inspection/maintenance hub. Inoculation, spawning, syringe drawing a
 
 ## Harvest and process
 
-On **Harvest**, refresh fruiting blocks, select the intended block, enter measured harvest weights/tray counts and the corresponding fresh/freezer storage locations, then **Harvest Lot**. Trays are Products linked to the source block, not new growing Lots. Lifecycle timestamps, flush information and event yield support Reporting.
+On **Harvest**, refresh fruiting blocks (or scan a fruiting lot QR code), select one or more currently **Fruiting** blocks of the same canonical strain, enter the **Total Harvest Weight (g)** and total physical fresh/freezer tray counts once, review the per-lot flush and weight allocation preview, and confirm **Harvest Lot** / **Harvest N Lots**.
+
+- Single-lot harvests record the entered weight as individually measured yield.
+- Multi-lot harvests allocate total weight evenly across selected blocks at 0.01 g precision with deterministic remainder assignment (lowest Lot PK first) so per-lot allocations conserve the exact total; per-lot weights in multi-lot batches are recorded as estimated allocations (`even_estimated`), not individually measured per-block yields.
+- Physical tray counts are entered once for the whole batch and are never multiplied by the number of selected blocks. A single shared tray may link multiple contributing fruiting blocks in `_m2m_products_lots_origin_lots` and `origin_lot_ids_json`, and downstream **Package Freeze Dried** retains all contributing origin lots.
+- Next flush numbers are derived independently per block from authoritative per-lot harvest history. When selected blocks have differing flush histories, each block records its own flush number on `lots` and its `Harvest` event, and the shared tray product leaves `harvest_flush_no` blank rather than inventing a common flush.
+- Mixed strains, duplicate lots, non-fruiting blocks, terminal blocks, invalid destinations, and stale previews (after a concurrent harvest) are rejected atomically. Duplicate clicks with the same submission key replay safely without creating duplicate trays, events, or print jobs.
 
 Terminal blocks are hidden by default; **Show Retired / Contaminated / Composted / Expired Blocks** is an explicit inspection option, not general permission to harvest invalid material. Review the actual physical and recorded condition before an operation.
+
+## Context-aware QR scanning
+
+**Harvest**, **Lab - Spawn to Bulk**, **Lab - Inoculate**, **Lab - Draw Syringes**, **Lots**, and **Products** each provide a top **QR Context** bar with a camera scanner (**Scan QR**), a manual ID input (**Scan or Enter ID** + **Find**) for damaged labels or camera denial, a **Clear QR** reset control, and a live context status banner. Scanning never executes a production transaction and never navigates to arbitrary URLs.
+
+Supported payloads include canonical `LOT-*` and `PROD-*` business IDs (including migration 101 collision-extended IDs), label footers (`Lot: LOT-...`), resolver URLs (`https://qr.danks.store/r?i=...`), deep-link query parameters, and legacy `rec...` IDs. Unknown, malformed, ambiguous, wrong-type, or ineligible labels show an actionable error without changing selection. When additional manual selections or unsaved form inputs exist, scanning a different label warns and requires a confirming repeat scan or **Clear QR** before replacing context.
+
+| Interface | Accepted scan target | Default candidate cohort (applied in SQL before LIMIT) | Default selection |
+| --- | --- | --- | --- |
+| **Harvest** | Currently Fruiting eligible Lot (`fruiting_block`, `cordyceps_substrate`, `all_in_one_bag`) | All currently Fruiting eligible lots of the exact same canonical `strain_id` (excludes terminal rows) | Scanned lot only; manually add compatible peers for one #102 multi-lot harvest; QR context stays active after completion while stale selections reset |
+| **Lab - Spawn to Bulk** | Eligible colonized/fridge `grain` Lot | Eligible colonized/fridge grain sources of the exact same canonical `strain_id` in the grain source table | Scanned grain source only; unlabeled substrate target selections remain independent |
+| **Lab - Inoculate** | Eligible active source Lot with positive liquid volume where applicable | Eligible active sources of the exact same canonical `strain_id` and compatible source group (`lc_flask`/`lc_syringe` grouped as liquid culture; solid categories matched directly) | Scanned source only; unlabeled grain/substrate target selections and Product opt-in checkboxes remain untouched |
+| **Lab - Draw Syringes** | Active `lc_flask` Lot with positive `remaining_volume_ml` | Eligible `lc_flask` lots of the exact same canonical `strain_id` with positive remaining volume | Scanned LC flask only (single-source transaction preserved) |
+| **Lots** | Any existing Lot | Peers matching canonical `strain_id`, recorded `status`, `item_category`, and `location_id` (explicit `NULL` equality, never wildcarded; no rack field) | Scanned lot only |
+| **Products** | Existing Product, or origin Lot | For Product scans: peers matching canonical `strain_id`, `item_category`, `storage_location_id`, and `tray_state`. For Lot scans: Products linked via `_m2m_products_lots_origin_lots` (never treating a Lot as a Product) | Scanned Product only (or manual selection of linked Products when a Lot is scanned) |
+
+Default per-interface cohort dimensions are centralized in `appsmith/qr_scan_context.js` under the `qr_context.*` allowlisted policy keys so future **Administration → Settings** (#91) can configure optional peer-grouping dimensions without editing individual pages or weakening mandatory eligibility and transaction guards. Camera scanning on physical mobile devices requires operator acceptance on the target hardware; manual entry remains available as fallback.
 
 Use **Products** for **Move to Freeze Dryer**, tray retirement and **Package Freeze Dried**. **Start Extraction** accepts an eligible active freezer tray with positive available weight and records measured material, solvent type/volume/proof and notes into an identified extraction Lot. It queues the extraction label through the database. This baseline starts an in-process batch; it does not supply extraction completion, forecasting or commercial extract packaging. [Inventory](inventory.md) covers downstream package and reconciliation work.

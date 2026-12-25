@@ -178,5 +178,9 @@ jobs:
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "CREATE ROLE mp_settings_ci_app LOGIN NOINHERIT;"
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -v app_role=mp_settings_ci_app -f schema/pgsql/ops/settings_role_grants.sql
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/tests/108_application_settings.sql
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/108_application_settings.sql
+          test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/108_application_settings.sql)" = "pending"
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/108_application_settings.sql
+          test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/108_application_settings.sql)" = "applied"
           dropdb mp_settings_fresh
           psql -X -v ON_ERROR_STOP=1 -c "DROP ROLE mp_settings_ci_app;"
