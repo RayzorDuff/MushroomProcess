@@ -190,6 +190,14 @@
           "slug": "personnel-reviews",
           "order": 20,
           "enabled": true
+        },
+        {
+          "label": "Settings",
+          "page": "Settings",
+          "slug": "settings",
+          "order": 30,
+          "enabled": true,
+          "issue": 91
         }
       ]
     }

@@ -759,6 +759,16 @@
       ]
     },
     {
+      "id": "107_application_settings",
+      "kind": "migration",
+      "path": "schema/pgsql/107_application_settings.sql",
+      "sha256": "0ffd5c23d99a471055be16560f41927177c5f4b96271ea882b8884c0511444b8",
+      "released": false,
+      "requires": [
+        "086_production_carrier_pickup"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",
