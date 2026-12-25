@@ -84,6 +84,7 @@ DECLARE
   v_origin_id bigint;
   v_source_id bigint;
   v_other_id bigint;
+  v_extraction_id bigint;
   v_lot public.lots%ROWTYPE;
   v_before bigint[];
   v_after bigint[];
@@ -123,8 +124,9 @@ BEGIN
   PERFORM 1 FROM public.products WHERE nocopk=v_source_id AND net_weight_g=80 AND tray_state='freezer_tray' AND storage_location_id=v_location_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'Refused extraction changed the source Product'; END IF;
 
-  SELECT * INTO v_lot FROM public.lots
-  WHERE nocopk=public.mp_products_start_extraction_batch(v_source_id,80,'Ethanol',100,'test');
+  -- Called once: in a WHERE clause the volatile function would run for every row.
+  v_extraction_id := public.mp_products_start_extraction_batch(v_source_id,80,'Ethanol',100,'test');
+  SELECT * INTO v_lot FROM public.lots WHERE nocopk=v_extraction_id;
   IF v_lot.source_product_id IS DISTINCT FROM v_source_id THEN RAISE EXCEPTION 'Direct source is not the Product'; END IF;
   IF v_lot.vendor_name IS DISTINCT FROM 'Synthetic Vendor' OR v_lot.vendor_name_mat IS DISTINCT FROM 'Synthetic Vendor'
      OR v_lot.vendor_batch IS DISTINCT FROM 'SV-1' THEN RAISE EXCEPTION 'Vendor provenance not propagated'; END IF;
