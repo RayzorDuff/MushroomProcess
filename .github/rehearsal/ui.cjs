@@ -19,12 +19,14 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     const W = n => page.locator(`[data-widgetname-cy="${n}"]`), B = n => W(n).locator('button').first();
     const text = async n => (await W(n).count()) ? (await W(n).innerText().catch(() => '')).replace(/\s+/g, ' ').trim() : '';
     const until = async (f, what, ms = 40000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await f().catch(() => false)) return need(true, what); await page.waitForTimeout(400); } await snap('timeout'); need(false, what + ' | cash: ' + await text('txtWooCash') + ' | admission: ' + await text('txtWooAdmission')); };
+    // A real pointer click: Appsmith lays a transparent layer over its own buttons.
+    const press = async (n, count = 1) => { await B(n).scrollIntoViewIfNeeded(); const b = await B(n).boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, {clickCount: count, delay: 30}); };
     const visible = async n => (await W(n).count()) > 0 && await W(n).first().isVisible();
     const row = async t => { const c = W('tblWooOrders').getByText(t, {exact: true}).first(); await c.scrollIntoViewIfNeeded(); const b = await c.boundingBox(); await page.mouse.click(b.x + 4, b.y + b.height / 2); };
     const fill = async v => { const i = W('inpWooCashAmount').locator('input').first(); await i.scrollIntoViewIfNeeded(); await i.fill(v); await page.keyboard.press('Tab'); await page.waitForTimeout(700); };
     const tick = async () => { const i = W('chkWooCashReceived').locator('input[type=checkbox]').first(); await i.click({force: true}); await page.waitForTimeout(700); need(await i.isChecked(), 'confirmation ticked'); };
     await page.goto(url('Fulfillment')); await W('btnWooRefresh').waitFor({timeout: 90000}); await page.waitForTimeout(3000);
-    await B('btnWooRefresh').click(); await until(async () => await W('tblWooOrders').getByText('Synthetic Pickup', {exact: true}).count() > 0, 'orders listed');
+    await press('btnWooRefresh'); await until(async () => await W('tblWooOrders').getByText('Synthetic Pickup', {exact: true}).count() > 0, 'orders listed');
     need(!await visible('btnWooCashRecord'), 'no cash control before an order is selected');
 
     await row('Synthetic Pickup'); await until(async () => /CASH DUE: \$20\.00/.test(await text('txtWooCash')), 'unpaid pickup order shows CASH DUE: $20.00');
@@ -33,17 +35,17 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     await fill('20.00'); need(await B('btnWooCashRecord').isDisabled(), 'still off without the confirmation');
     await tick(); await fill('19.99'); need(await B('btnWooCashRecord').isDisabled(), 'still off for a partial amount');
     await fill('20.00'); await until(async () => !await B('btnWooCashRecord').isDisabled(), 'on for the full amount with confirmation'); await snap('pickup-ready-to-record');
-    await B('btnWooCashRecord').dblclick(); await until(async () => /Cash received: \$20\.00/.test(await text('txtWooCash')), 'receipt shown after a double click');
+    await press('btnWooCashRecord', 2); await until(async () => /Cash received: \$20\.00/.test(await text('txtWooCash')), 'receipt shown after a double click');
     console.log('     ' + await text('txtWooCash')); await until(async () => !await visible('btnWooCashRecord'), 'record controls are gone'); await snap('pickup-cash-recorded');
 
     await row('Synthetic Prepaid Cash'); await until(async () => /Record the cash to release this order/.test(await text('txtWooCash')), 'order without an approved method waits for the cash');
     need(await W('inpWooCashAmount').locator('input').first().inputValue() !== '20.00' && !await W('chkWooCashReceived').locator('input').first().isChecked(), 'amount and confirmation did not carry over');
-    await fill('20.00'); await tick(); await until(async () => !await B('btnWooCashRecord').isDisabled(), 'record button on'); await B('btnWooCashRecord').click();
+    await fill('20.00'); await tick(); await until(async () => !await B('btnWooCashRecord').isDisabled(), 'record button on'); await press('btnWooCashRecord');
     await until(async () => /Cash received: \$20\.00/.test(await text('txtWooCash')), 'second order recorded'); await snap('released-by-receipt');
 
     await row('Synthetic Card'); await page.waitForTimeout(5000);
     need(!await visible('btnWooCashRecord') && !/cash/i.test(await text('txtWooCash')), 'card order shows no cash controls'); await snap('card-order');
-    await page.reload(); await W('btnWooRefresh').waitFor({timeout: 90000}); await page.waitForTimeout(3000); await B('btnWooRefresh').click(); await page.waitForTimeout(3000);
+    await page.reload(); await W('btnWooRefresh').waitFor({timeout: 90000}); await page.waitForTimeout(3000); await press('btnWooRefresh'); await page.waitForTimeout(3000);
     await row('Synthetic Pickup'); await until(async () => /Cash received: \$20\.00/.test(await text('txtWooCash')) && !await visible('btnWooCashRecord'), 'after a reload the receipt is still shown and cannot be repeated');
 
     const others = app.pages.filter(p => p.name !== 'Fulfillment'), broken = [];
