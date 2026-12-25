@@ -1,5 +1,5 @@
 """Import twice, bind, publish, and compare what the running Appsmith holds with the committed export."""
-import hashlib, http.cookiejar, json, os, sys, urllib.error, urllib.parse, urllib.request, uuid
+import hashlib, http.cookiejar, json, os, sys, time, urllib.error, urllib.parse, urllib.request, uuid
 BASE, PW, OUT = os.environ['RO320_BASE'], os.environ['RO320_PASSWORD'], os.environ['RO320_OUT']
 EMAIL = 'ro320-admin@example.com'; RAW = open(os.environ['RO320_EXPORT'], 'rb').read(); SOURCE = json.loads(RAW)
 class Stay(urllib.request.HTTPRedirectHandler):
@@ -44,8 +44,12 @@ def bind(ds):
     body = dict(datasourceId=ds['id'], environmentId=env, workspaceId=ws, pluginId=ds['pluginId'], datasourceConfiguration=conf, isConfigured=True)
     s, d = call('PUT', '/api/v1/datasources/datasource-storages', body=body); need(s == 200, f'bound {ds["name"]} {(d.get("responseMeta", {}).get("error") or {}).get("message", "")}')
     if 'commerce' not in ds['name']:
-        s, d = call('POST', f'/api/v1/datasources/test?environmentId={env}', body=dict(body, id=ds['id'], name=ds['name'], datasourceStorages={env: body}))
-        need((d.get('data') or {}).get('success') is True, f'connection test {ds["name"]}')
+        for attempt in range(1, 4):
+            s, d = call('POST', f'/api/v1/datasources/test?environmentId={env}', body=dict(body, id=ds['id'], name=ds['name'], datasourceStorages={env: body}))
+            passed = (d.get('data') or {}).get('success') is True
+            if passed: break
+            print(f'     connection test {ds["name"]}, attempt {attempt}: HTTP {s} {json.dumps(d)[:600].replace(PW, "***")}', flush=True); time.sleep(3)
+        need(passed, f'connection test {ds["name"]} (attempt {attempt})')
 for ds in stores().values(): bind(ds)
 view = lambda: {n: (d['id'], [(s.get('isConfigured'), (s.get('datasourceConfiguration') or {}).get('url'), (s.get('datasourceConfiguration') or {}).get('endpoints')) for s in d['datasourceStorages'].values()]) for n, d in stores().items()}
 before = view()
