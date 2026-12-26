@@ -738,8 +738,195 @@ BEGIN
     RAISE EXCEPTION 'PUBLIC must not have EXECUTE on mp_reconciliation_location_state_set';
   END IF;
 
-  RAISE NOTICE '110_lifecycle_state_reconciliation.sql regression suite passed.';
+  RAISE NOTICE '110_lifecycle_state_reconciliation.sql core suite passed.';
 END
 $test_110$;
+
+-- ---------------------------------------------------------------------------
+-- 7. Restricted non-owner PostgreSQL role isolation test (mirrors
+--    schema/pgsql/ops/lifecycle_state_reconciliation_role_grants.sql)
+-- ---------------------------------------------------------------------------
+DO $test_110_role_setup$
+DECLARE
+  v_strain_id bigint;
+  v_fb_item_id bigint;
+  v_fruit_loc_id bigint;
+  v_lot_id bigint;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mp_recon_test_unpriv') THEN
+    CREATE ROLE mp_recon_test_unpriv NOLOGIN NOINHERIT;
+  END IF;
+
+  GRANT USAGE ON SCHEMA public TO mp_recon_test_unpriv;
+  PERFORM public.mp_setting_grant_admin('recon.role.admin@example.test', 'test-110-role', 'Role isolation test');
+
+  INSERT INTO public.personnel_review_subjects (full_name, appsmith_email, appsmith_name, active, can_login)
+  VALUES
+    ('Recon Role Admin', 'recon.role.admin@example.test', 'Recon Role Admin', true, true),
+    ('Recon Role Op', 'recon.role.op@example.test', 'Recon Role Op', true, true)
+  ON CONFLICT DO NOTHING;
+
+  -- Before explicit grants, unprivileged role has zero table or restricted RPC access via PUBLIC.
+  IF has_table_privilege('mp_recon_test_unpriv', 'public.mp_reconciliation_location_state_policies', 'SELECT')
+     OR has_table_privilege('mp_recon_test_unpriv', 'public.mp_reconciliation_location_state_policy_history', 'SELECT')
+     OR has_table_privilege('mp_recon_test_unpriv', 'public.mp_lot_lifecycle_state_corrections', 'SELECT') THEN
+    RAISE EXCEPTION 'Unprivileged role must not inherit direct table privileges on 110 tables';
+  END IF;
+
+  IF has_function_privilege('mp_recon_test_unpriv', 'public.mp_lot_correct_lifecycle_state(jsonb)', 'EXECUTE')
+     OR has_function_privilege('mp_recon_test_unpriv', 'public.mp_lot_evaluate_state_discrepancy(bigint,text,bigint)', 'EXECUTE')
+     OR has_function_privilege('mp_recon_test_unpriv', 'public.mp_reconciliation_location_state_get(bigint)', 'EXECUTE')
+     OR has_function_privilege('mp_recon_test_unpriv', 'public.mp_reconciliation_location_state_seed_defaults(text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Unprivileged role must not inherit EXECUTE on 110 SECURITY DEFINER RPCs via PUBLIC';
+  END IF;
+
+  -- Create a synthetic lot and location for restricted-role execution checks.
+  SELECT nocopk INTO v_strain_id FROM public.strains WHERE active ORDER BY nocopk LIMIT 1;
+  IF v_strain_id IS NULL THEN
+    INSERT INTO public.strains (strain_id, species_strain, active)
+    VALUES ('TEST-110-ROLE-ST', 'Test 110 Role Strain', true)
+    RETURNING nocopk INTO v_strain_id;
+  END IF;
+
+  SELECT nocopk INTO v_fb_item_id FROM public.items WHERE category = 'fruiting_block' ORDER BY nocopk LIMIT 1;
+  IF v_fb_item_id IS NULL THEN
+    INSERT INTO public.items (item_id, name, category, active)
+    VALUES ('TEST-110-ROLE-FB', 'Test 110 Role FB', 'fruiting_block', true)
+    RETURNING nocopk INTO v_fb_item_id;
+  END IF;
+
+  INSERT INTO public.locations (name, active, type)
+  VALUES ('Test 110 Role Fruiting Room', true, 'Production')
+  RETURNING nocopk INTO v_fruit_loc_id;
+
+  PERFORM public.mp_reconciliation_location_state_set(
+    v_fruit_loc_id, 'Fruiting', true, 'recon.role.admin@example.test', 'Role test policy'
+  );
+
+  INSERT INTO public.lots (
+    lot_id, item_id, item_name_mat, item_category_mat,
+    strain_id, strain_species_strain_mat, status, location_id, qty
+  ) VALUES (
+    'LOT-110-ROLE-TEST', v_fb_item_id, 'Role Test FB', 'fruiting_block',
+    v_strain_id, 'Blue Oyster', 'Colonizing', v_fruit_loc_id, 1
+  ) RETURNING nocopk INTO v_lot_id;
+
+  PERFORM set_config('mp.test_110_role_loc_id', v_fruit_loc_id::text, true);
+  PERFORM set_config('mp.test_110_role_lot_id', v_lot_id::text, true);
+
+  -- Apply the exact least-privilege grants from schema/pgsql/ops/lifecycle_state_reconciliation_role_grants.sql.
+  GRANT SELECT ON TABLE public.v_reporting_lot_timestamp_provenance TO mp_recon_test_unpriv;
+  GRANT EXECUTE ON FUNCTION
+    public.mp_lifecycle_correction_is_authorized(text, text, boolean),
+    public.mp_reconciliation_location_state_get(bigint),
+    public.mp_reconciliation_location_state_list(boolean, boolean),
+    public.mp_reconciliation_location_state_set(bigint, text, boolean, text, text, bigint, text),
+    public.mp_reconciliation_location_state_delete(bigint, text, text, bigint),
+    public.mp_reconciliation_location_state_history(bigint, integer),
+    public.mp_reconciliation_location_state_admin_action(jsonb),
+    public.mp_lot_evaluate_state_discrepancy(bigint, text, bigint),
+    public.mp_lot_correct_lifecycle_state(jsonb),
+    public.mp_lot_milestone_is_reliable_for_forecast(bigint, text)
+  TO mp_recon_test_unpriv;
+END
+$test_110_role_setup$;
+
+SET LOCAL ROLE mp_recon_test_unpriv;
+DO $test_110_as_unpriv$
+DECLARE
+  v_loc_id bigint := current_setting('mp.test_110_role_loc_id')::bigint;
+  v_lot_id bigint := current_setting('mp.test_110_role_lot_id')::bigint;
+  v_pol jsonb;
+  v_eval jsonb;
+  v_res jsonb;
+  v_cnt bigint;
+  v_blocked boolean;
+BEGIN
+  -- Least-privilege read/eval/correction APIs work without direct table privileges.
+  v_pol := public.mp_reconciliation_location_state_get(v_loc_id);
+  IF v_pol ->> 'expected_status' <> 'Fruiting' THEN
+    RAISE EXCEPTION 'Unprivileged role policy read failed: %', v_pol;
+  END IF;
+
+  v_eval := public.mp_lot_evaluate_state_discrepancy(v_lot_id, 'inventory_reconciliation', v_loc_id);
+  IF COALESCE((v_eval ->> 'eligible_for_correction')::boolean, false) <> true THEN
+    RAISE EXCEPTION 'Unprivileged role discrepancy eval failed: %', v_eval;
+  END IF;
+
+  v_res := public.mp_lot_correct_lifecycle_state(jsonb_build_object(
+    'lot_nocopk', v_lot_id,
+    'expected_current_status', 'Colonizing',
+    'target_status', 'Fruiting',
+    'correction_source', 'inventory_reconciliation',
+    'operator', 'recon.role.op@example.test',
+    'location_id', v_loc_id,
+    'expected_policy_version', (v_eval ->> 'policy_version')::bigint,
+    'idempotency_key', 'idem-110-role-unpriv-1'
+  ));
+  IF COALESCE((v_res ->> 'applied')::boolean, false) <> true THEN
+    RAISE EXCEPTION 'Unprivileged role correction RPC failed: %', v_res;
+  END IF;
+
+  -- Provenance view and forecast helper are readable by the restricted app role.
+  SELECT count(*) INTO v_cnt FROM public.v_reporting_lot_timestamp_provenance WHERE lot_nocopk = v_lot_id;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'Unprivileged role provenance view query failed (count=%)', v_cnt;
+  END IF;
+  IF public.mp_lot_milestone_is_reliable_for_forecast(v_lot_id, 'fruiting_to_first_harvest') <> false THEN
+    RAISE EXCEPTION 'Expected unknown fruiting start to be unreliable via unprivileged role';
+  END IF;
+
+  -- Direct table reads/writes on policy and correction tables must be denied.
+  v_blocked := false;
+  BEGIN
+    PERFORM 1 FROM public.mp_lot_lifecycle_state_corrections LIMIT 1;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Unprivileged role must not directly read mp_lot_lifecycle_state_corrections';
+  END IF;
+
+  v_blocked := false;
+  BEGIN
+    INSERT INTO public.mp_reconciliation_location_state_policies (location_id, expected_status)
+    VALUES (v_loc_id, 'Colonizing');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Unprivileged role must not directly write mp_reconciliation_location_state_policies';
+  END IF;
+
+  -- Owner-only seeder must be denied.
+  v_blocked := false;
+  BEGIN
+    PERFORM public.mp_reconciliation_location_state_seed_defaults('unpriv-attempt');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Unprivileged role must not execute mp_reconciliation_location_state_seed_defaults';
+  END IF;
+
+  -- Policy write through RPC still enforces settings.write permission.
+  BEGIN
+    PERFORM public.mp_reconciliation_location_state_set(v_loc_id, 'Colonizing', true, 'recon.role.op@example.test', 'denied');
+    RAISE EXCEPTION 'Non-admin operator must not modify location policy via RPC';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT ILIKE '%not authorized%' THEN
+      RAISE EXCEPTION 'Unexpected non-admin RPC policy error: %', SQLERRM;
+    END IF;
+  END;
+
+  v_res := public.mp_reconciliation_location_state_set(v_loc_id, 'Colonizing', true, 'recon.role.admin@example.test', 'allowed');
+  IF COALESCE((v_res ->> 'changed')::boolean, false) <> true THEN
+    RAISE EXCEPTION 'Authorized admin operator policy update via restricted role failed: %', v_res;
+  END IF;
+
+  RAISE NOTICE '110_lifecycle_state_reconciliation.sql restricted-role suite passed.';
+END
+$test_110_as_unpriv$;
+RESET ROLE;
 
 ROLLBACK;

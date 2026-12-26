@@ -301,6 +301,32 @@ RootedOps enables them; its `docs/operations/commerce.md` has the steps.
 To roll back, turn cash orders off in RootedOps, finish the released orders, then restore the previous Appsmith export.
 Keep the migration and its records.
 
+### Lifecycle state reconciliation (110)
+
+`110_lifecycle_state_reconciliation.sql` requires `008_lot_actions`, `025_inventory_reconciliation_lots`,
+`036_reporting_lifecycle`, and `108_application_settings`. It adds the per-location expected-state policy table
+(`public.mp_reconciliation_location_state_policies`), append-only policy and correction audit tables
+(`public.mp_reconciliation_location_state_policy_history`, `public.mp_lot_lifecycle_state_corrections`), the shared
+evaluation/correction RPCs (`mp_lot_evaluate_state_discrepancy`, `mp_lot_correct_lifecycle_state`), the
+`reconciliation.location_state_check_enabled` setting in `public.application_settings`, and the forecasting
+timestamp-provenance contract (`public.v_reporting_lot_timestamp_provenance`,
+`mp_lot_milestone_is_reliable_for_forecast`).
+
+Initial canonical mappings (`Dark Room → Colonizing`, `Fruiting Chamber → Fruiting`, `Fridge → Fridge`) are seeded
+idempotently by `locations.nocopk` and never overwrite administrator overrides, disables, or deletions on repeated
+execution. All sensitive tables and `SECURITY DEFINER` functions revoke `PUBLIC` access.
+
+If Appsmith's `mushroomprocess-postgres` datasource connects as a dedicated non-owner PostgreSQL role, apply the
+least-privilege grants as the database owner after running `scripts/deploy_latest_migrations.sh`:
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -v app_role=<appsmith_pg_role> -f schema/pgsql/ops/lifecycle_state_reconciliation_role_grants.sql
+```
+
+Import the matching canonical `appsmith/MushroomProcess.json` export after the migration. The migration is forward-only:
+to roll back the UI, restore the previous Appsmith export; the policy, provenance, and audit objects can remain safely.
+A dedicated location-policy editor grid in **Administration → Settings** is tracked separately in issue `#210`.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
