@@ -121,8 +121,38 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     await hp.waitForTimeout(1500);
 
     // Harvest QR lookup of Colonizing lot -> prompts correction -> confirms -> activates QR context
+    hp.on('response', async r => {
+      if (/\/api\/v1\/actions\/execute/.test(r.url())) {
+        try {
+          const j = await r.json();
+          const d = j?.data || {};
+          console.log('  [Harvest exec]', r.status(), d.statusCode, 'ok=' + d.isExecutionSuccess, 'body=' + JSON.stringify(d.body).slice(0, 220));
+        } catch {}
+      }
+    });
+    hp.on('console', m => {
+      if (m.type() !== 'error') console.log('  [Harvest qr-console ' + m.type() + '] ' + m.text().slice(0, 250));
+    });
     await hfillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
+    const btnInfo = await HB('btnQrLookup').evaluate(el => ({
+      tag: el.tagName, disabled: el.disabled, cls: el.className, text: el.innerText, aria: el.getAttribute('aria-disabled')
+    }));
+    const inpVal = await HW('inpQrCode').locator('input').first().inputValue();
+    console.log('  [Harvest QR pre-click] inp=' + inpVal + ' btn=' + JSON.stringify(btnInfo));
     await hpress('btnQrLookup');
+    await hp.waitForTimeout(2000);
+    await hsnap('harvest-qr-after-click');
+    const toastText = await hp.locator('[role="alert"], .ads-v2-toast, .Toastify__toast, .bp3-toast, [data-testid*="toast"]').allInnerTexts().catch(() => []);
+    console.log('  [Harvest QR post-click 2s] inp=' + await HW('inpQrCode').locator('input').first().inputValue() + ' txtQr=' + await htext('txtQrContext') + ' toasts=' + JSON.stringify(toastText));
+    if (!await hvisible('txtStateCorrectionPrompt')) {
+      console.log('  [Harvest QR] modal not open yet; pressing Enter in inpQrCode as diagnostic...');
+      await HW('inpQrCode').locator('input').first().focus();
+      await hp.keyboard.press('Enter');
+      await hp.waitForTimeout(2000);
+      await hsnap('harvest-qr-after-enter');
+      const toastText2 = await hp.locator('[role="alert"], .ads-v2-toast, .Toastify__toast, .bp3-toast, [data-testid*="toast"]').allInnerTexts().catch(() => []);
+      console.log('  [Harvest QR post-enter 2s] inp=' + await HW('inpQrCode').locator('input').first().inputValue() + ' txtQr=' + await htext('txtQrContext') + ' toasts=' + JSON.stringify(toastText2));
+    }
     await huntil(async () => await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await htext('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
     await hpress('btnStateCorrectionConfirm');
     await huntil(async () => !await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR/.test(await htext('txtQrContext')), 'harvest QR context activated after correction');
