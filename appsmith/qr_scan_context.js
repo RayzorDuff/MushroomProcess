@@ -259,6 +259,15 @@ function evaluateScanForInterface(interfaceKey, record, configuredOverride) {
       };
     }
     if (normStatus !== "fruiting") {
+      if (normStatus === "colonizing" && strainId) {
+        return {
+          ok: false,
+          needsStateCorrection: true,
+          recommendedStatus: "Fruiting",
+          currentStatus: record.status || "Colonizing",
+          error: `${label} is still recorded as ${record.status || "Colonizing"}; confirm changing its state to Fruiting before harvesting.`,
+        };
+      }
       return {
         ok: false,
         error: `${label} has status ${record.status || "(blank)"}; Harvest requires a currently Fruiting lot.`,

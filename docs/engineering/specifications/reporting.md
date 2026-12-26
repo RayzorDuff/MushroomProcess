@@ -8,6 +8,17 @@ The current Reporting page has three supported modes: Lifecycle Trace, Cohort an
 
 `v_reporting_lot_lineage` exposes explicit adjacent source/parent, grain/substrate and resulting Product relationships, including Product-to-returned-Lot edges. Do not infer ancestry from equal strain, Item or date. Timeline detail works for canonical rows without an Event ID. The UI is adjacent traversal, not a promised radial full-lineage visualization.
 
+## Lifecycle timestamp provenance and forecasting eligibility (migration 110)
+
+State corrections recorded through `mp_lot_correct_lifecycle_state` separate **correction discovery time** (`corrected_at`, `LifecycleStateCorrected.timestamp`) from **actual biological transition time** (`actual_transition_at`, `actual_transition_time_known`). When the actual transition date is unknown, `lots.beganfruiting_at` is left untouched and no `FullyColonized` or `FruitingStart` event is emitted; `v_reporting_lot_lifecycle` also defensively ignores any milestone event flagged `actual_transition_time_known = false` or `timestamp_provenance = 'correction_discovery_unknown_actual'` and appends explicit `quality_flags` (`lifecycle_state_corrected_unknown_fruiting_start`, `lifecycle_state_corrected_unknown_fully_colonized`, `lifecycle_state_corrected_unknown_transition_time`).
+
+`public.v_reporting_lot_timestamp_provenance` (plus `public.mp_lot_milestone_is_reliable_for_forecast(lot_nocopk, duration_kind)`) provides the canonical contract for `#90` historical forecasting and `#87` reporting consumers:
+
+- Classifies each milestone timestamp (`inoculated`, `spawned`, `fully_colonized`, `fruiting_start`, `first_harvest`) as `recorded`, `verified_correction`, `unknown_after_correction`, or `missing`.
+- Computes `days_inoculation_to_fully_colonized`, `days_spawn_to_fully_colonized`, `days_spawn_to_fruiting`, `days_fruiting_to_first_harvest`, and `days_in_fruiting` strictly from reliable actual endpoints (`NULL` whenever an endpoint is missing or unknown after correction).
+- Exposes granular per-duration reliability flags (`inoculation_to_colonization_reliable`, `spawn_to_colonization_reliable`, `spawn_to_fruiting_reliable`, `fruiting_to_first_harvest_reliable`) and explicit exclusion reasons alongside `yield_measurements_available`, so an unknown `fruiting_start_at` excludes only fruiting-dependent durations (`spawn_to_fruiting`, `fruiting_to_first_harvest`) while preserving valid colonization durations and harvest yield observations on the same lot.
+- **Historical data limitations**: Pre-migration 110 historical records that were previously corrected via manual `mp_lots_move` calls cannot retroactively distinguish whether an older `beganfruiting_at` or `FruitingStart` timestamp was recorded on-time or late; migration 110 does not perform bulk historical rewrites and preserves all existing historical timestamps unchanged.
+
 ## Shared cohort population
 
 `mp_reporting_cohort(...)` is the single membership boundary, based on `v_reporting_cohort_lifecycle` and normalized dimension options. All cohort KPIs/charts/tables must share the same parameters. Supported date bases cover record creation, lifecycle start, receipt, processing, inoculation, full colonization, spawning, fruiting start, first/last harvest, contamination and terminal state. Ranges are inclusive lower/exclusive upper; invalid bases or reversed/empty ranges fail. Blank text filters are unfiltered; dimensions use exact case-insensitive equality and individual grain/substrate edges, never array-rendering substrings.

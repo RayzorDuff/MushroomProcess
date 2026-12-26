@@ -34,3 +34,46 @@ The database retains the entered-by identity snapshot and links the shared opera
 - **Save, reset, and change history**: Saving and **Reset to Default** write through validated PostgreSQL functions (`mp_settings_admin_action` → `mp_setting_set` / `mp_setting_reset`) with optimistic version checks (`expected_version`) so concurrent edits never silently overwrite each other. Every change appends an immutable record to `public.application_setting_history` with old value, new value, timestamp, normalized operator identity, and optional reason.
 - **Write authorization**: Viewing settings does not grant write access. Write and reset operations are enforced at the PostgreSQL API boundary by `public.mp_setting_has_permission(operator, 'settings.write')` (fail-closed by default). Until full RBAC lands, the database owner grants or revokes `settings.write` via `public.mp_setting_grant_admin('<operator_email>', '<granted_by>', '<note>')` and `public.mp_setting_revoke_admin('<operator_email>')`; deactivating a linked `personnel_review_subjects` row immediately revokes write access.
 - **Secrets and local configuration boundary**: Never store API tokens, passwords, private keys, provider credentials, or machine-local printer/path `.env` variables in application settings.
+
+### Configure inventory reconciliation location-to-state mappings
+
+Location-based lifecycle state checks during **Inventory - Reconcile** are controlled by:
+
+1. Global switch `reconciliation.location_state_check_enabled` (`Inventory Reconciliation` group in **Administration → Settings**, default `true`, `implemented`).
+2. Per-location mappings in `public.mp_reconciliation_location_state_policies` keyed by canonical `public.locations(nocopk)` (at most one mapping per physical location, with append-only audit history in `public.mp_reconciliation_location_state_policy_history`).
+
+Initial seeded mappings (seeded idempotently without overwriting administrator overrides or deletions):
+
+| Canonical location | Expected lifecycle state |
+| --- | --- |
+| `Dark Room` | `Colonizing` |
+| `Fruiting Chamber` | `Fruiting` |
+| `Fridge` | `Fridge` |
+
+Locations without an enabled mapping retain existing reconciliation behavior without state prompts. Because `public.locations` is currently flat (no parent-child hierarchy), every mapped location requires its own explicit `location_id` row (`inheritance_mode = 'exact_location_only'`).
+
+Until a dedicated location-mapping editor table is added to **Administration → Settings**, an administrator with `settings.write` permission can inspect, add, edit, disable, or remove mappings directly through the canonical PostgreSQL API (changes take effect immediately for future reconciliation checks and never rewrite historical events or existing lots):
+
+```sql
+-- List current mappings and available non-terminal locations:
+SELECT public.mp_reconciliation_location_state_list(true, true);
+
+-- Add or update a fourth location (e.g., Fruiting Chamber (Trailer)) by canonical location_id:
+SELECT public.mp_reconciliation_location_state_admin_action(jsonb_build_object(
+  'action', 'upsert',
+  'location_id', (SELECT nocopk FROM public.locations WHERE name = 'Fruiting Chamber (Trailer)' LIMIT 1),
+  'expected_status', 'Fruiting',
+  'enabled', true,
+  'operator', 'admin@example.com',
+  'reason', 'Enable fruiting state check for trailer chamber'
+));
+
+-- Disable or delete a mapping:
+SELECT public.mp_reconciliation_location_state_admin_action(jsonb_build_object(
+  'action', 'disable',
+  'location_id', 25,
+  'expected_version', 1,
+  'operator', 'admin@example.com',
+  'reason', 'Temporarily pause state check during reorganization'
+));
+```

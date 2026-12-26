@@ -74,7 +74,10 @@ class HarvestAppsmithTests(unittest.TestCase):
     def test_no_widget_overlap_on_harvest_page(self):
         for state in STATES:
             root = self.page[state]['layouts'][0]['dsl']
-            children = [w for w in root['children'] if w['widgetName'] != 'navMainNavigation']
+            children = [
+                w for w in root['children']
+                if w.get('type') != 'MODAL_WIDGET' and w['widgetName'] != 'navMainNavigation'
+            ]
             for i, a in enumerate(children):
                 for b in children[i + 1:]:
                     apart = (

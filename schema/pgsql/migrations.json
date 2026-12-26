@@ -792,6 +792,19 @@
       ]
     },
     {
+      "id": "110_lifecycle_state_reconciliation",
+      "kind": "migration",
+      "path": "schema/pgsql/110_lifecycle_state_reconciliation.sql",
+      "sha256": "63fdf69ae51436edee2ea77a4cc85401f6e5874faaf8b021e4f22c003a64cc60",
+      "released": false,
+      "requires": [
+        "008_lot_actions",
+        "025_inventory_reconciliation_lots",
+        "036_reporting_lifecycle",
+        "108_application_settings"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",

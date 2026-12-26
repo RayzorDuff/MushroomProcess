@@ -182,5 +182,42 @@ jobs:
           test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/108_application_settings.sql)" = "pending"
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/108_application_settings.sql
           test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/108_application_settings.sql)" = "applied"
+          # Verify 110 repeat execution preserves administrator location policy overrides and least-privilege grants apply cleanly.
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -v app_role=mp_settings_ci_app -f schema/pgsql/ops/lifecycle_state_reconciliation_role_grants.sql
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_grant_admin('ci.recon110@example.test', 'ci', '110 repeat check');"
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "INSERT INTO public.locations (name, active, type) SELECT 'Fruiting Chamber', true, 'Production' WHERE NOT EXISTS (SELECT 1 FROM public.locations WHERE lower(btrim(name)) = 'fruiting chamber');"
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/110_lifecycle_state_reconciliation.sql
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "SELECT public.mp_reconciliation_location_state_admin_action(jsonb_build_object('action','disable','location_id',(SELECT nocopk FROM public.locations WHERE lower(btrim(name))='fruiting chamber' ORDER BY nocopk LIMIT 1),'operator','ci.recon110@example.test','reason','preserve across rerun'));"
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/110_lifecycle_state_reconciliation.sql
+          test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -c "SELECT (public.mp_reconciliation_location_state_get((SELECT nocopk FROM public.locations WHERE lower(btrim(name))='fruiting chamber' ORDER BY nocopk LIMIT 1)) ->> 'enabled')")" = "false"
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "SELECT public.mp_reconciliation_location_state_admin_action(jsonb_build_object('action','enable','location_id',(SELECT nocopk FROM public.locations WHERE lower(btrim(name))='fruiting chamber' ORDER BY nocopk LIMIT 1),'operator','ci.recon110@example.test','reason','restore after repeat check'));"
+          test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/110_lifecycle_state_reconciliation.sql)" = "applied"
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
           dropdb mp_settings_fresh
           psql -X -v ON_ERROR_STOP=1 -c "DROP ROLE mp_settings_ci_app;"
+      - name: Verify partial-subset forward upgrade (106 -> 107..110, 108 -> 109..110, 109 -> 110)
+        env:
+          MP_DOCKER_DIRECT: '1'
+        run: |
+          set -euo pipefail
+          for stop_at in 106_catalog_storefront_details 108_application_settings 109_cash_orders; do
+            db="mp_partial_${stop_at%%_*}"
+            createdb "$db"
+            while IFS= read -r rel; do
+              psql -X -q -d "$db" -v ON_ERROR_STOP=1 -f "$rel"
+              if [[ "$rel" == "schema/pgsql/${stop_at}.sql" ]]; then
+                break
+              fi
+            done < <(python3 scripts/migration_manifest.py plan rebuild)
+            args=(--container '${{ job.services.postgres.id }}' --database "$db" --user commerce_test --skip-verify)
+            bash scripts/deploy_latest_migrations.sh "${args[@]}" --dry-run
+            bash scripts/deploy_latest_migrations.sh "${args[@]}"
+            bash scripts/deploy_latest_migrations.sh "${args[@]}" | tee "/tmp/mp-partial-${stop_at}.log"
+            grep -E 'DEPLOY_LATEST_MIGRATIONS_OK: .* applied=0 ' "/tmp/mp-partial-${stop_at}.log"
+            for m in 107_harvest_multiple_lots 108_application_settings 109_cash_orders 110_lifecycle_state_reconciliation; do
+              test "$(psql -X -d "$db" -At -v ON_ERROR_STOP=1 -f "schema/pgsql/operations/upgrade_checks/${m}.sql")" = "applied"
+            done
+            psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/109_cash_orders.sql
+            psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
+            dropdb "$db"
+          done

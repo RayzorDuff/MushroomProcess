@@ -936,6 +936,15 @@ def build_qr_js_source(page_name, spec):
         return {{ ok: false, error: `${{label}} is terminal/unavailable (${{record.status || "retired"}}) and cannot be harvested.` }};
       }}
       if (normStatus !== "fruiting") {{
+        if (normStatus === "colonizing" && strainId) {{
+          return {{
+            ok: false,
+            needsStateCorrection: true,
+            recommendedStatus: "Fruiting",
+            currentStatus: record.status || "Colonizing",
+            error: `${{label}} is still recorded as ${{record.status || "Colonizing"}}; confirm changing its state to Fruiting before harvesting.`,
+          }};
+        }}
         return {{ ok: false, error: `${{label}} has status ${{record.status || "(blank)"}}; Harvest requires a currently Fruiting lot.` }};
       }}
       if (!strainId) {{
@@ -1143,6 +1152,10 @@ def build_qr_js_source(page_name, spec):
 
       const evaluation = this.evaluateRecord(resolved[0]);
       if (!evaluation.ok) {{
+        if ("{iface}" === "harvest" && evaluation.needsStateCorrection === true && typeof LotsHarvest !== "undefined" && typeof LotsHarvest.promptStateCorrectionForQr === "function") {{
+          await LotsHarvest.promptStateCorrectionForQr(resolved[0], code);
+          return null;
+        }}
         await storeValue("{prefix}_qr_error", evaluation.error);
         showAlert(evaluation.error, "warning");
         return null;
@@ -1193,6 +1206,41 @@ def build_qr_js_source(page_name, spec):
         await storeValue("{prefix}_qr_processing_at", 0);
       }}
     }}
+  }},
+
+  async completeAfterStateCorrection(code, savedForm) {{
+    const resolved = await qQrResolveRecord.run({{ code }});
+    if (!Array.isArray(resolved) || resolved.length !== 1) {{
+      const msg = `Could not refresh ${{code}} after state correction.`;
+      await storeValue("{prefix}_qr_error", msg);
+      showAlert(msg, "error");
+      return null;
+    }}
+    const evaluation = this.evaluateRecord(resolved[0]);
+    if (!evaluation.ok) {{
+      await storeValue("{prefix}_qr_error", evaluation.error);
+      showAlert(evaluation.error, "warning");
+      return null;
+    }}
+    const ctx = evaluation.context;
+    const candidates = await qQrCandidates.run({{ contextJson: JSON.stringify(ctx) }});
+    await storeValue("{prefix}_qr_context", ctx);
+    await storeValue("{prefix}_qr_error", "");
+    await resetWidget("{table}", false);
+    const idx = this.findRowIndex(candidates || [], ctx.scanned_kind, ctx.scanned_nocopk);
+    if (idx >= 0) {{
+      if ({multi_select}) {{
+        await {table}.setSelectedRowIndices([idx]);
+      }} else if (typeof {table}.setSelectedRowIndex === "function") {{
+        await {table}.setSelectedRowIndex(idx);
+      }} else {{
+        await {table}.setSelectedRowIndices([idx]);
+      }}
+    }}
+    if ("{iface}" === "harvest" && typeof LotsHarvest !== "undefined" && typeof LotsHarvest.onSelectionChanged === "function") {{
+      await LotsHarvest.onSelectionChanged([ctx.scanned_nocopk], {{ preserveForm: true, savedForm }});
+    }}
+    return ctx;
   }},
 
   async clearSilently() {{

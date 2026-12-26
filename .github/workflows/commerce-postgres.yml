@@ -92,6 +92,22 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/107_harvest_multiple_lots.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/108_application_settings.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/109_cash_orders.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
+      - name: Validate #208 prepared lifecycle state reconciliation SQL queries
+        run: |
+          python3 - <<'PYSQL'
+          import json, re, subprocess
+          app = json.load(open('appsmith/MushroomProcess.json'))
+          actions = {a['id']: a['publishedAction']['actionConfiguration']['body'] for a in app['actionList']}
+          for aid, repl in (
+              ('Inventory - Reconcile_qReconLocationPolicy', '1'),
+              ('Inventory - Reconcile_qReconEvaluateLotState', '1'),
+              ('Harvest_qHarvestEvaluateLotState', '1'),
+          ):
+              sql = re.sub(r'\{\{.*?\}\}', repl, actions[aid], flags=re.S)
+              subprocess.run(['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', sql], check=True)
+          print('Validated prepared #208 read-only SQL queries against PostgreSQL 16')
+          PYSQL
       - name: Validate #204 prepared QR lookup and candidate SQL queries
         run: |
           python3 - <<'PYSQL'
@@ -115,6 +131,7 @@ jobs:
           PYSQL
       - run: python3 schema/pgsql/tests/107_harvest_multiple_lots_concurrency.py
       - run: python3 schema/pgsql/tests/108_application_settings_concurrency.py
+      - run: python3 schema/pgsql/tests/110_lifecycle_state_reconciliation_concurrency.py
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js
@@ -150,6 +167,9 @@ jobs:
       - run: node appsmith/admin_settings_smoke.js
       - run: python3 -m unittest discover -s scripts/tests -p 'test_admin_settings_appsmith.py' -v
       - run: python3 scripts/render_admin_settings.py --output /tmp/admin-settings.json && cmp appsmith/MushroomProcess.json /tmp/admin-settings.json
+      - run: node appsmith/lifecycle_state_reconciliation_smoke.js
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_reconciliation_appsmith.py' -v
+      - run: python3 scripts/render_reconciliation_page.py --output /tmp/reconciliation-page.json && cmp appsmith/MushroomProcess.json /tmp/reconciliation-page.json
 
   ecwid-standalone:
     runs-on: ubuntu-latest
