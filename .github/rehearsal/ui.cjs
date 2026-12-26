@@ -74,48 +74,67 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     await snap('recon-after-confirm-and-decline');
 
     // 3. Harvest lifecycle correction (manual + QR) & multi-lot harvest (#102, #204, #208)
-    watch(page, 'Harvest');
-    await page.goto(url('Harvest')); await W('tblLots').waitFor({timeout: 90000}); await page.waitForTimeout(3000);
-    await until(async () => await W('tblLots').getByText('LOT-REH-HARV1', {exact: true}).count() > 0, 'harvest lists synthetic lots');
-    await fillIn('inpHarvestWeightG', '320');
-    await fillIn('inpHarvestNotes', 'Combined rehearsal batch');
-    await clickTableCell('tblLots', 'LOT-REH-HARV1');
-    await until(async () => await visible('txtStateCorrectionPrompt') && /LOT-REH-HARV1.*Colonizing.*Fruiting/i.test(await text('txtStateCorrectionPrompt')), 'harvest manual selection prompts for Colonizing lot');
-    await snap('harvest-state-modal');
-    await press('btnStateCorrectionConfirm');
-    await until(async () => !await visible('txtStateCorrectionPrompt') && await W('inpHarvestWeightG').locator('input').first().inputValue() === '320', 'harvest correction closed modal and preserved entered weight');
-    need(await W('inpHarvestNotes').locator('input,textarea').first().inputValue() === 'Combined rehearsal batch', 'harvest correction preserved entered notes');
+    const harvestTab = await ctx.newPage();
+    watch(harvestTab, 'Harvest');
+    harvestTab.on('console', m => { if (m.type() === 'error' || /error|exception|uncaught|failed/i.test(m.text())) console.log('  [Harvest console ' + m.type() + '] ' + m.text().slice(0, 300)); });
+    harvestTab.on('pageerror', e => console.log('  [Harvest pageerror] ' + e.message.slice(0, 300)));
+    harvestTab.on('response', r => { if (r.status() >= 400) console.log('  [Harvest HTTP ' + r.status() + '] ' + r.url()); });
+    await page.close();
+    const hp = harvestTab;
+    const HW = n => hp.locator(`[data-widgetname-cy="${n}"]`), HB = n => HW(n).locator('button').first();
+    const htext = async n => (await HW(n).count()) ? (await HW(n).innerText().catch(() => '')).replace(/\s+/g, ' ').trim() : '';
+    const hsnap = n => hp.screenshot({path: `${out}/${String(++shot).padStart(2, '0')}-${n}.png`});
+    const huntil = async (f, what, ms = 40000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await f().catch(() => false)) return need(true, what); await hp.waitForTimeout(400); } await hsnap('timeout'); need(false, what); };
+    const hpress = async (n, count = 1) => { await HB(n).scrollIntoViewIfNeeded(); const b = await HB(n).boundingBox(); await hp.mouse.click(b.x + b.width / 2, b.y + b.height / 2, {clickCount: count, delay: 30}); };
+    const hvisible = async n => (await HW(n).count()) > 0 && await HW(n).first().isVisible();
+    const hfillIn = async (n, v) => { const i = HW(n).locator('input,textarea').first(); await i.scrollIntoViewIfNeeded(); await i.fill(v); await hp.keyboard.press('Tab'); await hp.waitForTimeout(600); };
+    const hclickTableCell = async (tbl, label) => { const c = HW(tbl).getByText(label, {exact: true}).first(); await c.scrollIntoViewIfNeeded(); const b = await c.boundingBox(); await hp.mouse.click(b.x + 4, b.y + b.height / 2); };
+
+    await hp.goto(url('Harvest')); await HW('tblLots').waitFor({timeout: 90000}); await hp.waitForTimeout(4000);
+    if (/\{\{/.test(await htext('txtHarvestContent'))) {
+      console.log('  [Harvest] raw mustache seen on first load, reloading once...');
+      await hp.reload(); await HW('tblLots').waitFor({timeout: 90000}); await hp.waitForTimeout(4000);
+    }
+    await huntil(async () => await HW('tblLots').getByText('LOT-REH-HARV1', {exact: true}).count() > 0, 'harvest lists synthetic lots');
+    await hfillIn('inpHarvestWeightG', '320');
+    await hfillIn('inpHarvestNotes', 'Combined rehearsal batch');
+    await hclickTableCell('tblLots', 'LOT-REH-HARV1');
+    await huntil(async () => await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARV1.*Colonizing.*Fruiting/i.test(await htext('txtStateCorrectionPrompt')), 'harvest manual selection prompts for Colonizing lot');
+    await hsnap('harvest-state-modal');
+    await hpress('btnStateCorrectionConfirm');
+    await huntil(async () => !await hvisible('txtStateCorrectionPrompt') && await HW('inpHarvestWeightG').locator('input').first().inputValue() === '320', 'harvest correction closed modal and preserved entered weight');
+    need(await HW('inpHarvestNotes').locator('input,textarea').first().inputValue() === 'Combined rehearsal batch', 'harvest correction preserved entered notes');
 
     // Add second fruiting lot of same strain for multi-lot harvest submission
-    await clickTableCell('tblLots', 'LOT-REH-HARV2');
-    await until(async () => /Harvest 2 Lots/.test(await text('btnSubmitHarvestLot')) && !await B('btnSubmitHarvestLot').isDisabled(), 'multi-lot harvest ready for 2 lots');
-    await snap('harvest-multi-lot-ready');
-    await press('btnSubmitHarvestLot');
-    await until(async () => await W('inpHarvestWeightG').locator('input').first().inputValue() === '', 'multi-lot harvest submitted and reset form');
+    await hclickTableCell('tblLots', 'LOT-REH-HARV2');
+    await huntil(async () => /Harvest 2 Lots/.test(await htext('btnSubmitHarvestLot')) && !await HB('btnSubmitHarvestLot').isDisabled(), 'multi-lot harvest ready for 2 lots');
+    await hsnap('harvest-multi-lot-ready');
+    await hpress('btnSubmitHarvestLot');
+    await huntil(async () => await HW('inpHarvestWeightG').locator('input').first().inputValue() === '', 'multi-lot harvest submitted and reset form');
 
     // Harvest QR lookup of Colonizing lot -> prompts correction -> confirms -> activates QR context
-    await fillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
-    await press('btnQrLookup');
-    await until(async () => await visible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await text('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
-    await press('btnStateCorrectionConfirm');
-    await until(async () => !await visible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR/.test(await text('txtQrContext')), 'harvest QR context activated after correction');
-    await snap('harvest-qr-after-correction');
+    await hfillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
+    await hpress('btnQrLookup');
+    await huntil(async () => await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await htext('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
+    await hpress('btnStateCorrectionConfirm');
+    await huntil(async () => !await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR/.test(await htext('txtQrContext')), 'harvest QR context activated after correction');
+    await hsnap('harvest-qr-after-correction');
 
     // 4. Administration -> Settings read, authorized write, audit history (#91 / 108)
-    watch(page, 'Settings');
-    await page.goto(url('Settings')); await W('tblSettings').waitFor({timeout: 90000}); await page.waitForTimeout(3000);
-    await fillIn('inpSettingsSearch', 'reconciliation.location_state_check_enabled');
-    await until(async () => await W('tblSettings').getByText('reconciliation.location_state_check_enabled', {exact: true}).count() > 0, 'settings lists migration 110 reconciliation setting');
-    await fillIn('inpSettingsSearch', 'forecasting.history_window_days');
-    await until(async () => await W('tblSettings').getByText('forecasting.history_window_days', {exact: true}).count() > 0, 'settings lists forecasting.history_window_days');
-    await clickTableCell('tblSettings', 'forecasting.history_window_days');
-    await until(async () => /forecasting\.history_window_days/.test(await text('txtSelectedHeading')), 'settings selected forecasting.history_window_days');
-    await fillIn('inpEditNumber', '120');
-    await fillIn('inpChangeReason', 'Rehearsal settings edit');
-    await until(async () => !await B('btnSaveSetting').isDisabled(), 'save setting enabled for authorized admin');
-    await press('btnSaveSetting');
-    await until(async () => await W('tblSettingHistory').getByText('Rehearsal settings edit', {exact: true}).count() > 0, 'settings save persisted and appeared in audit history');
-    await snap('settings-saved');
+    watch(hp, 'Settings');
+    await hp.goto(url('Settings')); await HW('tblSettings').waitFor({timeout: 90000}); await hp.waitForTimeout(3000);
+    await hfillIn('inpSettingsSearch', 'reconciliation.location_state_check_enabled');
+    await huntil(async () => await HW('tblSettings').getByText('reconciliation.location_state_check_enabled', {exact: true}).count() > 0, 'settings lists migration 110 reconciliation setting');
+    await hfillIn('inpSettingsSearch', 'forecasting.history_window_days');
+    await huntil(async () => await HW('tblSettings').getByText('forecasting.history_window_days', {exact: true}).count() > 0, 'settings lists forecasting.history_window_days');
+    await hclickTableCell('tblSettings', 'forecasting.history_window_days');
+    await huntil(async () => /forecasting\.history_window_days/.test(await htext('txtSelectedHeading')), 'settings selected forecasting.history_window_days');
+    await hfillIn('inpEditNumber', '120');
+    await hfillIn('inpChangeReason', 'Rehearsal settings edit');
+    await huntil(async () => !await HB('btnSaveSetting').isDisabled(), 'save setting enabled for authorized admin');
+    await hpress('btnSaveSetting');
+    await huntil(async () => await HW('tblSettingHistory').getByText('Rehearsal settings edit', {exact: true}).count() > 0, 'settings save persisted and appeared in audit history');
+    await hsnap('settings-saved');
 
     // 5. Open all remaining pages & verify 6 QR-enabled pages render QR controls without console errors
     const visited = new Set(['Fulfillment', 'Inventory - Reconcile', 'Harvest', 'Settings']);
