@@ -38,12 +38,12 @@ deploy --dry-run > "$OUT/migrations-before" 2>&1; deploy > "$OUT/migrations-appl
 grep -h PLAN_OK "$OUT"/migrations-{before,after}
 # Grant least-privilege 107/108/109/110 APIs to the non-owner Appsmith role.
 sql <<'SQL'
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.mp_harvest_batches, public.mp_harvest_batch_lots TO ro320_app;
+GRANT SELECT, INSERT ON TABLE public.mp_harvest_batches, public.mp_harvest_batch_lots TO ro320_app;
 GRANT USAGE ON SEQUENCE public.mp_harvest_batches_batch_id_seq TO ro320_app;
 GRANT EXECUTE ON FUNCTION
   public.mp_lot_next_harvest_flush_no(bigint),
   public.mp_lots_harvest_allocate_weights(numeric, integer),
-  public.mp_lots_harvest_preview(bigint[]),
+  public.mp_lots_harvest_preview(bigint[], numeric, integer, integer),
   public.mp_lots_harvest_create_tray_products_batch(jsonb)
 TO ro320_app;
 SQL
