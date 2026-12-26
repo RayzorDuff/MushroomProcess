@@ -703,7 +703,7 @@
       "kind": "migration",
       "path": "schema/pgsql/101_generated_id_collisions.sql",
       "sha256": "bf19f595c72e0395d3e501b00030d97ee440fdc86b98234daac78450f56ed683",
-      "released": false,
+      "released": true,
       "requires": [
         "099_catalog_automatic_processing"
       ]
@@ -713,7 +713,7 @@
       "kind": "migration",
       "path": "schema/pgsql/102_manual_shipment_correction.sql",
       "sha256": "72a2da25b4cbbe4a2d4bd1e8a55c81a5dc11e2ebb91b0fcc60ae88c4d24ced42",
-      "released": false,
+      "released": true,
       "requires": [
         "101_generated_id_collisions"
       ]
@@ -723,7 +723,7 @@
       "kind": "migration",
       "path": "schema/pgsql/103_order_completion.sql",
       "sha256": "0b0bd505f1d72a247ae87a23b58651b5a9e0137ff82857e6fe419b553425c6c7",
-      "released": false,
+      "released": true,
       "requires": [
         "102_manual_shipment_correction"
       ]
@@ -733,7 +733,7 @@
       "kind": "migration",
       "path": "schema/pgsql/104_stock_publisher.sql",
       "sha256": "de2014d2fd59d620deff34d62c8947cbf05f783573f8bb26392b1a9f55ff5246",
-      "released": false,
+      "released": true,
       "requires": [
         "103_order_completion"
       ]
@@ -743,7 +743,7 @@
       "kind": "migration",
       "path": "schema/pgsql/105_publish_and_activate.sql",
       "sha256": "578aeedcb49ee9a881ed7ac69fa66f0c168d1da125d333ad7867edbf38e8af74",
-      "released": false,
+      "released": true,
       "requires": [
         "104_stock_publisher"
       ]
@@ -753,7 +753,7 @@
       "kind": "migration",
       "path": "schema/pgsql/106_catalog_storefront_details.sql",
       "sha256": "08e0d957e8441d9c2a6a9e9d8901159b3123599be88582a14d3a317097ce93c7",
-      "released": false,
+      "released": true,
       "requires": [
         "105_publish_and_activate"
       ]
