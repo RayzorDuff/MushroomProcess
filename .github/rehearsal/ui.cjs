@@ -106,8 +106,12 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     need(await HW('inpHarvestNotes').locator('input,textarea').first().inputValue() === 'Combined rehearsal batch', 'harvest correction preserved entered notes');
 
     // Add second fruiting lot of same strain for multi-lot harvest submission
+    // (Adding a second lot intentionally resets the weight form for multi-lot safety; enter batch weight after selecting both.)
     await hclickTableCell('tblLots', 'LOT-REH-HARV2');
-    await huntil(async () => /Harvest 2 Lots/.test(await htext('btnSubmitHarvestLot')) && !await HB('btnSubmitHarvestLot').isDisabled(), 'multi-lot harvest ready for 2 lots');
+    await huntil(async () => /Harvest 2 Lots/.test(await htext('btnSubmitHarvestLot')), 'multi-lot harvest selected 2 lots');
+    await hfillIn('inpHarvestWeightG', '320');
+    await hfillIn('inpHarvestNotes', 'Combined multi-lot rehearsal batch');
+    await huntil(async () => !await HB('btnSubmitHarvestLot').isDisabled(), 'multi-lot harvest ready for 2 lots');
     await hsnap('harvest-multi-lot-ready');
     await hpress('btnSubmitHarvestLot');
     await huntil(async () => await HW('inpHarvestWeightG').locator('input').first().inputValue() === '', 'multi-lot harvest submitted and reset form');

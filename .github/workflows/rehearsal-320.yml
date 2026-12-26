@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: {ref: 773eee550b1f1e024d22e44ae9cbcf7275ca8861, path: merged}
+        with: {ref: bf0441dd41300c0ab5d92611ec1948676224e566, path: merged}
       - name: Images and browser
         run: |
           mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null
