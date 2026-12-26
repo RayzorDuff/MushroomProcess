@@ -44,9 +44,13 @@ class RateSelectionError(ValueError):
     """Safe, non-sensitive rate selection failure."""
 
 
-def select_single_piece(result, service, description):
+def require_single_piece(description):
     if (description['rateIndicator'], description['processingCategory'], description['destinationEntryFacilityType']) != ('SP', 'MACHINABLE', 'NONE') or description['extraServices']:
         raise RateSelectionError('Only ordinary machinable single-piece rates without extras are supported')
+
+
+def select_single_piece(result, service, description):
+    require_single_piece(description)
     names = {'USPS_GROUND_ADVANTAGE':'USPS Ground Advantage', 'PRIORITY_MAIL':'Priority Mail', 'PRIORITY_MAIL_EXPRESS':'Priority Mail Express'}
     expected = names[service] + ' Machinable Single-piece'
     matches = []
@@ -192,6 +196,12 @@ class USPS:
         d = box['details']
         if d['service'] not in SERVICES:
             raise ValueError('Unsupported USPS domestic service')
+        description = {
+            'mailClass': d['service'], 'weightUOM': 'lb', 'weight': float(Decimal(str(d['weight_oz'])) / 16),
+            'dimensionsUOM': 'in', 'length': float(d['length']), 'width': float(d['width']), 'height': float(d['height']),
+            'mailingDate': d['mailing_date'], 'processingCategory': self.config.get('processing_category', 'MACHINABLE'),
+            'rateIndicator': self.config.get('rate_indicator', 'SP'), 'destinationEntryFacilityType': 'NONE', 'extraServices': []}
+        require_single_piece(description)
         destination = usps_address(d['to_address'])
         origin = usps_address(self.config['from_address'])
         validated = self.config.get('address_validation_enabled', False) is True
@@ -200,11 +210,6 @@ class USPS:
         for field in ('streetAddress', 'city', 'state', 'ZIPCode'):
             if not isinstance(destination.get(field), str) or not destination[field].strip():
                 raise ValueError('Missing destination field: ' + field)
-        description = {
-            'mailClass': d['service'], 'weightUOM': 'lb', 'weight': float(Decimal(str(d['weight_oz'])) / 16),
-            'dimensionsUOM': 'in', 'length': float(d['length']), 'width': float(d['width']), 'height': float(d['height']),
-            'mailingDate': d['mailing_date'], 'processingCategory': self.config.get('processing_category', 'MACHINABLE'),
-            'rateIndicator': self.config.get('rate_indicator', 'SP'), 'destinationEntryFacilityType': 'NONE', 'extraServices': []}
         pricing = {k: v for k, v in description.items() if k not in ('weightUOM', 'dimensionsUOM')}
         pricing.update(originZIPCode=pricing_zip(origin), destinationZIPCode=pricing_zip(destination),
                        priceType='COMMERCIAL', accountType=self.config['account_type'], accountNumber=self.config['account_number'])
