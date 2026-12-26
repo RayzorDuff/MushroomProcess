@@ -270,6 +270,7 @@ export default {
       prompt_message: evaluation.prompt_message || "",
       selected_lot_ids: selectedLotIds,
       saved_form: savedForm,
+      qr_context_draft: options.qrContextDraft || null,
       idempotency_key: "lsc-harv-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
     };
 
@@ -280,12 +281,13 @@ export default {
     return pending;
   },
 
-  async promptStateCorrectionForQr(record, scannedCode) {
+  async promptStateCorrectionForQr(record, scannedCode, qrContextDraft) {
     return this.promptStateCorrection(record, {
       triggerMode: "qr",
       scannedCode: scannedCode || record?.lot_id || "",
       selectedLotIds: [Number(record?.nocopk)],
       savedForm: this.captureFormSnapshot(),
+      qrContextDraft: qrContextDraft || null,
     });
   },
 
@@ -331,8 +333,60 @@ export default {
         "success"
       );
 
-      if (pending.trigger_mode === "qr" && typeof QrScanContext !== "undefined" && typeof QrScanContext.completeAfterStateCorrection === "function") {
-        await QrScanContext.completeAfterStateCorrection(pending.scanned_code, savedForm);
+      if (pending.trigger_mode === "qr") {
+        // Complete QR context activation directly so the Harvest page JSObject
+        // dependency graph stays strictly one-way (no mutual JSObject cycle).
+        const resolved = await qQrResolveRecord.run({ code: pending.scanned_code });
+        if (!Array.isArray(resolved) || resolved.length !== 1) {
+          const msg = `Could not refresh ${pending.scanned_code} after state correction.`;
+          await storeValue("harvest_qr_error", msg);
+          showAlert(msg, "error");
+          return result;
+        }
+        const rec = resolved[0];
+        if (!this.lotIsFruiting(rec)) {
+          const msg = `${rec.lot_id || pending.lot_id} has status ${rec.status || "(blank)"}; Harvest requires a currently Fruiting lot.`;
+          await storeValue("harvest_qr_error", msg);
+          showAlert(msg, "warning");
+          return result;
+        }
+        const draft = pending.qr_context_draft && typeof pending.qr_context_draft === "object"
+          ? pending.qr_context_draft
+          : {};
+        const nocopk = Number(rec.nocopk);
+        const ctx = {
+          active: true,
+          interface_key: "harvest",
+          setting_key: draft.setting_key || "qr_context.harvest",
+          scanned_kind: "lot",
+          scanned_nocopk: nocopk,
+          scanned_code: rec.lot_id || pending.lot_id || String(nocopk),
+          scanned_entity_key: `lot:${nocopk}`,
+          strain_id: Number(rec.strain_id ?? draft.strain_id) || null,
+          species_strain: rec.species_strain || rec.strain_species_strain_mat || draft.species_strain || null,
+          item_id: rec.item_id != null ? Number(rec.item_id) : (draft.item_id ?? null),
+          item_category_mat: rec.item_category_mat || draft.item_category_mat || null,
+          source_group: null,
+          status: rec.status || "Fruiting",
+          location_id: rec.location_id != null ? Number(rec.location_id) : (draft.location_id ?? null),
+          location_name: rec.location_name || rec.storage_location || draft.location_name || null,
+          location_group: draft.location_group || null,
+          tray_state: null,
+          grouping_dimensions: Array.isArray(draft.grouping_dimensions) && draft.grouping_dimensions.length
+            ? draft.grouping_dimensions
+            : ["strain_id"],
+        };
+        const candidates = await qQrCandidates.run({ contextJson: JSON.stringify(ctx) });
+        await storeValue("harvest_qr_context", ctx);
+        await storeValue("harvest_qr_error", "");
+        await resetWidget("tblLots", false);
+        const idx = (Array.isArray(candidates) ? candidates : []).findIndex(
+          r => r && Number(r.nocopk) === nocopk
+        );
+        if (idx >= 0 && typeof tblLots.setSelectedRowIndices === "function") {
+          await tblLots.setSelectedRowIndices([idx]);
+        }
+        await this.onSelectionChanged([nocopk], { preserveForm: true, savedForm });
         return result;
       }
 
