@@ -99,6 +99,13 @@ class HarvestAppsmithTests(unittest.TestCase):
     def test_no_cycles_no_async_bindings_and_no_confusing_negations(self):
         source = (ROOT / 'appsmith/harvest_lots.js').read_text()
         self.assertEqual(graph_model.confusing_negations(source), [])
+        # Keep the Harvest JSObject graph strictly one-way (QrScanContext -> LotsHarvest);
+        # mutual references between JSObjects crash Appsmith's evalWorker with CYCLICAL_DEPENDENCY_ERROR.
+        self.assertNotRegex(
+            source,
+            r'\bQrScanContext\b',
+            'LotsHarvest must not reference QrScanContext directly (causes Appsmith evalWorker cycle)',
+        )
         asynchronous = graph_model.async_methods(source)
         self.assertIn('harvestSelectedLot', asynchronous)
         for state in STATES:
