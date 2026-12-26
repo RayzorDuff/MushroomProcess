@@ -133,13 +133,13 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     await waitToastsGone();
     await hfillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
     await waitToastsGone();
-    await HB('btnQrLookup').click({timeout: 15000});
+    await hpress('btnQrLookup');
     await huntil(async () => await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await htext('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
     await hpress('btnStateCorrectionConfirm');
     await huntil(async () => !await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR/.test(await htext('txtQrContext')), 'harvest QR context activated after correction');
     await hsnap('harvest-qr-after-correction');
     await waitToastsGone();
-    await HB('btnQrClear').click({timeout: 15000});
+    await hpress('btnQrClear');
     await huntil(async () => /QR ready:/.test(await htext('txtQrContext')), 'harvest QR context cleared back to manual filters');
 
     // 4. Administration -> Settings read, authorized write, audit history (#91 / 108)
