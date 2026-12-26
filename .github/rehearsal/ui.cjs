@@ -121,58 +121,17 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     await hp.waitForTimeout(1500);
 
     // Harvest QR lookup of Colonizing lot -> prompts correction -> confirms -> activates QR context
-    hp.on('response', async r => {
-      if (/\/api\/v1\/actions\/execute/.test(r.url())) {
-        try {
-          const j = await r.json();
-          const d = j?.data || {};
-          console.log('  [Harvest exec]', r.status(), d.statusCode, 'ok=' + d.isExecutionSuccess, 'body=' + JSON.stringify(d.body).slice(0, 220));
-        } catch {}
-      }
-    });
-    hp.on('console', m => {
-      if (m.type() !== 'error') console.log('  [Harvest qr-console ' + m.type() + '] ' + m.text().slice(0, 250));
-    });
+    // Wait for the multi-lot harvest success toast at top-center to dismiss before clicking Find.
+    await hp.locator('.Toastify__toast').waitFor({state: 'detached', timeout: 15000}).catch(() => {});
     await hfillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
-    const diag = await hp.evaluate(() => {
-      const w = document.querySelector('[data-widgetname-cy="btnQrLookup"]');
-      const b = w && w.querySelector('button');
-      if (!b) return { error: 'no button' };
-      const r = b.getBoundingClientRect();
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      const topEl = document.elementFromPoint(cx, cy);
-      const topChain = [];
-      for (let el = topEl; el && topChain.length < 6; el = el.parentElement) {
-        topChain.push(el.tagName + (el.getAttribute('data-widgetname-cy') ? '[' + el.getAttribute('data-widgetname-cy') + ']' : '') + (el.className ? '.' + String(el.className).slice(0, 40) : ''));
-      }
-      return {
-        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-        sameOrChild: b === topEl || b.contains(topEl),
-        topChain,
-        disabled: b.disabled,
-        pointerEvents: getComputedStyle(b).pointerEvents,
-      };
-    });
-    console.log('  [Harvest QR btnQrLookup diag]', JSON.stringify(diag));
-    try {
-      await HB('btnQrLookup').click({ timeout: 5000 });
-      console.log('  [Harvest QR native click] succeeded');
-    } catch (e) {
-      console.log('  [Harvest QR native click] failed:', String(e.message || e).slice(0, 300));
-    }
-    await hp.waitForTimeout(2000);
-    await hsnap('harvest-qr-after-click');
-    console.log('  [Harvest QR post-click 2s] inp=' + await HW('inpQrCode').locator('input').first().inputValue() + ' txtQr=' + await htext('txtQrContext'));
-    if (!await hvisible('txtStateCorrectionPrompt')) {
-      console.log('  [Harvest QR] modal not open after native click; trying force click + Enter...');
-      await HW('inpQrCode').locator('input').first().focus();
-      await hp.keyboard.press('Enter');
-      await hp.waitForTimeout(2000);
-    }
+    await HB('btnQrLookup').click({timeout: 10000});
     await huntil(async () => await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await htext('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
     await hpress('btnStateCorrectionConfirm');
     await huntil(async () => !await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR/.test(await htext('txtQrContext')), 'harvest QR context activated after correction');
     await hsnap('harvest-qr-after-correction');
+    await hp.locator('.Toastify__toast').waitFor({state: 'detached', timeout: 15000}).catch(() => {});
+    await HB('btnQrClear').click({timeout: 10000});
+    await huntil(async () => /QR ready:/.test(await htext('txtQrContext')), 'harvest QR context cleared back to manual filters');
 
     // 4. Administration -> Settings read, authorized write, audit history (#91 / 108)
     watch(hp, 'Settings');
