@@ -121,23 +121,24 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     await hp.waitForTimeout(1500);
 
     // Harvest QR lookup of Colonizing lot -> prompts correction -> confirms -> activates QR context
-    const clearToasts = async () => {
+    // Move pointer away from top-center so Appsmith's success toast auto-dismisses without pauseOnHover.
+    const waitToastsGone = async () => {
+      await hp.mouse.move(10, 10);
       const end = Date.now() + 20000;
       while (Date.now() < end) {
-        const n = await hp.locator('.Toastify__toast').count();
-        if (n === 0) return;
-        await hp.locator('.Toastify__toast').first().click({force: true}).catch(() => {});
+        if (await hp.locator('.Toastify__toast').count() === 0) return;
         await hp.waitForTimeout(400);
       }
     };
-    await clearToasts();
+    await waitToastsGone();
     await hfillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
+    await waitToastsGone();
     await HB('btnQrLookup').click({timeout: 15000});
     await huntil(async () => await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await htext('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
     await hpress('btnStateCorrectionConfirm');
     await huntil(async () => !await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR/.test(await htext('txtQrContext')), 'harvest QR context activated after correction');
     await hsnap('harvest-qr-after-correction');
-    await clearToasts();
+    await waitToastsGone();
     await HB('btnQrClear').click({timeout: 15000});
     await huntil(async () => /QR ready:/.test(await htext('txtQrContext')), 'harvest QR context cleared back to manual filters');
 
