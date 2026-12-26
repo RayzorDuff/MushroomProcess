@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Isolated native Appsmith rehearsal of the combined MushroomProcess export (RootedOps #320). Synthetic data only.
-#   run.sh MUSHROOMPROCESS_CHECKOUT EVIDENCE_DIR      start, test, and remove everything it started
-#   KEEP=1 run.sh ...                                  leave the containers for a look; remove them with: run.sh --remove
-# Creates only containers, a volume and a network named ro320-*. The network has no route out and no port is published.
-# Refuses to start if any of these names exists. Needs docker, python3, node and NODE_PATH with playwright-core or playwright.
+# Isolated native Appsmith rehearsal of the combined MushroomProcess export (#209 + #329). Synthetic data only.
 set -euo pipefail
 K="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 docker info >/dev/null 2>&1 && D=(docker) || D=(sudo -n docker)
@@ -29,8 +25,8 @@ PW="$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')"; export RO3
 "${D[@]}" run -d --name ro320-appsmith --network ro320-net --ip "$SUBNET.30" -e APPSMITH_DISABLE_TELEMETRY=true -v ro320-stacks:/appsmith-stacks appsmith/appsmith-ce:v2.4.2 >/dev/null
 sql() { "${D[@]}" exec -i ro320-pg psql -X -q -v ON_ERROR_STOP=1 -U commerce_test -d commerce_test "$@"; }
 for _ in $(seq 60); do "${D[@]}" exec ro320-pg pg_isready -h 127.0.0.1 -U commerce_test >/dev/null 2>&1 && break; sleep 1; done
-# Schema through 106, then a page login that does not own the database, then 107-109 with the real deployment helper.
-while read -r f; do case "$f" in *10[789]_*) continue;; esac; sql -f "/$f" < /dev/null >/dev/null; done < <(cd "$MP" && python3 scripts/migration_manifest.py plan rebuild) 2> "$OUT/schema.err"
+# Schema through 106, then a non-owner Appsmith login, then forward upgrade 107-110 with the real deployment helper.
+while read -r f; do case "$f" in *10[789]_*|*110_*) continue;; esac; sql -f "/$f" < /dev/null >/dev/null; done < <(cd "$MP" && python3 scripts/migration_manifest.py plan rebuild) 2> "$OUT/schema.err"
 sql <<SQL
 CREATE ROLE ro320_app LOGIN NOINHERIT PASSWORD '$PW'; GRANT USAGE ON SCHEMA public TO ro320_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ro320_app; GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ro320_app;
@@ -40,7 +36,19 @@ SQL
 deploy() { bash "$MP/scripts/deploy_latest_migrations.sh" --container ro320-pg --database commerce_test --user commerce_test --skip-verify "$@"; }
 deploy --dry-run > "$OUT/migrations-before" 2>&1; deploy > "$OUT/migrations-apply" 2>&1; deploy --dry-run > "$OUT/migrations-after" 2>&1
 grep -h PLAN_OK "$OUT"/migrations-{before,after}
+# Grant least-privilege 107/108/109/110 APIs to the non-owner Appsmith role.
+sql <<'SQL'
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.mp_harvest_batches, public.mp_harvest_batch_lots TO ro320_app;
+GRANT USAGE ON SEQUENCE public.mp_harvest_batches_batch_id_seq TO ro320_app;
+GRANT EXECUTE ON FUNCTION
+  public.mp_lot_next_harvest_flush_no(bigint),
+  public.mp_lots_harvest_allocate_weights(numeric, integer),
+  public.mp_lots_harvest_preview(bigint[]),
+  public.mp_lots_harvest_create_tray_products_batch(jsonb)
+TO ro320_app;
+SQL
 sql -v app_role=ro320_app < "$MP/schema/pgsql/ops/settings_role_grants.sql"
+sql -v app_role=ro320_app < "$MP/schema/pgsql/ops/lifecycle_state_reconciliation_role_grants.sql"
 sql < "$K/seed.sql"
 for _ in $(seq 100); do curl -sf -m 5 "$RO320_BASE/api/v1/health" >/dev/null && break; sleep 3; done
 python3 "$K/kit.py"

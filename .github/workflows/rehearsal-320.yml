@@ -1,18 +1,17 @@
-name: Isolated Appsmith rehearsal (temporary, RootedOps 320)
+name: Isolated Appsmith rehearsal (combined #209 + #329)
 on:
   push:
-    branches: [rehearsal/320-combined-export]
+    branches: [rehearsal/209-329-combined-export]
 permissions:
   contents: read
 jobs:
   rehearsal:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy: {fail-fast: false, matrix: {copy: [1, 2, 3]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: {ref: e9a5ee3ac66f1c9b022ab30ec48f4c2715265875, path: merged}
+        with: {ref: 64f28d92b8ae18a86a86dd367fd7a002d8b0e2cd, path: merged}
       - name: Images and browser
         run: |
           mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null
@@ -21,4 +20,4 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" bash .github/rehearsal/run.sh merged "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: 'evidence-${{ matrix.copy }}', path: '${{ runner.temp }}/evidence', retention-days: 14}
+        with: {name: 'evidence-combined-209-329', path: '${{ runner.temp }}/evidence', retention-days: 14}
