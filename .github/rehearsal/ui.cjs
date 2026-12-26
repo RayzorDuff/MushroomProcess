@@ -114,7 +114,11 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     await huntil(async () => !await HB('btnSubmitHarvestLot').isDisabled(), 'multi-lot harvest ready for 2 lots');
     await hsnap('harvest-multi-lot-ready');
     await hpress('btnSubmitHarvestLot');
-    await huntil(async () => await HW('inpHarvestWeightG').locator('input').first().inputValue() === '', 'multi-lot harvest submitted and reset form');
+    await huntil(async () => (
+      await HW('inpHarvestWeightG').locator('input').first().inputValue() === '' &&
+      await HW('inpHarvestNotes').locator('input,textarea').first().inputValue() === ''
+    ), 'multi-lot harvest submitted and reset form');
+    await hp.waitForTimeout(1500);
 
     // Harvest QR lookup of Colonizing lot -> prompts correction -> confirms -> activates QR context
     await hfillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
