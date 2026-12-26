@@ -12,12 +12,13 @@ import re
 
 from render_shipping_appsmith import ROOT, git_sync_id
 from render_shipment_operations import bind, clone, named, place, update_collection
+from render_reconciliation_page import build_state_correction_modal
 
 HARVEST_PAGE = 'Harvest'
 DATASOURCE = 'mushroomprocess-postgres'
 PAGE_STATES = ('unpublishedPage', 'publishedPage')
 OPERATOR = "CAST({{ String(appsmith.user.email || appsmith.user.name || 'system').trim().toLowerCase() }} AS text)"
-ADDED_WIDGETS = ('txtHarvestPreview',)
+ADDED_WIDGETS = ('txtHarvestPreview', 'modalStateCorrection')
 TRIGGERS = ('onClick', 'onRowSelected', 'onCheckChange', 'onTextChanged', 'onOptionChange', 'onSubmit')
 
 HARVEST_QUERIES = {
@@ -28,6 +29,18 @@ HARVEST_QUERIES = {
     ),
     'qHarvestLot': (
         "SELECT public.mp_lots_harvest_create_tray_products_batch("
+        "CAST({{ this.params.payload }} AS jsonb) || "
+        f"jsonb_build_object('operator', {OPERATOR})) AS result;"
+    ),
+    'qHarvestEvaluateLotState': (
+        "SELECT public.mp_lot_evaluate_state_discrepancy("
+        "CAST({{ this.params.lot_nocopk }} AS bigint), "
+        "'harvest_selection', "
+        "NULL::bigint"
+        ") AS evaluation;"
+    ),
+    'qHarvestCorrectLotState': (
+        "SELECT public.mp_lot_correct_lifecycle_state("
         "CAST({{ this.params.payload }} AS jsonb) || "
         f"jsonb_build_object('operator', {OPERATOR})) AS result;"
     ),
@@ -111,10 +124,12 @@ def make(template, page_name, name, parent, row, height, left, right, **props):
 
 def render_harvest(app):
     pg = page(app, HARVEST_PAGE)
+    recon_pg = page(app, 'Inventory - Reconcile')
     for state in PAGE_STATES:
         root = pg[state]['layouts'][0]['dsl']
         root['children'] = [w for w in root['children'] if w['widgetName'] not in ADDED_WIDGETS]
         children = root['children']
+        template_modal = named(recon_pg[state]['layouts'][0]['dsl']['children'], 'modalReconFinalize')
 
         title = named(children, 'txtTitle')
         title.update(text='Harvest Lots')
@@ -208,8 +223,19 @@ def render_harvest(app):
         set_bind(submit, 'isDisabled', '!LotsHarvest.canSubmitHarvest()')
         set_trigger(submit, 'onClick', 'LotsHarvest.harvestSelectedLot()')
 
+        state_modal = build_state_correction_modal(
+            template_modal,
+            HARVEST_PAGE,
+            root['widgetId'],
+            'LotsHarvest',
+            'Change to Fruiting',
+            'Leave Unchanged',
+        )
+        qr_idx_modal = next((i for i, w in enumerate(children) if w.get('widgetName') in ('scnQrScan', 'inpQrCode', 'btnQrLookup', 'btnQrClear', 'txtQrContext')), len(children))
+        children.insert(qr_idx_modal, state_modal)
+
         for widget in children:
-            if widget.get('widgetName') in ('navMainNavigation', 'scnQrScan', 'inpQrCode', 'btnQrLookup', 'btnQrClear', 'txtQrContext'):
+            if widget.get('widgetName') in ('navMainNavigation', 'scnQrScan', 'inpQrCode', 'btnQrLookup', 'btnQrClear', 'txtQrContext', 'modalStateCorrection'):
                 continue
             handlers = {e['key'] for e in widget.get('dynamicTriggerPathList', [])} | set(TRIGGERS)
             if 'dynamicBindingPathList' in widget:
@@ -222,7 +248,8 @@ def render_harvest(app):
 
     update_collection(app, HARVEST_PAGE, 'LotsHarvest', 'harvest_lots.js')
     for name, body in HARVEST_QUERIES.items():
-        configure(app, HARVEST_PAGE, name, body, name)
+        template_name = name if action(app, HARVEST_PAGE, name) is not None else 'qHarvestFlushNo'
+        configure(app, HARVEST_PAGE, name, body, template_name)
 
 
 def render_harvest_page(original):
