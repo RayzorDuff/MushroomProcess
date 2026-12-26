@@ -198,7 +198,13 @@ def main():
                     cur.execute("ALTER TABLE public.mp_lot_lifecycle_state_corrections DISABLE TRIGGER trg_mp_lot_lifecycle_state_corrections_append_only")
                     cur.execute("DELETE FROM public.mp_lot_lifecycle_state_corrections WHERE lot_nocopk = %s", (lot_id,))
                     cur.execute("ALTER TABLE public.mp_lot_lifecycle_state_corrections ENABLE TRIGGER trg_mp_lot_lifecycle_state_corrections_append_only")
+                    cur.execute("DELETE FROM public._m2m_lots_events_events WHERE lots_id = %s OR events_id IN (SELECT nocopk FROM public.events WHERE lot_id = %s)", (lot_id, lot_id))
+                    cur.execute("DELETE FROM public._m2m_events_lots_lot_id WHERE lots_id = %s OR events_id IN (SELECT nocopk FROM public.events WHERE lot_id = %s)", (lot_id, lot_id))
                     cur.execute("DELETE FROM public.events WHERE lot_id = %s", (lot_id,))
+                    cur.execute("DELETE FROM public._m2m_lots_locations_location_id WHERE lots_id = %s", (lot_id,))
+                    cur.execute("DELETE FROM public._m2m_locations_lots_lots WHERE lots_id = %s", (lot_id,))
+                    cur.execute("DELETE FROM public._m2m_lots_items_item_id WHERE lots_id = %s", (lot_id,))
+                    cur.execute("DELETE FROM public._m2m_lots_strains_strain_id WHERE lots_id = %s", (lot_id,))
                     cur.execute("DELETE FROM public.lots WHERE nocopk = %s", (lot_id,))
                 if loc_id is not None:
                     cur.execute("ALTER TABLE public.mp_reconciliation_location_state_policy_history DISABLE TRIGGER trg_mp_reconciliation_location_state_policy_history_append_only")
