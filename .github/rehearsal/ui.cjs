@@ -134,24 +134,40 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
       if (m.type() !== 'error') console.log('  [Harvest qr-console ' + m.type() + '] ' + m.text().slice(0, 250));
     });
     await hfillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
-    const btnInfo = await HB('btnQrLookup').evaluate(el => ({
-      tag: el.tagName, disabled: el.disabled, cls: el.className, text: el.innerText, aria: el.getAttribute('aria-disabled')
-    }));
-    const inpVal = await HW('inpQrCode').locator('input').first().inputValue();
-    console.log('  [Harvest QR pre-click] inp=' + inpVal + ' btn=' + JSON.stringify(btnInfo));
-    await hpress('btnQrLookup');
+    const diag = await hp.evaluate(() => {
+      const w = document.querySelector('[data-widgetname-cy="btnQrLookup"]');
+      const b = w && w.querySelector('button');
+      if (!b) return { error: 'no button' };
+      const r = b.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const topEl = document.elementFromPoint(cx, cy);
+      const topChain = [];
+      for (let el = topEl; el && topChain.length < 6; el = el.parentElement) {
+        topChain.push(el.tagName + (el.getAttribute('data-widgetname-cy') ? '[' + el.getAttribute('data-widgetname-cy') + ']' : '') + (el.className ? '.' + String(el.className).slice(0, 40) : ''));
+      }
+      return {
+        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+        sameOrChild: b === topEl || b.contains(topEl),
+        topChain,
+        disabled: b.disabled,
+        pointerEvents: getComputedStyle(b).pointerEvents,
+      };
+    });
+    console.log('  [Harvest QR btnQrLookup diag]', JSON.stringify(diag));
+    try {
+      await HB('btnQrLookup').click({ timeout: 5000 });
+      console.log('  [Harvest QR native click] succeeded');
+    } catch (e) {
+      console.log('  [Harvest QR native click] failed:', String(e.message || e).slice(0, 300));
+    }
     await hp.waitForTimeout(2000);
     await hsnap('harvest-qr-after-click');
-    const toastText = await hp.locator('[role="alert"], .ads-v2-toast, .Toastify__toast, .bp3-toast, [data-testid*="toast"]').allInnerTexts().catch(() => []);
-    console.log('  [Harvest QR post-click 2s] inp=' + await HW('inpQrCode').locator('input').first().inputValue() + ' txtQr=' + await htext('txtQrContext') + ' toasts=' + JSON.stringify(toastText));
+    console.log('  [Harvest QR post-click 2s] inp=' + await HW('inpQrCode').locator('input').first().inputValue() + ' txtQr=' + await htext('txtQrContext'));
     if (!await hvisible('txtStateCorrectionPrompt')) {
-      console.log('  [Harvest QR] modal not open yet; pressing Enter in inpQrCode as diagnostic...');
+      console.log('  [Harvest QR] modal not open after native click; trying force click + Enter...');
       await HW('inpQrCode').locator('input').first().focus();
       await hp.keyboard.press('Enter');
       await hp.waitForTimeout(2000);
-      await hsnap('harvest-qr-after-enter');
-      const toastText2 = await hp.locator('[role="alert"], .ads-v2-toast, .Toastify__toast, .bp3-toast, [data-testid*="toast"]').allInnerTexts().catch(() => []);
-      console.log('  [Harvest QR post-enter 2s] inp=' + await HW('inpQrCode').locator('input').first().inputValue() + ' txtQr=' + await htext('txtQrContext') + ' toasts=' + JSON.stringify(toastText2));
     }
     await huntil(async () => await hvisible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await htext('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
     await hpress('btnStateCorrectionConfirm');
