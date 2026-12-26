@@ -61,16 +61,16 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
 
     await fillIn('inpReconProductNumber', 'LOT-REH-REC1');
     await press('btnReconAddProduct');
-    await until(async () => await visible('modalStateCorrection') && /LOT-REH-REC1.*Colonizing.*Fruiting/i.test(await text('txtStateCorrectionPrompt')), 'reconciliation prompts for Colonizing lot in Fruiting Chamber');
+    await until(async () => await visible('txtStateCorrectionPrompt') && /LOT-REH-REC1.*Colonizing.*Fruiting/i.test(await text('txtStateCorrectionPrompt')), 'reconciliation prompts for Colonizing lot in Fruiting Chamber');
     await snap('recon-state-modal');
     await press('btnStateCorrectionConfirm');
-    await until(async () => !await visible('modalStateCorrection') && /State corrections: 1/.test(await text('txtReconSummary')), 'reconciliation confirms state correction without double-counting');
+    await until(async () => !await visible('txtStateCorrectionPrompt') && /State corrections: 1/.test(await text('txtReconSummary')), 'reconciliation confirms state correction without double-counting');
 
     await fillIn('inpReconProductNumber', 'LOT-REH-REC2');
     await press('btnReconAddProduct');
-    await until(async () => await visible('modalStateCorrection') && /LOT-REH-REC2/i.test(await text('txtStateCorrectionPrompt')), 'reconciliation prompts for second Colonizing lot');
+    await until(async () => await visible('txtStateCorrectionPrompt') && /LOT-REH-REC2/i.test(await text('txtStateCorrectionPrompt')), 'reconciliation prompts for second Colonizing lot');
     await press('btnStateCorrectionDecline');
-    await until(async () => !await visible('modalStateCorrection') && /Unresolved state discrepancies: 1/.test(await text('txtReconSummary')), 'reconciliation decline retains unresolved discrepancy');
+    await until(async () => !await visible('txtStateCorrectionPrompt') && /Unresolved state discrepancies: 1/.test(await text('txtReconSummary')), 'reconciliation decline retains unresolved discrepancy');
     await snap('recon-after-confirm-and-decline');
 
     // 3. Harvest lifecycle correction (manual + QR) & multi-lot harvest (#102, #204, #208)
@@ -80,10 +80,10 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     await fillIn('inpHarvestWeightG', '320');
     await fillIn('inpHarvestNotes', 'Combined rehearsal batch');
     await clickTableCell('tblLots', 'LOT-REH-HARV1');
-    await until(async () => await visible('modalStateCorrection') && /LOT-REH-HARV1.*Colonizing.*Fruiting/i.test(await text('txtStateCorrectionPrompt')), 'harvest manual selection prompts for Colonizing lot');
+    await until(async () => await visible('txtStateCorrectionPrompt') && /LOT-REH-HARV1.*Colonizing.*Fruiting/i.test(await text('txtStateCorrectionPrompt')), 'harvest manual selection prompts for Colonizing lot');
     await snap('harvest-state-modal');
     await press('btnStateCorrectionConfirm');
-    await until(async () => !await visible('modalStateCorrection') && await W('inpHarvestWeightG').locator('input').first().inputValue() === '320', 'harvest correction closed modal and preserved entered weight');
+    await until(async () => !await visible('txtStateCorrectionPrompt') && await W('inpHarvestWeightG').locator('input').first().inputValue() === '320', 'harvest correction closed modal and preserved entered weight');
     need(await W('inpHarvestNotes').locator('input,textarea').first().inputValue() === 'Combined rehearsal batch', 'harvest correction preserved entered notes');
 
     // Add second fruiting lot of same strain for multi-lot harvest submission
@@ -96,9 +96,9 @@ const need = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!
     // Harvest QR lookup of Colonizing lot -> prompts correction -> confirms -> activates QR context
     await fillIn('inpQrCode', 'https://qr.danks.store/r?i=LOT-REH-HARVQR');
     await press('btnQrLookup');
-    await until(async () => await visible('modalStateCorrection') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await text('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
+    await until(async () => await visible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR.*Colonizing.*Fruiting/i.test(await text('txtStateCorrectionPrompt')), 'harvest QR scan prompts for Colonizing lot');
     await press('btnStateCorrectionConfirm');
-    await until(async () => !await visible('modalStateCorrection') && /LOT-REH-HARVQR/.test(await text('txtQrContext')), 'harvest QR context activated after correction');
+    await until(async () => !await visible('txtStateCorrectionPrompt') && /LOT-REH-HARVQR/.test(await text('txtQrContext')), 'harvest QR context activated after correction');
     await snap('harvest-qr-after-correction');
 
     // 4. Administration -> Settings read, authorized write, audit history (#91 / 108)
