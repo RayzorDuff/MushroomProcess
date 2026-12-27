@@ -337,6 +337,20 @@ permissions, triggers, accounting safeguards, and function behavior, and require
 grant replay. Apply it with `bash scripts/deploy_latest_migrations.sh --dry-run` followed by
 `bash scripts/deploy_latest_migrations.sh`.
 
+### Cash collection (114)
+
+`114_cash_collection.sql` requires `111_cash_deferral_shipping_methods`. It adds the cash given, the change and optional
+evidence of an earlier day to the cash receipts, an append-only record of every posting attempt
+(`public.mp_commerce_cash_events`), and the functions behind the cash dialog. Receipts, amounts and dates that exist stay as they
+are; a receipt that waits for ERPNext keeps waiting and is posted with its own ID. It needs neither 112 nor 113.
+
+Roles that already take orders in, assign inventory or use the shipping actions receive the new functions from the migration.
+If you create such a login later, run the file again; it can be repeated. Install the migration, then import the matching
+Appsmith export and the **Woo Pack and Dispatch** workflow. The export needs the migration: without it the pages say that the
+payment state could not be loaded.
+
+To roll back, restore the previous Appsmith export and workflow. Keep the migration and its records.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

@@ -115,14 +115,17 @@ export default {
       if (box.delivered_at) return 'Customer pickup completed. No separate delivery confirmation is required.';
       if (box.handover_at) return 'Legacy pickup handover recorded. Enter a collection note to finish completion if needed.';
       if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
+      if (CashDesk.blocker(box.cash)) return 'Ready for customer pickup. ' + CashDesk.blocker(box.cash) + ' Then confirm the collection.';
       return 'Ready for customer pickup. Enter collection evidence and click "Confirm customer collection" to complete physical fulfillment in one step.';
     }
     if (box.method === 'local_delivery') {
       if (box.delivered_at) return 'Local delivery completed.';
       if (box.handover_at) {
+        if (CashDesk.blocker(box.cash)) return 'Out for local delivery. ' + CashDesk.blocker(box.cash) + ' Then confirm the delivery.';
         return 'Out for local delivery. Enter recipient or authorized drop-location evidence and click "Confirm local delivery completed".';
       }
       if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
+      if (CashDesk.due(box.cash)) return 'Ready for local delivery, NOT PAID: the driver collects $' + box.cash.amount_due + ' in cash. Enter a departure note and start the local delivery.';
       return 'Ready for local delivery. Enter a departure note and click "Start local delivery (departed facility)".';
     }
     if (this.manualIssue(box)) return this.manualIssue(box);
@@ -131,7 +134,8 @@ export default {
     return 'In carrier transit. Enter verified delivery evidence to confirm delivery, or wait for USPS tracking.';
   },
   async selectBox(row, stage) {
-    if (this.busy() || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
+    // The rows stay valid during a background refresh, so only a running change stops a selection.
+    if (appsmith.store.shipping_busy || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
     if (row.id === this.selectedBoxId()) return;
     await storeValue('shipping_selected_box', {scope: this.scope(), id: row.id}, false);
   },
@@ -272,7 +276,7 @@ export default {
       result = this.result(await qShippingCorrect.run({payload: JSON.stringify(packet)}));
       if (!result.ok) throw new Error('The database returned no save receipt.');
     } catch (error) {
-      showAlert(error?.message || String(error), 'error');
+      showAlert(CashDesk.problem(error), 'error');
       throw error;
     }
     try {
@@ -305,12 +309,14 @@ export default {
       if (box.method === 'pickup') {
         if (box.delivered_at) return 'Customer collection is already recorded for this pickup package.';
         if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
-        return this.reasonIssue(box, 'handover');
+        return CashDesk.blocker(box.cash) || CashDesk.earlierIssue() || this.reasonIssue(box, 'handover');
       }
       if (box.handover_at) return 'Local delivery departure is already recorded for this package.';
       if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package and assigned units in Shipment Preparation.';
-      return this.reasonIssue(box, 'handover');
+      return CashDesk.earlierIssue() || this.reasonIssue(box, 'handover');
     }
+    if (action === 'cash') return this.cashOpen(box) ? CashDesk.issue(box.cash) : 'Start the local delivery first.';
+    if (action === 'cash_resume') return CashDesk.canResume(box.cash) ? '' : 'Nothing to repeat.';
     if (action === 'delivered') {
       if (box.method === 'pickup' && !box.handover_at) {
         return 'Customer pickup completes in one step via Confirm customer collection.';
@@ -325,11 +331,19 @@ export default {
           ? 'Start local delivery before confirming delivery completion.'
           : 'Record carrier custody on the Carrier Pickup page before recording verified delivery.';
       }
+      if (box.method !== 'shipping') return CashDesk.blocker(box.cash) || CashDesk.earlierIssue() || this.reasonIssue(box, 'delivered');
       return this.reasonIssue(box, 'delivered');
     }
     if (action === 'correct_manual') return this.correctionIssue(box);
     if (action === 'note') return this.reasonIssue(box, 'note');
     return 'Unsupported delivery action.';
+  },
+  // The customer pays at the counter or at the door, so the driver leaves first.
+  cashOpen(box = this.box()) {
+    return CashDesk.due(box.cash) && (box.method !== 'local_delivery' || !!box.handover_at);
+  },
+  earlierAllowed(box = this.box()) {
+    return !!box.id && box.method !== 'shipping' && !box.delivered_at;
   },
   words(value) {
     return String(value || '').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
@@ -449,7 +463,7 @@ export default {
       }));
       if (!result.ok) throw new Error('The database returned no save receipt.');
     } catch (error) {
-      showAlert(error?.message || String(error), 'error');
+      showAlert(CashDesk.problem(error), 'error');
       throw error;
     }
     try {
@@ -468,10 +482,10 @@ export default {
   async run(action, stage) {
     const issue = this.issue(action, stage);
     if (issue) return showAlert(issue, 'warning');
+    // Reading the list changes nothing, so rows that appear can be chosen at once.
+    if (action === 'refresh' || action === 'facility') return action === 'refresh' ? this.refresh() : this.facility();
     await storeValue('shipping_busy', true, false);
     try {
-      if (action === 'refresh') return await this.refresh();
-      if (action === 'facility') return await this.facility();
       if (action === 'open_tracking') {
         const url = this.trackingUrl();
         if (url) return navigateTo(url, {}, 'NEW_WINDOW');
@@ -479,6 +493,13 @@ export default {
       }
       if (action === 'queue') return await this.stage('Print Queue');
       if (action === 'correct_manual') return await this.correct();
+      if (action === 'cash' || action === 'cash_resume') {
+        const box = this.box(), site = this.context().site_key || '';
+        const result = action === 'cash' ? await CashDesk.collect(site, box.external_order_id, box.cash)
+          : await CashDesk.resume(site, box.external_order_id);
+        await this.refresh(true).catch(() => showAlert('Refresh package states before you continue.', 'warning'));
+        return result;
+      }
       if (['handover', 'delivered', 'note'].includes(action)) {
         const box = this.box();
         let dbAction = action;
@@ -486,8 +507,9 @@ export default {
           if (box.method === 'local_delivery') dbAction = 'start_local_delivery';
           else if (box.method === 'pickup') dbAction = 'confirm_customer_collection';
         }
-        const result = await this.action(dbAction, {reason: inpShipNote.text.trim()});
-        if (result?.ok) await resetWidget('inpShipNote', true);
+        const result = await this.action(dbAction, {reason: inpShipNote.text.trim(),
+          ...(action !== 'note' && box.method !== 'shipping' ? CashDesk.occurrence() : {})});
+        if (result?.ok) for (const name of ['inpShipNote', 'chkWooCashEarlier', 'inpWooCashDay']) await resetWidget(name, true);
         return result;
       }
       throw new Error('Unsupported delivery action.');

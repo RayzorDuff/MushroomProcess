@@ -10,6 +10,10 @@ const presented=present([woo]);
 assert.strictEqual(presented[0].customer_name,'Synthetic Customer');
 assert.strictEqual(presented[0].lines[0].name,'Freeze Dried Blue Oyster');
 assert.strictEqual(presented[0].delivery_method,'local_delivery');
+// The production method identifiers decide, whatever the title says; assigned units decide before them.
+for(const [method_id,wanted] of [['szbd-shipping-method','local_delivery'],['szbd-shipping-method:5','local_delivery'],['local_delivery','local_delivery'],['pickup_location','pickup'],['pickup_location:0','pickup'],['local_pickup:2','pickup'],['flat_rate','shipping'],['free_shipping:3','shipping']])
+  assert.strictEqual(present([{...woo,shipping_lines:[{method_title:'Synthetic',method_id}]}])[0].delivery_method,wanted,method_id);
+assert.strictEqual(present([woo],[{...ledger,assigned_units:[{line_id:'96',delivery_method:'pickup'}]}])[0].delivery_method,'pickup');
 assert.strictEqual(presented[0].review_required,false);
 assert.strictEqual(presented[0].assignment_status,'0 / 2 assigned');
 
@@ -73,6 +77,7 @@ const context={
   navigateTo:async url=>{navigations.push(url);return url;}
 };
 vm.createContext(context);
+context.CashDesk=vm.runInContext('('+fs.readFileSync('appsmith/cash_desk.js','utf8').replace('export default','').replace(/;\s*$/,'')+')',context);
 const ui=vm.runInContext('('+fs.readFileSync('appsmith/woo_fulfillment_ui.js','utf8').replace('export default','').replace(/;\s*$/,'')+')',context);
 context.WooFulfillment=ui;
 
@@ -256,29 +261,39 @@ context.WooFulfillment=ui;
   await assert.rejects(ui.assign('PROD-SYNTHETIC-C'),/Unavailable/);
   assert.strictEqual(store.woo_busy,false);
 
-  // Cash orders: Processing is not payment. The page asks for the full amount once and never repeats a receipt.
-  let cashState={status:'processing',amount_due:'20.00',total:'20.00',preparation_released:true,deferred:{shipping_method:'pickup_location'},receipt:null},received=[];
-  context.qWooCash={run:async()=>[{result:cashState}]};
-  context.qWooCashReceive={run:async p=>{received.push(p);cashState={...cashState,amount_due:'0.00',receipt:{amount:'20.00',received_at:'2026-12-24T12:00:00Z',woo_acknowledged_at:null,last_error:null}};return [{result:{ok:true,status:'cash_received'}}];}};
-  context.chkWooCashReceived={isChecked:false};context.inpWooCashAmount={text:'20'};
+  // Cash orders: Processing is not payment. The rules of the dialog itself are in cash_desk_smoke.js.
+  const cashOf=state=>({delivery_method:'local_delivery',next_step:'assign',cash:state});
+  let current=cashOf({status:'processing',collection:'due',accounting:'not_started',amount_due:'19.97',total:'19.97',preparation_released:true,receipt:null}),received=[];
+  context.qWooCash={run:async()=>[{result:JSON.stringify(current)}]};
+  context.qWooCashCollect={run:async({payload})=>{received.push(JSON.parse(payload));current=cashOf({...current.cash,collection:'collected',accounting:'pending',amount_due:'0.00',receipt:{amount:'19.97',tendered:'20.00',change_given:'0.03',received_at:'2026-12-24T12:00:00Z'}});return [{result:{ok:true,status:'cash_received',message:'Cash recorded: $19.97.'}}];}};
+  Object.assign(context,{chkWooCashReceived:{isChecked:false},chkWooCashChange:{isChecked:false},chkWooCashEarlier:{isChecked:false},inpWooCashAmount:{text:'20'},inpWooCashDay:{text:''},inpWooCashEvidence:{text:''}});
   await ui.loadCash();
-  assert(ui.cashSummary().startsWith('CASH DUE: $20.00. This order is not paid.'));
-  assert(ui.cashSummary().includes('can be prepared now'));
+  assert(ui.cashSummary().startsWith('CASH DUE: $19.97'));
+  assert.strictEqual(ui.deliveryMethod(),'local_delivery');
   assert.strictEqual(ui.canRecordCash(),false,'The operator must confirm the cash');
-  context.chkWooCashReceived.isChecked=true;context.inpWooCashAmount.text='19.99';
-  assert.strictEqual(ui.canRecordCash(),false,'Only the full amount is accepted');
+  context.chkWooCashReceived.isChecked=true;
+  assert.strictEqual(ui.canRecordCash(),false,'The change must be confirmed');
   await ui.recordCash();assert.strictEqual(received.length,0);
-  context.inpWooCashAmount.text='20';
+  context.chkWooCashChange.isChecked=true;
   await ui.recordCash();
-  assert.strictEqual(JSON.stringify(received),JSON.stringify([{external_order_id:'214',amount:'20.00',operator:'operator@example.invalid'}]));
-  assert.strictEqual(store.woo_busy,false);
-  assert.strictEqual(ui.cashDue(),false);assert(ui.cashSummary().startsWith('Cash received: $20.00'));
+  assert.strictEqual(received.length,1);assert.strictEqual(received[0].external_order_id,'214');assert.strictEqual(received[0].tendered,'20.00');
+  assert.strictEqual(store.woo_busy,false);assert.strictEqual(ui.cashDue(),false);assert(ui.cashSummary().startsWith('CASH COLLECTED: $19.97'));
   await ui.recordCash();assert.strictEqual(received.length,1,'A recorded receipt is not repeated');
-  cashState.receipt.last_error='erp_cash:transport';await ui.loadCash();assert(ui.cashSummary().includes('Do not record the cash again'));
-  cashState={status:'processing',amount_due:'20.00',preparation_released:false,deferred:null,receipt:null};await ui.loadCash();
-  assert(ui.cashSummary().includes('Record the cash to release this order'));
-  cashState={...cashState,status:'cancelled'};await ui.loadCash();assert.strictEqual(ui.cashDue(),false);assert(ui.cashSummary().includes('not paid. The order is cancelled'));
-  cashState=null;await ui.loadCash();assert.strictEqual(ui.cashSummary(),'','Card and zero-balance orders show no cash controls');
+  // What comes next follows the package, not only the assignment.
+  for(const [next_step,text] of [['pack','pack the order for local delivery'],['prepare','finish the package'],['start_delivery','start the local delivery'],['confirm_delivery','confirm the delivery'],['done','Nothing left to do']]){
+    current={...current,next_step};await ui.loadCash();assert(ui.packingStep().includes(text),next_step);
+    assert.strictEqual(/pack the order/.test(ui.packingStep()),next_step==='pack');
+  }
+  // The WooCommerce list still shows an open unit; the database has them all.
+  const older=store.woo_order;store.woo_order={...older,confirmed:true,review_required:false,review_reasons:[],assigned_units:[]};
+  current={...current,next_step:'start_delivery',units:{ordered:3,assigned:2}};await ui.loadCash();assert(/remaining/.test(ui.progress()),ui.progress());
+  current={...current,units:{ordered:3,assigned:3}};await ui.loadCash();assert(/start the local delivery/.test(ui.progress()),ui.progress());
+  store.woo_order=older;
+  // A failure to load is shown. It never looks like an order without cash.
+  context.qWooCash={run:async()=>{throw Error('permission denied for function mp_commerce_operator_state');}};
+  await ui.loadCash();assert(ui.cashSummary().includes('could not be loaded'));assert(!ui.cashSummary().includes('permission denied'));
+  context.qWooCash={run:async()=>[{result:{delivery_method:'pickup',next_step:'assign',cash:null}}]};
+  await ui.loadCash();assert.strictEqual(ui.cashSummary(),'','Card and zero-balance orders show no cash controls');
 
   // A slow cash answer for the previous order must not discard the admission status of the selected order.
   store.woo_orders=[orderA,orderB];store.woo_order=orderA;
@@ -288,7 +303,7 @@ context.WooFulfillment=ui;
   const slowOrderA=ui.refreshAdmission();
   await new Promise(r=>setImmediate(r));
   const selectedB=ui.selectOrder({order_id:'214'});
-  slowCash.forEach(r=>r([{result:{status:'processing',amount_due:'99.00'}}]));
+  slowCash.forEach(r=>r([{result:cashOf({status:'processing',collection:'due',amount_due:'99.00'})}]));
   await Promise.all([slowOrderA,selectedB]);
   assert.strictEqual(store.woo_admission.orderId,'214');
   assert.strictEqual(ui.cashDue(),false,'Cash of another order must not be shown');

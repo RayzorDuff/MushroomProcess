@@ -27,13 +27,23 @@ Clover matching and detailed legacy shipment forms are absent from the current c
 
 #### Cash orders
 
-Product Fulfillment shows the cash status of an order that is paid in cash:
+Product Fulfillment and Delivery and Completion show two separate things for an order that is paid in cash: whether the customer has paid, and whether accounting has it.
 
-- **Waiting for payment.** The stock is held. Nothing can be assigned until the cash is recorded.
-- **Released unpaid.** RootedOps approved this pickup or local delivery method for payment at handover. Assign and pack the order as usual. A local delivery may leave unpaid. Neither collection nor delivery can be confirmed before the cash is recorded.
-- **Recorded.** The receipt is waiting for ERPNext and WooCommerce, or both have confirmed it. A failed step is repeated automatically and shows a short reason.
+- **CASH DUE, record the cash to release it.** The stock is held. Nothing can be assigned until the cash is recorded.
+- **CASH DUE, prepared unpaid.** RootedOps approved this pickup or local delivery method for payment at handover. Assign and pack the order as usual. A local delivery may leave unpaid. Neither collection nor delivery can be confirmed before the cash is recorded.
+- **CASH COLLECTED.** Do not collect it again, whatever the accounting line says. The delivery or collection can be confirmed at once.
 
-Record cash only when you have the full amount in hand. Enter the amount, confirm that you received it and submit once; the receipt keeps your name and the time. A partial amount, a second receipt and an order that is cancelled or refunded are refused. If the page shows an uncertain response, refresh it before trying again. Cash collected at the door is recorded before the delivery is marked as completed. An unpaid order can never be shipped by carrier.
+**Collect the cash.** For customer pickup, record it before you hand over the order. For local delivery, choose **Start local delivery** first and record it at the door, before you confirm the delivery. No access to the database, ERPNext or WooCommerce is needed.
+
+1. Enter the cash the customer gave you. The page shows the total, the amount due and the change.
+2. Give the change and tick **I gave $… change**. Money above the total cannot be kept, also not as a tip, because no accounting rule exists for it.
+3. Tick **I have the cash in hand** and choose **Record cash** once. The receipt keeps your name and the time.
+
+A partial amount, a second receipt and an order that is cancelled or refunded are refused. If the answer is uncertain, refresh before you try again. An unpaid order can never be shipped by carrier.
+
+**Accounting.** Posting to ERPNext and WooCommerce follows in the background and is repeated automatically. *An administrator must repair it* means that ERPNext refused the posting, for example `erp:permission:sales_invoice:submit`. The payment stays recorded. After the repair in RootedOps, choose **Try accounting again**, or wait: the same receipt is tried again within an hour. The attempts and the person who started one stay in `mp_commerce_cash_events`.
+
+**Something that already happened.** If the cash was received or the order was handed over on an earlier day, tick **This happened on an earlier day**, enter the day and, for cash, how you know it. The page then says *received on* that day and *recorded* now. ERPNext posts on the day of recording; an earlier posting date is a decision for accounting. Customers get no email for a handover that was recorded days later. For an order that WooCommerce already completed, cash can only be entered this way.
 
 If the customer does not come, or refuses the order before anything left the building, cancel it in WooCommerce. MushroomProcess then releases the stock, and no payment exists. If a local delivery comes back refused, the units are not returned to stock automatically: an administrator reviews the units, the WooCommerce order and the draft in ERPNext. Return cash by hand and ask accounting to correct the documents.
  Unlike-product substitutions, destructive unassignment and automatic returns are not supported by this interface.

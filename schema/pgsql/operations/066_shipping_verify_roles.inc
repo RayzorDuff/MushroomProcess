@@ -47,7 +47,11 @@ BEGIN
                           AND p.oid IN (
                               to_regprocedure('public.mp_pickup_operator(jsonb)'),
                               to_regprocedure('public.mp_shipping_correct_manual(jsonb)'),
-                              to_regprocedure('public.mp_commerce_completion_status(text,text)')
+                              to_regprocedure('public.mp_commerce_completion_status(text,text)'),
+                              to_regprocedure('public.mp_commerce_cash_state(text,text)'),
+                              to_regprocedure('public.mp_commerce_operator_state(text,text)'),
+                              to_regprocedure('public.mp_commerce_collect_cash(jsonb)'),
+                              to_regprocedure('public.mp_commerce_cash_resume(jsonb)')
                           ))
                       OR (expected.name = 'mp_shipping_worker'
                           AND p.oid IN (

@@ -211,61 +211,59 @@ export default {
     return 'Customer emails after the order confirmation: ' + (shown.join(' · ') ||
       (order.status === 'processing' ? 'none yet. The first is sent after a unit is assigned.' : 'none recorded.'));
   },
-  cash() {
+  // One state from the database: method, boxes, cash and the next step (mp_commerce_operator_state).
+  fulfillmentState() {
     const saved = appsmith.store.woo_cash;
-    return saved?.orderId === String(this.order().order_id) ? saved.state : null;
+    return saved?.orderId === String(this.order().order_id) ? saved : {};
   },
-  cashDue() { return Number(this.cash()?.amount_due || 0) > 0 && this.cash().status === 'processing'; },
+  cash() { return this.fulfillmentState().state?.cash || null; },
+  cashDue() { return CashDesk.due(this.cash()); },
   cashSummary() {
-    const cash = this.cash();
-    if (!cash) return '';
-    const receipt = cash.receipt;
-    if (receipt) {
-      const posted = receipt.woo_acknowledged_at ? 'Recorded in ERPNext and WooCommerce.'
-        : cash.status !== 'processing' && cash.status !== 'completed'
-          ? 'The order is ' + cash.status + '. An administrator must settle this cash in ERPNext.'
-          : receipt.last_error ? 'Posting to ERPNext or WooCommerce did not succeed yet and is retried automatically. Do not record the cash again.'
-            : 'Posting to ERPNext and WooCommerce…';
-      return `Cash received: $${receipt.amount} on ${this.formatLocalTime(receipt.received_at)}. ${posted}`;
+    if (this.fulfillmentState().failed) {
+      return 'The payment and packing state could not be loaded. Refresh the order before you hand anything over. If it happens again, tell an administrator.';
     }
-    if (cash.status !== 'processing') return `Cash order, not paid. The order is ${cash.status}.`;
-    const next = cash.deferred
-      ? 'It can be prepared now. Collect and record the full amount before you confirm delivery or collection.'
-      : cash.preparation_released ? '' : 'Record the cash to release this order for preparation.';
-    return `CASH DUE: $${cash.amount_due}. This order is not paid. ${next}`.trim();
+    return CashDesk.summary(this.cash());
   },
-  canRecordCash() {
-    return this.cashDue() && chkWooCashReceived.isChecked && !appsmith.store.woo_busy &&
-      Number(inpWooCashAmount.text) === Number(this.cash().amount_due);
-  },
+  canRecordCash() { return !appsmith.store.woo_busy && !CashDesk.issue(this.cash()); },
+  deliveryMethod() { return this.fulfillmentState().state?.delivery_method || this.order().delivery_method || ''; },
   async loadCash() {
     const orderId = String(this.order().order_id || '');
-    if (!/^[1-9][0-9]{0,18}$/.test(orderId) || typeof qWooCash === 'undefined') return;
+    if (!/^[1-9][0-9]{0,18}$/.test(orderId)) return;
+    let saved;
     try {
-      const rows = await qWooCash.run({ external_order_id: orderId });
-      if (String(this.order().order_id || '') !== orderId) return;
-      const value = rows?.[0]?.result;
-      await storeValue('woo_cash', { orderId, state: (typeof value === 'string' ? JSON.parse(value) : value) || null }, false);
-    } catch { if (String(this.order().order_id || '') === orderId) await storeValue('woo_cash', null, false); }
+      saved = { orderId, state: CashDesk.parse(await qWooCash.run({ external_order_id: orderId })) || null };
+    } catch { saved = { orderId, state: null, failed: true }; }
+    if (String(this.order().order_id || '') === orderId) await storeValue('woo_cash', saved, false);
   },
   async recordCash() {
-    if (!this.canRecordCash()) return showAlert('Count the cash, enter the full amount due and confirm that you received it.', 'warning');
-    const orderId = String(this.order().order_id), amount = Number(this.cash().amount_due).toFixed(2);
+    if (appsmith.store.woo_busy) return;
     await storeValue('woo_busy', true);
     try {
-      const rows = await qWooCashReceive.run({ external_order_id: orderId, amount, operator: appsmith.user.email || appsmith.user.name || '' });
-      const result = typeof rows?.[0]?.result === 'string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;
-      if (result?.ok !== true) throw new Error('No receipt was returned.');
-      showAlert(`Cash received for order #${orderId}: $${amount}. ERPNext and WooCommerce are updated automatically.`, 'success');
-      await resetWidget('chkWooCashReceived', true);
-      await resetWidget('inpWooCashAmount', true);
-    } catch (error) {
-      showAlert(`The cash receipt for order #${orderId} could not be confirmed. Refresh the order before you try again. ${error?.message || ''}`.trim(), 'error');
-      throw error;
+      return await CashDesk.collect(this.order().site_key || 'danks.store', this.order().order_id, this.cash());
     } finally {
       await storeValue('woo_busy', false);
       await this.loadCash();
     }
+  },
+  async resumeCash() {
+    await CashDesk.resume(this.order().site_key || 'danks.store', this.order().order_id);
+    await this.loadCash();
+  },
+  packingStep() {
+    const state = this.fulfillmentState().state, due = this.cashDue() ? ' Collect $' + this.cash().amount_due + ' in cash first.' : '';
+    const pack = {pickup: 'Next: pack the order for customer pickup.', local_delivery: 'Next: pack the order for local delivery.',
+      shipping: 'Next: pack the order for shipping.'}[this.deliveryMethod()] || 'Next: pack the order and choose how it leaves.';
+    return {
+      prepare: 'All units are in a box. Next: finish the package in Shipment Preparation.',
+      postage: 'Packed. Next: postage and label.',
+      carrier_handover: 'Packed. Next: hand over to the carrier.',
+      start_delivery: 'Packed. Next: start the local delivery.',
+      collect_cash: (this.deliveryMethod() === 'local_delivery' ? 'Out for delivery.' : 'Packed.') + due,
+      confirm_collection: 'Packed and paid. Next: confirm customer collection.',
+      confirm_delivery: 'Out for delivery and paid. Next: confirm the delivery.',
+      in_transit: 'With the carrier. Nothing to do here.',
+      done: 'Fulfilled. Nothing left to do.'
+    }[state?.next_step] || 'All products assigned in MP. ' + pack;
   },
   showDecisionPanel() {
     if (!this.order().order_id) return false;
@@ -606,7 +604,9 @@ export default {
   progress() {
     if (this.selectionChanged()) return 'Loaded order #' + this.order().order_id + ' differs from the highlighted row. Select the intended order again.';
     if (!this.order().order_id) return 'Choose a Woo order above.';
-    const remaining = this.lines().reduce((n, l) => n + l.remaining, 0);
+    // The database knows about every assigned unit. The WooCommerce list can be older.
+    const units = this.fulfillmentState().state?.units;
+    const remaining = units?.ordered > 0 && units.assigned >= units.ordered ? 0 : this.lines().reduce((n, l) => n + l.remaining, 0);
     const status = this.admission().status;
     const op = this.operationalState();
     if (this.hasGenuineReviewMismatch()) {
@@ -639,7 +639,7 @@ export default {
       return 'Awaiting order intake: waiting for confirmed admission and inventory reservation before assigning products.';
     }
     if (!this.lines().length) return 'This order has no purchased items in the Woo response. Check the workflow order fields and reload.';
-    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : 'All products assigned in MP. ' + ({pickup: 'Next: pack the order for customer pickup.', local_delivery: 'Next: pack the order for local delivery.'}[this.order().delivery_method] || 'Next: pack the order for shipping.');
+    return remaining ? `${remaining} unit(s) remaining. Select an ordered item, then scan or search matching inventory.` : this.packingStep();
   },
   async loadOrders() {
     if (appsmith.store.woo_busy) return;
@@ -838,7 +838,7 @@ export default {
     const o = this.order();
     if (!o.order_id || !o.assigned_units?.length) return showAlert('Assign at least one product first.', 'warning');
     await this.stopAdmissionPolling();
-    await storeValue('shipping_context', {site_key: o.site_key, order_id: String(o.order_id), method: o.delivery_method || 'shipping', order: o}, false);
+    await storeValue('shipping_context', {site_key: o.site_key, order_id: String(o.order_id), method: this.deliveryMethod(), order: o}, false);
     const rows = await qFulfillmentStage.run();
     const r = typeof rows?.[0]?.result === 'string' ? JSON.parse(rows[0].result) : rows?.[0]?.result;
     const boxes = r?.boxes || [];

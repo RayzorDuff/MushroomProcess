@@ -13,7 +13,7 @@ import re
 import subprocess
 import uuid
 
-from render_shipment_operations import anchor_bands, bind, named, place
+from render_shipment_operations import CASH_QUERIES, CASH_ROWS, anchor_bands, bind, cash_query, cash_widgets, named, place
 
 ROOT = Path(__file__).resolve().parents[1]
 DECISION_WIDGET_NAMES = (
@@ -26,14 +26,10 @@ DECISION_WIDGET_NAMES = (
 )
 SHIFT_ROWS = 24
 # The operator's own database records the receipt. RootedOps posts it to ERPNext and WooCommerce.
-CASH_QUERIES = {
-    "qWooCash": """SELECT public.mp_commerce_cash_state('danks.store',
+WOO_CASH_QUERIES = {
+    "qWooCash": """SELECT public.mp_commerce_operator_state('danks.store',
     {{ String(this.params?.external_order_id ?? '') }}::text) AS result;""",
-    "qWooCashReceive": """SELECT public.mp_commerce_receive_cash(jsonb_build_object(
-    'provider','woocommerce','site_key','danks.store','currency','USD','cash_received',true,
-    'external_order_id',{{ String(this.params?.external_order_id ?? '') }}::text,
-    'amount',{{ String(this.params?.amount ?? '') }}::text,
-    'operator',{{ String(this.params?.operator ?? '') }}::text)) AS result;""",
+    **{name: cash_query(function) for name, function in CASH_QUERIES.items()},
 }
 
 
@@ -225,7 +221,8 @@ def render(original):
         d.pop("createdAt", None)
 
     assign = next(a for a in app["actionList"] if a["id"] == "Fulfillment_qWooAssign")
-    for name, body in CASH_QUERIES.items():
+    app["actionList"] = [a for a in app["actionList"] if a["id"] != "Fulfillment_qWooCashReceive"]
+    for name, body in WOO_CASH_QUERIES.items():
         action_id = "Fulfillment_" + name
         action = next((a for a in app["actionList"] if a["id"] == action_id), None)
         if action is None:
@@ -392,19 +389,18 @@ def arrange_page(app, dsl, side):
              _configure_widget(text, 'txtWooAdmissionDetail', 0, 8, 0, 64, text='{{ WooFulfillment.admissionSummary() }}',
                                isVisible='{{ chkWooDetails.isChecked }}'),
              _configure_widget(toggle, 'chkWooDetails', 0, 5, 0, 16, label='Show order details', defaultCheckedState=False,
-                               isVisible=True),
-             _configure_widget(text, 'txtWooCash', 0, 5, 0, 64, text='{{ WooFulfillment.cashSummary() }}',
-                               isVisible='{{ !!WooFulfillment.cashSummary() }}'),
-             _configure_widget(named(children, 'inpWooScan'), 'inpWooCashAmount', 0, 7, 0, 20,
-                               label='Cash received (USD)', labelText='Cash received (USD)', defaultText='', isRequired=False,
-                               placeholderText='Full amount due', onTextChanged='', onSubmit='',
-                               isVisible='{{ WooFulfillment.cashDue() }}', isDisabled='{{ !!appsmith.store.woo_busy }}'),
-             _configure_widget(toggle, 'chkWooCashReceived', 0, 7, 20, 42, label='I received the full amount in cash',
-                               defaultCheckedState=False, isVisible='{{ WooFulfillment.cashDue() }}'),
-             _configure_widget(named(children, 'btnWooAdmissionRefresh'), 'btnWooCashRecord', 0, 7, 42, 64,
-                               text='Record cash received', onClick='{{ WooFulfillment.recordCash() }}',
-                               isVisible='{{ WooFulfillment.cashDue() }}', isDisabled='{{ !WooFulfillment.canRecordCash() }}',
-                               tooltip='Records your name, the time and the amount. It does not charge a card.')]
+                               isVisible=True)]
+    added += cash_widgets('Fulfillment', text, named(children, 'inpWooScan'), toggle, named(children, 'btnWooAdmissionRefresh'),
+                          cash='WooFulfillment.cash()', due='WooFulfillment.cashDue()', busy='!!appsmith.store.woo_busy',
+                          earlier='WooFulfillment.cashDue()')
+    by_name = {w['widgetName']: w for w in added}
+    # Also shown when the state could not be loaded, so that a missing payment is never invisible.
+    bind(by_name['txtWooCash'], 'text', 'WooFulfillment.cashSummary()')
+    bind(by_name['txtWooCash'], 'isVisible', '!!WooFulfillment.cashSummary()')
+    for name, call, blocked in (('btnWooCashRecord', 'recordCash()', '!WooFulfillment.canRecordCash()'),
+                                ('btnWooCashResume', 'resumeCash()', '!!appsmith.store.woo_busy')):
+        bind(by_name[name], 'onClick', 'WooFulfillment.' + call, 'dynamicTriggerPathList')
+        bind(by_name[name], 'isDisabled', blocked)
     children[:] = [w for w in children if w['widgetName'] not in {a['widgetName'] for a in added}] + added
     bind(text, 'text', 'WooFulfillment.admissionHeadline()')
     bind(named(children, 'txtWooAssignTitle'), 'text', 'WooFulfillment.assignTitle()')
@@ -424,7 +420,7 @@ def arrange_page(app, dsl, side):
         (5, ['navMainNavigation']), (4, ['txtTitle']),
         (5, [('txtWooFulfillment', 0, 48), ('btnWooRefresh', 48, 64)]), (24, ['tblWooOrders']),
         (5, ['txtWooProgress']), (4, ['txtWooAdmission']), (5, ['txtWooCustomerUpdates']),
-        (5, ['txtWooCash']), (7, [('inpWooCashAmount', 0, 20), ('chkWooCashReceived', 20, 42), ('btnWooCashRecord', 42, 64)]),
+        (6, ['txtWooCash']), *CASH_ROWS,
         (10, ['txtWooDecisionDetail']), (7, ['selWooDecision', 'inpWooDecisionReason', 'inpWooDecisionRef']),
         (5, [('btnWooDecisionSubmit', 0, 28), ('txtWooDecisionHint', 29, 64)]),
         (5, [('chkWooDetails', 0, 14), ('btnWooAdmissionRefresh', 14, 24), ('btnWooAdmissionSalesOrder', 24, 34),

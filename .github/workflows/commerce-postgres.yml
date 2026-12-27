@@ -94,6 +94,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/109_cash_orders.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/111_cash_deferral_shipping_methods.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/114_cash_collection.sql
+          python3 schema/pgsql/tests/114_cash_collection_concurrency.py
       - name: Validate #208 prepared lifecycle state reconciliation SQL queries
         run: |
           python3 - <<'PYSQL'
