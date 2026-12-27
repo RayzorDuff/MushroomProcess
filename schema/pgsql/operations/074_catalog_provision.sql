@@ -40,5 +40,16 @@ BEGIN
 END;
 $$;
 
+DO $$
+BEGIN
+  IF to_regprocedure('public.mp_product_family(jsonb)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION public.mp_product_family(jsonb) TO mp_catalog_operator;
+  END IF;
+  IF to_regprocedure('public.mp_lc_admin(jsonb)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION public.mp_lc_admin(jsonb) TO mp_catalog_operator;
+  END IF;
+END;
+$$;
+
 \ir 074_catalog_verify_roles.inc
 COMMIT;

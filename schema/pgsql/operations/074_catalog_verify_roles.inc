@@ -5,6 +5,7 @@ DECLARE
   fn_oid regprocedure;
   tax_fn regprocedure;
   vis_fn regprocedure;
+  extra_fns oid[];
 BEGIN
   FOR expected IN SELECT * FROM (VALUES
     ('mp_catalog_operator', 'public.mp_catalog_operator(jsonb)'),
@@ -37,6 +38,11 @@ BEGIN
       RAISE EXCEPTION 'Missing catalog visibility capability for %', expected.name;
     END IF;
 
+    -- 112/113 product families and liquid culture specifications: operator only.
+    extra_fns := CASE WHEN expected.name = 'mp_catalog_operator' THEN array_remove(ARRAY[
+      to_regprocedure('public.mp_product_family(jsonb)')::oid, to_regprocedure('public.mp_lc_admin(jsonb)')::oid], NULL)
+      ELSE '{}'::oid[] END;
+
     IF has_schema_privilege(catalog_role.oid, 'public', 'CREATE') OR EXISTS (
       SELECT FROM pg_proc p
       WHERE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
@@ -45,6 +51,7 @@ BEGIN
         AND p.oid IS DISTINCT FROM fn_oid
         AND p.oid IS DISTINCT FROM tax_fn
         AND p.oid IS DISTINCT FROM vis_fn
+        AND p.oid <> ALL (extra_fns)
     ) THEN
       RAISE EXCEPTION 'Unexpected schema creation or privileged routine access for %', expected.name;
     END IF;
