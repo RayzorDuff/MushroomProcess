@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Native Appsmith browser acceptance on a disposable GitHub-hosted runner.
+#
+# Environment: PGHOST PGPORT PGUSER PGPASSWORD of a disposable PostgreSQL 16 that the Appsmith container can
+# reach on the runner; E2E_DATABASES (names to create, one independent repetition each); E2E_OUT (artifacts).
+# Optional: E2E_JOURNEYS (names), E2E_EXTRA (additional journeys file), E2E_BEFORE (command run per database).
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true ]] || { echo 'Disposable CI only' >&2; exit 1; }
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+# Appsmith CE version of the RootedOps deployment (docker/docker-compose.yml), pinned by index digest.
+appsmith_image='appsmith/appsmith-ce:v2.4.2@sha256:ec74dfc5136c72f75581012226d56963dded0e5492e1153b7c35b3441072c49f'
+browser_image='mcr.microsoft.com/playwright/python:v1.55.0-noble'
+origin='http://127.0.0.1:8200'
+out="${E2E_OUT:?}"
+mkdir -p "$out"
+private="$(mktemp -d)"
+name="appsmith-e2e-$$"
+cleanup() {
+  status=$?
+  # Server log tail for diagnosis; synthetic credentials only, and values of password fields are removed.
+  docker logs --tail 400 "$name" 2>&1 | sed -E 's/(password|token)([=": ]+)[^ ",}]+/\1\2[redacted]/Ig' > "$out/appsmith.log" || true
+  docker rm -f -v "$name" >/dev/null 2>&1 || true
+  rm -rf "$private"
+  exit "$status"
+}
+trap cleanup EXIT
+
+E2E_CATALOG_PASSWORD="$(openssl rand -hex 18)"
+export E2E_CATALOG_PASSWORD
+docker run -d --name "$name" -p 127.0.0.1:8200:80 --add-host host.docker.internal:host-gateway \
+  -e APPSMITH_DISABLE_TELEMETRY=true -e APPSMITH_MAIL_ENABLED=false \
+  -e APPSMITH_ENCRYPTION_PASSWORD="$(openssl rand -hex 16)" -e APPSMITH_ENCRYPTION_SALT="$(openssl rand -hex 16)" \
+  "$appsmith_image" >/dev/null
+
+{
+  echo "application_revision=$(git -C "$root" rev-parse HEAD)"
+  echo "export_sha256=$(sha256sum "$root/appsmith/MushroomProcess.json" | cut -d' ' -f1)"
+  echo "appsmith_image=$appsmith_image"
+  echo "appsmith_image_id=$(docker inspect -f '{{.Image}}' "$name")"
+  echo "browser_image=$browser_image"
+  echo "postgres_version=$(psql -X -At -d postgres -c 'SHOW server_version')"
+} | tee "$out/identity.txt"
+
+failed=0
+for database in ${E2E_DATABASES:?}; do
+  psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE \"$database\""
+  while IFS= read -r rel; do
+    PGDATABASE="$database" psql -X -q -v ON_ERROR_STOP=1 -f "$root/$rel" >/dev/null
+  done < <(python3 "$root/scripts/migration_manifest.py" plan rebuild)
+  PGDATABASE="$database" psql -X -q -v ON_ERROR_STOP=1 -f "$root/schema/pgsql/operations/074_catalog_provision.sql" >/dev/null
+  PGDATABASE="$database" psql -X -q -v ON_ERROR_STOP=1 -v password="$E2E_CATALOG_PASSWORD" -f "$root/e2e/appsmith/roles.sql" >/dev/null
+  PGDATABASE="$database" psql -X -q -v ON_ERROR_STOP=1 -f "$root/e2e/appsmith/fixtures.sql" >/dev/null
+  if [[ -n "${E2E_BEFORE:-}" ]]; then PGDATABASE="$database" bash -c "$E2E_BEFORE"; fi
+
+  python3 "$root/e2e/appsmith/provision.py" --origin "$origin" --database "$database" \
+    --db-port "${PGPORT:-5432}" --state "$private/state.json"
+  mkdir -p "$out/$database"
+  extra=()
+  if [[ -n "${E2E_EXTRA:-}" ]]; then cp "$E2E_EXTRA" "$private/extra.py"; extra=(--extra /private/extra.py); fi
+  only=()
+  if [[ -n "${E2E_JOURNEYS:-}" ]]; then read -r -a only <<< "$E2E_JOURNEYS"; only=(--only "${only[@]}"); fi
+  docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD \
+    -v "$root:/app:ro" -v "$private:/private:ro" -v "$out/$database:/out" "$browser_image" bash -c \
+    'set -e; pip install -q --target /tmp/deps playwright==1.55.0 "psycopg[binary]==3.3.6"
+     PYTHONPATH=/tmp/deps exec python /app/e2e/appsmith/journeys.py --origin "$0" --state /private/state.json --out /out "$@"' \
+    "$origin" "${extra[@]}" "${only[@]}" || failed=1
+done
+exit "$failed"

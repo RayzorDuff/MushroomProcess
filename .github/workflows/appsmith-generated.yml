@@ -2,9 +2,9 @@ name: Appsmith generated export
 on:
   push:
     branches: [main]
-    paths: ['appsmith/**', 'scripts/render_*.py', 'scripts/check_appsmith_generated.py', 'scripts/tests/test_check_appsmith_generated.py', 'scripts/tests/test_fulfillment_layout_appsmith.py', 'scripts/tests/test_admin_settings_appsmith.py', 'scripts/tests/test_reconciliation_appsmith.py', '.github/workflows/appsmith-generated.yml']
+    paths: ['appsmith/**', 'scripts/render_*.py', 'scripts/check_appsmith_generated.py', 'scripts/tests/test_check_appsmith_generated.py', 'scripts/tests/test_fulfillment_layout_appsmith.py', 'scripts/tests/test_admin_settings_appsmith.py', 'scripts/tests/test_reconciliation_appsmith.py', 'e2e/**', 'schema/pgsql/**', 'scripts/migration_manifest.py', '.github/workflows/appsmith-generated.yml']
   pull_request:
-    paths: ['appsmith/**', 'scripts/render_*.py', 'scripts/check_appsmith_generated.py', 'scripts/tests/test_check_appsmith_generated.py', 'scripts/tests/test_fulfillment_layout_appsmith.py', 'scripts/tests/test_admin_settings_appsmith.py', 'scripts/tests/test_reconciliation_appsmith.py', '.github/workflows/appsmith-generated.yml']
+    paths: ['appsmith/**', 'scripts/render_*.py', 'scripts/check_appsmith_generated.py', 'scripts/tests/test_check_appsmith_generated.py', 'scripts/tests/test_fulfillment_layout_appsmith.py', 'scripts/tests/test_admin_settings_appsmith.py', 'scripts/tests/test_reconciliation_appsmith.py', 'e2e/**', 'schema/pgsql/**', 'scripts/migration_manifest.py', '.github/workflows/appsmith-generated.yml']
 permissions:
   contents: read
 jobs:
@@ -27,3 +27,33 @@ jobs:
       - run: python3 -m unittest discover -s scripts/tests -p 'test_reconciliation_appsmith.py' -v
       - run: node appsmith/admin_settings_smoke.js
       - run: node appsmith/lifecycle_state_reconciliation_smoke.js
+
+  # Real Appsmith CE and a real browser against the committed export. Disposable services only.
+  browser-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: e2e_owner
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports: ['5432:5432']
+        options: --health-cmd="pg_isready -U e2e_owner -d postgres" --health-interval=5s --health-retries=12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: e2e_owner
+      PGPASSWORD: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Browser journeys, repeated on an independently created database
+        run: E2E_DATABASES='e2e_first e2e_second' E2E_OUT="$RUNNER_TEMP/appsmith-e2e" e2e/appsmith/run.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appsmith-browser-acceptance
+          path: ${{ runner.temp }}/appsmith-e2e
+          if-no-files-found: warn
+          retention-days: 14

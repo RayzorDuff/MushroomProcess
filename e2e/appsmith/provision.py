@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Set up a disposable Appsmith CE with the canonical MushroomProcess export (synthetic CI only).
+
+Uses Appsmith's own REST API: first administrator, workspace, application import, datasource rebinding,
+publish, one invited operator and one uninvited outsider. Writes the identities to a private state file.
+"""
+import argparse
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, Request, build_opener
+
+ROOT = Path(__file__).resolve().parents[2]
+EXPORT = ROOT / 'appsmith/MushroomProcess.json'
+# The catalog datasource gets the restricted operator role; the others use the disposable database owner.
+POSTGRES = ('mushroomprocess-postgres', 'mushroomprocess-shipping', 'mushroomprocess-catalog')
+
+
+class Client:
+    def __init__(self, origin):
+        self.origin = origin
+        self.open = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar())).open
+
+    def call(self, method, path, *, body=None, form=None, data=None, content_type=None, raw=False):
+        headers = {'Origin': self.origin, 'X-Requested-By': 'Appsmith'}
+        if body is not None:
+            data, content_type = json.dumps(body).encode(), 'application/json'
+        if form is not None:
+            data, content_type = urlencode(form).encode(), 'application/x-www-form-urlencoded'
+        if content_type:
+            headers['Content-Type'] = content_type
+        try:
+            with self.open(Request(self.origin + path, data=data, method=method, headers=headers), timeout=180) as reply:
+                payload = reply.read()
+        except HTTPError as error:
+            # Appsmith errors carry no secret of ours; keep them short.
+            raise SystemExit(f'{method} {path} -> {error.code}: {error.read()[:600]!r}') from None
+        if raw:
+            return None
+        return json.loads(payload)['data']
+
+
+def wait(origin, seconds=420):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            with build_opener().open(origin + '/api/v1/health', timeout=5) as reply:
+                if reply.status == 200:
+                    return
+        except (URLError, OSError):
+            pass
+        time.sleep(3)
+    raise SystemExit('Appsmith did not become healthy in time')
+
+
+def signup(origin, path, email, password, name):
+    client = Client(origin)
+    client.call('POST', path, form={'email': email, 'password': password, 'name': name}, raw=True)
+    me = client.call('GET', '/api/v1/users/me')
+    if me.get('email') != email:
+        raise SystemExit(f'Sign-up of the synthetic user {email} did not produce a session')
+    return client
+
+
+def storage(datasource, workspace, configuration):
+    storages = datasource.get('datasourceStorages') or {}
+    environment = next(iter(storages), 'unused_env')
+    return {'id': (storages.get(environment) or {}).get('id'), 'datasourceId': datasource['id'],
+            'environmentId': environment, 'pluginId': datasource['pluginId'], 'workspaceId': workspace,
+            'isConfigured': True, 'datasourceConfiguration': configuration}
+
+
+def postgres(args, user, password):
+    return {'connection': {'mode': 'READ_WRITE', 'ssl': {'authType': 'DISABLE'}},
+            'endpoints': [{'host': args.db_host, 'port': args.db_port}], 'properties': [],
+            'authentication': {'authenticationType': 'dbAuth', 'authType': 'USERNAME_PASSWORD',
+                               'username': user, 'password': password, 'databaseName': args.database}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--origin', required=True)
+    parser.add_argument('--database', required=True)
+    parser.add_argument('--db-host', default='host.docker.internal', help='as seen from the Appsmith container')
+    parser.add_argument('--db-port', type=int, default=5432)
+    parser.add_argument('--state', type=Path, required=True)
+    args = parser.parse_args()
+    if os.environ.get('GITHUB_ACTIONS') != 'true' or not args.origin.startswith('http://127.0.0.1:'):
+        raise SystemExit('Disposable CI only')
+    wait(args.origin)
+    previous = json.loads(args.state.read_text()) if args.state.exists() else None
+    if previous:
+        admin = Client(args.origin)
+        admin.call('POST', '/api/v1/login', form={'username': previous['admin']['email'],
+                                                  'password': previous['admin']['password']}, raw=True)
+        state = previous
+    else:
+        state = {role: {'email': f'e2e-{role}@example.com', 'password': secrets.token_urlsafe(18)}
+                 for role in ('admin', 'operator', 'outsider')}
+        admin = signup(args.origin, '/api/v1/users/super', state['admin']['email'], state['admin']['password'],
+                       'E2E Admin')
+    workspace = admin.call('POST', '/api/v1/workspaces', body={'name': f'e2e-{args.database}'})['id']
+
+    boundary = 'e2e' + secrets.token_hex(16)
+    content = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="MushroomProcess.json"\r\n'
+               'Content-Type: application/json\r\n\r\n').encode() + EXPORT.read_bytes() + f'\r\n--{boundary}--\r\n'.encode()
+    imported = admin.call('POST', f'/api/v1/applications/import/{workspace}', data=content,
+                          content_type=f'multipart/form-data; boundary={boundary}')
+    application = imported['application']['id']
+
+    found = {d['name']: d for d in admin.call('GET', f'/api/v1/datasources?workspaceId={workspace}')}
+    owner = (os.environ['PGUSER'], os.environ['PGPASSWORD'])
+    restricted = ('mp_e2e_catalog', os.environ['E2E_CATALOG_PASSWORD'])
+    for name in POSTGRES:
+        credentials = restricted if name == 'mushroomprocess-catalog' else owner
+        draft = storage(found[name], workspace, postgres(args, *credentials))
+        result = admin.call('POST', '/api/v1/datasources/test', body=draft)
+        if result.get('success') is not True and result.get('invalids'):
+            raise SystemExit(f'Datasource test failed for {name}: {result.get("invalids")}')
+        saved = admin.call('PUT', '/api/v1/datasources/datasource-storages', body=draft)
+        if saved.get('invalids'):
+            raise SystemExit(f'Datasource {name} is invalid: {saved["invalids"]}')
+    admin.call('POST', f'/api/v1/applications/publish/{application}', body={})
+    pages = admin.call('GET', f'/api/v1/pages?applicationId={application}&mode=PUBLISHED')['pages']
+
+    if not previous:
+        groups = admin.call('GET', f'/api/v1/workspaces/{workspace}/permissionGroups')
+    else:
+        groups = admin.call('GET', f'/api/v1/workspaces/{workspace}/permissionGroups')
+    viewer = next(g['id'] for g in groups if g['name'].startswith('App Viewer'))
+    admin.call('POST', '/api/v1/users/invite', body={'usernames': [state['operator']['email']],
+                                                     'permissionGroupId': viewer})
+    if not previous:
+        for role in ('operator', 'outsider'):
+            signup(args.origin, '/api/v1/users', state[role]['email'], state[role]['password'], f'E2E {role}')
+    state.update(application=application, workspace=workspace, database=args.database,
+                 pages={p['name']: p['id'] for p in pages}, rebound=sorted(POSTGRES))
+    args.state.write_text(json.dumps(state))
+    args.state.chmod(0o600)
+    print(f'Imported application with {len(pages)} pages; rebound {len(POSTGRES)} datasources')
+
+
+if __name__ == '__main__':
+    sys.exit(main())
