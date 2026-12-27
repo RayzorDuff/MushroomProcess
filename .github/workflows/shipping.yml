@@ -195,12 +195,12 @@ jobs:
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
           dropdb mp_settings_fresh
           psql -X -v ON_ERROR_STOP=1 -c "DROP ROLE mp_settings_ci_app;"
-      - name: Verify partial-subset forward upgrade (106 -> 107..110, 108 -> 109..110, 109 -> 110)
+      - name: Verify partial-subset forward upgrade (106 -> 107..111, 108 -> 109..111, 109 -> 110..111, 110 -> 111)
         env:
           MP_DOCKER_DIRECT: '1'
         run: |
           set -euo pipefail
-          for stop_at in 106_catalog_storefront_details 108_application_settings 109_cash_orders; do
+          for stop_at in 106_catalog_storefront_details 108_application_settings 109_cash_orders 110_lifecycle_state_reconciliation; do
             db="mp_partial_${stop_at%%_*}"
             createdb "$db"
             while IFS= read -r rel; do
@@ -209,15 +209,36 @@ jobs:
                 break
               fi
             done < <(python3 scripts/migration_manifest.py plan rebuild)
+            if [[ "$stop_at" == "110_lifecycle_state_reconciliation" ]]; then
+              test "$(psql -X -d "$db" -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/111_cash_deferral_shipping_methods.sql)" = "pending"
+              psql -X -d "$db" -v ON_ERROR_STOP=1 -c "
+                INSERT INTO public.items(item_id, name, category, active) VALUES ('CASH-PRE111', 'Synthetic pre-111 item', 'grain', true);
+                INSERT INTO public.ecommerce(name, item_id, provider, site_key, external_sku, erp_item_code, sync_enabled, status)
+                  SELECT 'Cash pre-111', nocopk, 'woocommerce', 'danks.store', 'SKU-PRE111', 'ERP-PRE111', true, 'Sterilized'
+                  FROM public.items WHERE item_id = 'CASH-PRE111';
+                SELECT public.mp_commerce_ingest(jsonb_build_object(
+                  'provider','woocommerce','site_key','danks.store','external_order_id','111900',
+                  'schema_version',1,'event_id','111900-1','revision',1,'status','processing','currency','USD',
+                  'total','20.00','refunds','[]'::jsonb,'payment_processor','cash','processor_payment_id',NULL,
+                  'lines',jsonb_build_array(jsonb_build_object('line_id','1','name','Cash pre-111','ecommerce_id',(SELECT nocopk FROM public.ecommerce WHERE external_sku='SKU-PRE111'),'erp_item_code','ERP-PRE111','quantity',1))
+                ));
+                SELECT public.mp_commerce_link_erp('{\"provider\":\"woocommerce\",\"site_key\":\"danks.store\",\"external_order_id\":\"111900\",\"erp_site\":\"synthetic\",\"sales_order\":\"SO-111900\"}'::jsonb);
+                SELECT public.mp_commerce_defer_cash('{\"provider\":\"woocommerce\",\"site_key\":\"danks.store\",\"external_order_id\":\"111900\",\"erp_site\":\"synthetic\",\"sales_order\":\"SO-111900\",\"shipping_method\":\"pickup_location:0\",\"policy_id\":\"synthetic-policy\"}'::jsonb);
+              "
+            fi
             args=(--container '${{ job.services.postgres.id }}' --database "$db" --user commerce_test --skip-verify)
             bash scripts/deploy_latest_migrations.sh "${args[@]}" --dry-run
             bash scripts/deploy_latest_migrations.sh "${args[@]}"
             bash scripts/deploy_latest_migrations.sh "${args[@]}" | tee "/tmp/mp-partial-${stop_at}.log"
             grep -E 'DEPLOY_LATEST_MIGRATIONS_OK: .* applied=0 ' "/tmp/mp-partial-${stop_at}.log"
-            for m in 107_harvest_multiple_lots 108_application_settings 109_cash_orders 110_lifecycle_state_reconciliation; do
+            for m in 107_harvest_multiple_lots 108_application_settings 109_cash_orders 110_lifecycle_state_reconciliation 111_cash_deferral_shipping_methods; do
               test "$(psql -X -d "$db" -At -v ON_ERROR_STOP=1 -f "schema/pgsql/operations/upgrade_checks/${m}.sql")" = "applied"
             done
+            if [[ "$stop_at" == "110_lifecycle_state_reconciliation" ]]; then
+              test "$(psql -X -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT shipping_method FROM public.mp_commerce_cash_deferrals WHERE provider='woocommerce' AND site_key='danks.store' AND external_order_id='111900'")" = "pickup_location:0"
+            fi
             psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/109_cash_orders.sql
             psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
+            psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/111_cash_deferral_shipping_methods.sql
             dropdb "$db"
           done

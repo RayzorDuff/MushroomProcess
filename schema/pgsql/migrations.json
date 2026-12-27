@@ -805,6 +805,16 @@
       ]
     },
     {
+      "id": "111_cash_deferral_shipping_methods",
+      "kind": "migration",
+      "path": "schema/pgsql/111_cash_deferral_shipping_methods.sql",
+      "sha256": "f49ab9ea68d287fd8a5ea3f7dfdcc24b27f6bb8088ecf9d726bc16fac64f8117",
+      "released": false,
+      "requires": [
+        "109_cash_orders"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",
