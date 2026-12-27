@@ -815,6 +815,18 @@
       ]
     },
     {
+      "id": "114_cash_collection",
+      "kind": "migration",
+      "path": "schema/pgsql/114_cash_collection.sql",
+      "sha256": "08b4d616d145e043b2859838f8952bfba4b13c7f47a2b46b6d4044e73c17182c",
+      "released": false,
+      "requires": [
+        "091_method_specific_fulfillment_milestones",
+        "109_cash_orders",
+        "111_cash_deferral_shipping_methods"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",

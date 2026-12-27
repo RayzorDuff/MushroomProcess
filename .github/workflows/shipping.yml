@@ -195,12 +195,12 @@ jobs:
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
           dropdb mp_settings_fresh
           psql -X -v ON_ERROR_STOP=1 -c "DROP ROLE mp_settings_ci_app;"
-      - name: Verify partial-subset forward upgrade (106 -> 107..111, 108 -> 109..111, 109 -> 110..111, 110 -> 111)
+      - name: Verify partial-subset forward upgrade (106, 108, 109, 110 and 111 -> 114)
         env:
           MP_DOCKER_DIRECT: '1'
         run: |
           set -euo pipefail
-          for stop_at in 106_catalog_storefront_details 108_application_settings 109_cash_orders 110_lifecycle_state_reconciliation; do
+          for stop_at in 106_catalog_storefront_details 108_application_settings 109_cash_orders 110_lifecycle_state_reconciliation 111_cash_deferral_shipping_methods; do
             db="mp_partial_${stop_at%%_*}"
             createdb "$db"
             while IFS= read -r rel; do
@@ -236,7 +236,7 @@ jobs:
             bash scripts/deploy_latest_migrations.sh "${args[@]}"
             bash scripts/deploy_latest_migrations.sh "${args[@]}" | tee "/tmp/mp-partial-${stop_at}.log"
             grep -E 'DEPLOY_LATEST_MIGRATIONS_OK: .* applied=0 ' "/tmp/mp-partial-${stop_at}.log"
-            for m in 107_harvest_multiple_lots 108_application_settings 109_cash_orders 110_lifecycle_state_reconciliation 111_cash_deferral_shipping_methods; do
+            for m in 107_harvest_multiple_lots 108_application_settings 109_cash_orders 110_lifecycle_state_reconciliation 111_cash_deferral_shipping_methods 114_cash_collection; do
               test "$(psql -X -d "$db" -At -v ON_ERROR_STOP=1 -f "schema/pgsql/operations/upgrade_checks/${m}.sql")" = "applied"
             done
             if [[ "$stop_at" == "110_lifecycle_state_reconciliation" ]]; then
@@ -245,5 +245,6 @@ jobs:
             psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/109_cash_orders.sql
             psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
             psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/111_cash_deferral_shipping_methods.sql
+            psql -X -d "$db" -v ON_ERROR_STOP=1 -f schema/pgsql/tests/114_cash_collection.sql
             dropdb "$db"
           done
