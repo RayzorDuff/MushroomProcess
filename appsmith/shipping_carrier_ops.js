@@ -91,7 +91,7 @@ export default {
     return saved.ids.filter(id => eligible.has(id));
   },
   async selectBulk(action, boxId) {
-    if (this.busy()) return;
+    if (appsmith.store.shipping_busy) return;
     const eligible = this.eligibleBulkBoxes().map(box => box.id);
     const current = this.bulkSelectedIds();
     let ids = current;
@@ -188,7 +188,8 @@ export default {
     return '';
   },
   async selectBox(row, stage) {
-    if (this.busy() || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
+    // The rows stay valid during a background refresh, so only a running change stops a selection.
+    if (appsmith.store.shipping_busy || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
     if (row.id === this.selectedBoxId()) return;
     await storeValue('shipping_selected_box', {scope: this.scope(), id: row.id}, false);
     await this.resetPickup();

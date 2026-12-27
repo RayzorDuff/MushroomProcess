@@ -77,7 +77,8 @@ export default {
     return unit.kind === 'lot' && /^\d+(\.\d+)?$/.test(size) ? size + ' lb' : size;
   },
   async selectBox(row, stage) {
-    if (this.busy() || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
+    // The rows stay valid during a background refresh, so only a running change stops a selection.
+    if (appsmith.store.shipping_busy || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
     const previous = this.selectedBoxId();
     if (row.id === previous) return;
     if (stage === 'preparation' && this.formDirty()) {
@@ -198,7 +199,7 @@ export default {
     return methods.length === 1 ? methods[0] : this.context().order_id ? this.context().method || '' : '';
   },
   async selectUnits(action, reference) {
-    if (this.busy()) return;
+    if (appsmith.store.shipping_busy) return;
     const available = this.unboxedUnits().map(unit => unit.reference);
     const selected = this.selectedUnits().filter(ref => available.includes(ref));
     if (action === 'toggle' && !available.includes(reference)) return;

@@ -134,7 +134,8 @@ export default {
     return 'In carrier transit. Enter verified delivery evidence to confirm delivery, or wait for USPS tracking.';
   },
   async selectBox(row, stage) {
-    if (this.busy() || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
+    // The rows stay valid during a background refresh, so only a running change stops a selection.
+    if (appsmith.store.shipping_busy || !row?.id || !this.boxes(stage).some(box => box.id === row.id)) return;
     if (row.id === this.selectedBoxId()) return;
     await storeValue('shipping_selected_box', {scope: this.scope(), id: row.id}, false);
   },
