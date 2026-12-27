@@ -73,3 +73,16 @@ Official specifications consulted November 29, 2026:
 Tracking v3 is now documented as legacy with retirement July 31, 2027. Verify
 v3r2 enrollment/response acceptance before enabling automatic tracking polling;
 do not infer delivery by parsing a free-text summary.
+
+## Product families and culture syringes (migrations 112, 113)
+
+Operator contract `mp_product_family(jsonb)`: `list`, `save`, `approve`, `retire`, `add_variation`,
+`retire_variation`. A family is presentation: it never owns stock, price or an ERPNext sales Item, and only enrolled
+combinations exist. Each variation is one `ecommerce` mapping.
+
+`mp_lc_admin(jsonb)` saves or disables a specification; `mp_lc_queue(jsonb)` and `mp_lc_fulfillment(jsonb)` serve
+order preparation (`prepare` is idempotent by request identity; also `reconcile` and `record_loss`). Availability is
+eligible finished units plus, per eligible flask, `floor((remaining - dead - reserve) / (syringe + loss))`, minus
+reservations. Holds are allocated to specific flasks in the intake transaction, draws cannot take held volume, and
+packaging creates real Products. These contracts add no writer, stock authority or fulfillment path outside
+MushroomProcess. The design decision is recorded in RootedOps `docs/engineering/decisions/variable-product-families.md`.

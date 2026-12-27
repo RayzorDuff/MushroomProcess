@@ -371,3 +371,22 @@ Rollback scripts under `schema/pgsql/rollback/` have individual guards and depen
 See [application maintenance](operations/application-maintenance.md) for import safeguards and [release records](../releases/README.md) for original historical notes and retained rollback metadata.
 
 The immediate pre-1.3.0 v1.2.9 notes are preserved with the other eight incremental phases in the [1.2.x archive](../releases/archive/1.2.x/README.md). Its index retains original paths, source revision, checksums and rollback context. Archival changes navigation only; it does not remove rollback evidence or authorize replaying those historical instructions.
+
+### Product families and culture syringes (112, 113)
+
+`112_product_families.sql` requires 106. `113_lc_package_to_order.sql` requires 112. Both are additive: they create
+no family, specification, Product or quantity, and change no existing mapping, price or order.
+
+1. Back up, then pause catalog processing, order intake and the stock publisher.
+2. Apply 112, then 113 (`scripts/deploy_latest_migrations.sh` discovers both).
+3. Re-run the role files with the installed role names: `schema/pgsql/operations/074_catalog_provision.sql`
+   and `schema/pgsql/ops/commerce_role_grants.sql`.
+4. Install the matching RootedOps release (worker, ERPNext commerce app and WordPress plugin).
+5. Import the Appsmith export, check the datasources, and reload **Inventory & Commerce Mapping** and
+   **Culture Preparation** read-only before resuming the paused writers.
+
+Rollback: first set any published family parent to Private in WooCommerce, because the earlier RootedOps release
+cannot publish stock to variations created by this one. Disable culture specifications, then restore the previous
+Appsmith export and RootedOps release. The tables can stay. `schema/pgsql/rollback/113_lc_package_to_order.sql`
+and `112_product_families.sql` (in that order) remove them only while no flask hold, preparation record or
+storefront variation exists.
