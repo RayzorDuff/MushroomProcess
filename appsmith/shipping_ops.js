@@ -3,6 +3,15 @@ export default {
     const result = rows?.[0]?.result;
     return typeof result === 'string' ? JSON.parse(result) : result || {};
   },
+  // A sentence for the employee. Database text and SQL stay out of the page.
+  problem(error) {
+    const text = String(error?.message || error || '');
+    const match = /ERROR:\s*([^\n]+)/.exec(text) || /^([^\n]+)/.exec(text);
+    const line = (match?.[1] || '').split(/\s(?:Where|Detail|Hint|Position|Call getNextException)\b/)[0].trim();
+    return !line || line === 'Error' || line.length > 240 || /PL\/pgSQL|\bSELECT\b|relation|column|function|syntax|constraint|null value|operator does not exist|permission denied|connect|timeout|timed out|datasource|JDBC|SQLSTATE/i.test(line)
+      ? 'The step could not be confirmed. Refresh and check the state before you try again. If it happens again, tell an administrator.'
+      : line;
+  },
   context() {
     return appsmith.store.shipping_context || {};
   },
@@ -170,6 +179,24 @@ export default {
   unboxedUnits() {
     return this.assignments().filter(unit => !unit.box_id);
   },
+  // The orders of the selected units. The facility queue lists open units of every order.
+  selectedOrders() {
+    const selected = this.selectedUnits();
+    return [...new Set(this.assignments().filter(unit => selected.includes(unit.reference))
+      .map(unit => String(unit.external_order_id || this.context().order_id || '')))].filter(Boolean);
+  },
+  activeOrder() {
+    const orders = this.selectedOrders();
+    return String(this.context().order_id || (orders.length === 1 ? orders[0] : ''));
+  },
+  // The saved box first, then the units as they were assigned, then the checkout.
+  proposedMethod() {
+    if (this.box().method) return this.box().method;
+    const order = this.activeOrder();
+    const methods = [...new Set(this.unboxedUnits().filter(unit => String(unit.external_order_id || order) === order)
+      .map(unit => unit.delivery_method).filter(Boolean))];
+    return methods.length === 1 ? methods[0] : this.context().order_id ? this.context().method || '' : '';
+  },
   async selectUnits(action, reference) {
     if (this.busy()) return;
     const available = this.unboxedUnits().map(unit => unit.reference);
@@ -182,7 +209,8 @@ export default {
   },
   unitSelectionSummary() {
     return this.selectedUnits().length + ' selected · ' + this.unboxedUnits().length +
-      ' unboxed. Select all includes every page of this order.';
+      ' unboxed. ' + (this.context().order_id
+        ? 'Select all includes every page of this order.' : 'Units of every order are listed. Select the units of one order.');
   },
   facilityTooltip(stage) {
     const blocker = this.issue('facility', stage);
@@ -227,8 +255,10 @@ export default {
     if (error?.scope === this.scope()) return error.message;
     if (!this.listRows()?.length) return 'Refresh package states before continuing.';
     if (action === 'create') {
-      if (!context.order_id) return 'Select an order in Product Fulfillment.';
-      return this.selectionIssue(false);
+      const blocker = this.selectionIssue(false);
+      if (blocker) return blocker;
+      if (!this.activeOrder()) return 'Select units of one order. A box holds one order.';
+      return selOperationalMethod.selectedOptionValue || this.proposedMethod() ? '' : 'Choose shipping, pickup or local delivery.';
     }
     if (!box.id) return 'Select a box.';
     if (action === 'queue') return '';
@@ -375,7 +405,7 @@ export default {
       result = this.result(await qShippingCorrect.run({payload: JSON.stringify(packet)}));
       if (!result.ok) throw new Error('The database returned no save receipt.');
     } catch (error) {
-      showAlert(error?.message || String(error), 'error');
+      showAlert(this.problem(error), 'error');
       throw error;
     }
     try {
@@ -395,8 +425,8 @@ export default {
   selectionIssue(existing) {
     const selected = this.selectedUnits();
     if (!selected.length) return 'Select one or more assigned units.';
-    if (existing && String(this.box().external_order_id) !== String(this.context().order_id)) {
-      return 'Open this order in Product Fulfillment to add units.';
+    if (existing && this.selectedOrders().some(order => order !== String(this.box().external_order_id))) {
+      return 'Select units of order #' + this.box().external_order_id + ' for this box.';
     }
     const available = new Set(this.unboxedUnits().map(unit => unit.reference));
     return selected.some(reference => !available.has(reference))
@@ -695,13 +725,13 @@ export default {
     try {
       result = this.result(await qShippingAction.run({
         payload: JSON.stringify({
-          provider: 'woocommerce', site_key: context.site_key || '', external_order_id: context.order_id || '',
+          provider: 'woocommerce', site_key: context.site_key || '', external_order_id: action === 'create' ? this.activeOrder() : context.order_id || box.external_order_id || '',
           id: box.id, action, ...extra
         })
       }));
       if (!result.ok) throw new Error('The database returned no save receipt.');
     } catch (error) {
-      showAlert(error?.message || String(error), 'error');
+      showAlert(this.problem(error), 'error');
       throw error;
     }
     try {
@@ -738,7 +768,7 @@ export default {
     try {
       return await this.dispatch(action, stage);
     } catch (error) {
-      if (action === 'discard') showAlert(error?.message || String(error), 'error');
+      if (action === 'discard') showAlert(this.problem(error), 'error');
       throw error;
     } finally {
       await removeValue('shipping_busy');
@@ -795,8 +825,8 @@ export default {
   },
   async create() {
     const context = this.context(), references = [...this.selectedUnits()].sort();
-    const method = selOperationalMethod.selectedOptionValue || context.method || 'shipping';
-    const key = [context.site_key, context.order_id, method, ...references].join('|');
+    const method = selOperationalMethod.selectedOptionValue || this.proposedMethod();
+    const key = [context.site_key, this.activeOrder(), method, ...references].join('|');
     const pending = appsmith.store.shipping_new_reference;
     const reference = pending?.key === key
       ? pending.reference

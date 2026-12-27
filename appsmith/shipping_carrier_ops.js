@@ -3,6 +3,15 @@ export default {
     const result = rows?.[0]?.result;
     return typeof result === 'string' ? JSON.parse(result) : result || {};
   },
+  // A sentence for the employee. Database text and SQL stay out of the page.
+  problem(error) {
+    const text = String(error?.message || error || '');
+    const match = /ERROR:\s*([^\n]+)/.exec(text) || /^([^\n]+)/.exec(text);
+    const line = (match?.[1] || '').split(/\s(?:Where|Detail|Hint|Position|Call getNextException)\b/)[0].trim();
+    return !line || line === 'Error' || line.length > 240 || /PL\/pgSQL|\bSELECT\b|relation|column|function|syntax|constraint|null value|operator does not exist|permission denied|connect|timeout|timed out|datasource|JDBC|SQLSTATE/i.test(line)
+      ? 'The step could not be confirmed. Refresh and check the state before you try again. If it happens again, tell an administrator.'
+      : line;
+  },
   context() {
     return appsmith.store.shipping_context || {};
   },
@@ -231,6 +240,7 @@ export default {
   pickupIssue(box) {
     if (box.method !== 'shipping' || box.handover_at) return 'Select a shipping box awaiting handover.';
     if (box.preparation !== 'ready' || !box.units?.length) return 'Save the package measurements and add assigned units.';
+    if (box.cash && box.cash.collection !== 'collected') return 'This cash order is not paid. Record the cash in Product Fulfillment before the carrier takes it.';
     if (box.print_pending) return 'Resolve the pending print in Print Queue.';
     if (box.postage === 'purchased' && box.carrier_environment === 'production') {
       if (box.last_error) return 'Resolve the carrier charge or label error in Shipment Preparation.';
@@ -369,7 +379,7 @@ export default {
       }));
       if (!result.ok && action !== 'bulk_handover') throw new Error('The database returned no save receipt.');
     } catch (error) {
-      showAlert(error?.message || String(error), 'error');
+      showAlert(this.problem(error), 'error');
       throw error;
     }
     try {

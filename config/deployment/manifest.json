@@ -194,7 +194,7 @@
   "workflows": [
     {
       "path": "n8n/workflows/MushroomProcess - Woo Pack and Dispatch - PGSQL.json",
-      "sha256": "34a369403c5ea2d4378a7f574e500ed155bdab16718d096d199397a2563cedf1",
+      "sha256": "e904d9ef22113b5144c579aefecf0a327687fd6199f07ae056e171be6f5c4079",
       "repository_id": "jWEBkgUXZbvp5GGf",
       "repository_active": true,
       "webhook_paths": [

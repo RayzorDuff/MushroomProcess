@@ -27,6 +27,7 @@ BOX_COLUMNS = {
     'handover_at': 'Handed over', 'delivered_at': 'Delivered', 'last_error': 'Needs attention',
 }
 UNIT_COLUMNS = {
+    'external_order_id': 'Order',
     'item_name': 'Product title', 'product_code': 'Product / Lot ID',
     'strain': 'Species / strain', 'size': 'Package size', 'box_reference': 'Box',
 }
@@ -236,6 +237,70 @@ def manual_correction(children, page, select, button):
     children.append(clone(button, page, 'btnShipCorrect', text='Correct carrier or tracking', buttonVariant='SECONDARY'))
 
 
+# Shared by Product Fulfillment and Delivery and Completion. appsmith/cash_desk.js holds the behavior.
+CASH_ROWS = [
+    (7, ['inpWooCashAmount', 'txtWooCashPreview']),
+    (6, ['chkWooCashReceived', 'chkWooCashChange', 'btnWooCashRecord', 'btnWooCashResume']),
+    (7, ['chkWooCashEarlier', 'inpWooCashDay', 'inpWooCashEvidence']),
+]
+CASH_QUERIES = {
+    'qWooCashCollect': 'mp_commerce_collect_cash',
+    'qWooCashResume': 'mp_commerce_cash_resume',
+}
+
+
+def cash_query(function):
+    return f"""SELECT public.{function}({{{{ this.params.payload }}}}::jsonb || jsonb_build_object(
+        'operator',{{{{ String(appsmith.user.email || appsmith.user.name || '') }}}}::text)) AS result;"""
+
+
+def cash_widgets(page, text, field, checkbox, button, *, cash, due, busy, earlier):
+    """The cash dialog. Every expression is about the order that is open on the page."""
+    def plain(template, name, **props):
+        widget = clone(template, page, name, **props)
+        widget['dynamicBindingPathList'] = [e for e in widget['dynamicBindingPathList'] if e['key'] not in {*props, 'isDisabled', 'isVisible', 'tooltip'}]
+        widget['dynamicTriggerPathList'] = []
+        for key in ('onTextChanged', 'onSubmit', 'onCheckChange'):
+            if key in widget:
+                widget[key] = ''
+        widget['isDisabled'] = False
+        return widget
+
+    def show(widget, expression):
+        bind(widget, 'isVisible', expression)
+        return widget
+
+    def entry(name, label, placeholder):
+        widget = plain(field, name, label=label, labelText=label, placeholderText=placeholder, defaultText='', inputType='TEXT', isRequired=False)
+        bind(widget, 'isDisabled', busy)
+        return widget
+
+    summary = show(plain(text, 'txtWooCash', text='', dynamicHeight='FIXED'), f'!!CashDesk.summary({cash})')
+    bind(summary, 'text', f'CashDesk.summary({cash})')
+    preview = show(plain(text, 'txtWooCashPreview', text='', dynamicHeight='FIXED'), due)
+    bind(preview, 'text', f'CashDesk.preview({cash})')
+    change = show(plain(checkbox, 'chkWooCashChange', label='', defaultCheckedState=False), f'{due} && CashDesk.change({cash}) > 0')
+    bind(change, 'label', f'"I gave $" + CashDesk.money(Math.max(CashDesk.change({cash}) || 0, 0)) + " change"')
+    return [
+        summary, preview, change,
+        show(entry('inpWooCashAmount', 'Cash given by the customer (USD)', 'For example 20.00'), due),
+        show(plain(checkbox, 'chkWooCashReceived', label='I have the cash in hand', defaultCheckedState=False), due),
+        show(plain(button, 'btnWooCashRecord', text='Record cash'), due),
+        show(plain(button, 'btnWooCashResume', text='Try accounting again', buttonVariant='SECONDARY'), f'CashDesk.canResume({cash})'),
+        show(plain(checkbox, 'chkWooCashEarlier', label='This happened on an earlier day', defaultCheckedState=False), earlier),
+        show(entry('inpWooCashDay', 'Day it happened', 'YYYY-MM-DD'), f'({earlier}) && chkWooCashEarlier.isChecked'),
+        show(entry('inpWooCashEvidence', 'How do you know the cash was received that day?', 'For example the signed delivery sheet'),
+             f'{due} && chkWooCashEarlier.isChecked'),
+    ]
+
+
+def cash_controls(children, page, text, field, checkbox, button):
+    added = cash_widgets(page, text, field, checkbox, button, cash='ShippingOps.box().cash', due='ShippingOps.cashOpen()',
+                         busy='ShippingOps.busy()', earlier='ShippingOps.earlierAllowed()')
+    names = {w['widgetName'] for w in added}
+    children[:] = [w for w in children if w['widgetName'] not in names] + added
+
+
 def update_stage(root, page, nav, date_template, detail_checkbox, service_select=None):
     children = root['children']
     stage = ['preparation', 'carrier', 'delivery'][PAGES.index(page)]
@@ -311,7 +376,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         tables(units, unit_columns, hidden=('reference', 'box_id'), native_columns=True)
         table_rows(units, 'ShippingOps.assignments()', unit_columns)
         units.update(multiRowSelection=False, primaryColumnId='reference', isVisibleDownload=False,
-                     columnWidthMap={'item_name': 230, 'product_code': 145, 'strain': 170,
+                     columnWidthMap={'external_order_id': 90, 'item_name': 230, 'product_code': 145, 'strain': 170,
                                      'size': 120, 'box_reference': 155, 'selection': 145})
         for key in ('item_name', 'strain'):
             units['primaryColumns'][key]['allowCellWrapping'] = True
@@ -386,7 +451,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             {'label': 'Shipping', 'value': 'shipping'}, {'label': 'Pickup', 'value': 'pickup'},
             {'label': 'Local delivery', 'value': 'local_delivery'},
         ]) + '}}'
-        bind(method, 'defaultOptionValue', 'ShippingOps.box().method || ShippingOps.context().method || "shipping"')
+        bind(method, 'defaultOptionValue', 'ShippingOps.proposedMethod()')
         children[:] = [w for w in children if w['widgetName'] != 'selOperationalMethod']
         children.append(method)
         for field in ('Pounds', 'Ounces', 'Length', 'Width', 'Height'):
@@ -566,6 +631,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
         tracking['dynamicBindingPathList'] = [entry for entry in tracking['dynamicBindingPathList']
                                               if entry['key'] not in ('label', 'placeholderText')]
         children.append(tracking)
+        cash_controls(children, page, checkout, note, detail_checkbox, button)
+        actions.update(btnWooCashRecord='cash', btnWooCashResume='cash_resume')
         manual_correction(children, page, service_select, button)
         actions['btnShipCorrect'] = 'correct_manual'
         for name in ('selManualCarrier', 'inpManualTracking', 'btnShipCorrect'):
@@ -624,7 +691,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             (7, ['inpShipNote']), (5, ['btnShipHandover']),
         ]
     else:
-        rows += [(7, ['inpShipNote']), (5, ['btnShipLocal', 'btnShipDelivered', 'btnShipException']),
+        rows += [(6, ['txtWooCash'])] + CASH_ROWS + [(7, ['inpShipNote']), (5, ['btnShipLocal', 'btnShipDelivered', 'btnShipException']),
                  (7, ['selManualCarrier', 'inpManualTracking', 'btnShipCorrect'])]
     rows.append((5, ['chkShipDetails']))
     if stage == 'preparation':
@@ -992,6 +1059,8 @@ def render_operations(original):
         update_collection(app, page, 'ShippingOps', stage_sources[page])
     update_collection(app, 'Carrier Pickup', 'CarrierPickup', 'carrier_pickup.js')
     update_collection(app, 'Fulfillment', 'WooFulfillment', 'woo_fulfillment_ui.js')
+    for page in ('Fulfillment', PAGES[2]):
+        update_collection(app, page, 'CashDesk', 'cash_desk.js')
     search = next(action for action in app['actionList'] if action['id'] == 'Fulfillment_qWooInventorySearch')
     search_sql = WOO_QUERIES['qWooInventorySearch']
     for state in ('unpublishedAction', 'publishedAction'):
@@ -1031,6 +1100,12 @@ SELECT CASE WHEN NULLIF(packet->>'id', '') IS NOT NULL
         {{ String(appsmith.store.shipping_context?.site_key || '') }}::text,
         {{ String(appsmith.store.shipping_context?.order_id || '') }}::text) AS result;""")
         app['actionList'].append(completion)
+    for query, function in CASH_QUERIES.items():
+        action = next((a for a in app['actionList'] if a['id'] == f'{PAGES[2]}_{query}'), None)
+        if action is None:
+            action = copy.deepcopy(action_template)
+            app['actionList'].append(action)
+        configure_query(action, query, PAGES[2], cash_query(function))
     if not any(action['id'] == 'Carrier Pickup_qCarrierPickup' for action in app['actionList']):
         pickup_query = copy.deepcopy(action_template)
         configure_query(pickup_query, 'qCarrierPickup', 'Carrier Pickup', """SELECT public.mp_pickup_operator(

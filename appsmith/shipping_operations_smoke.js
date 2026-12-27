@@ -321,6 +321,9 @@ async function main() {
   qShippingAction.run = origActionRun;
 
   // Delivery & Completion retains facility scope and distinguishes carrier event time vs recorded-at time
+  global.CashDesk = load('cash_desk.js');
+  global.chkWooCashEarlier = {isChecked: false};
+  global.inpWooCashDay = {text: ''};
   const deliveryOps = load('shipping_delivery_ops.js');
   global.ShippingOps = deliveryOps;
   // Completion status is read-only administrator information. A missing function never stops shipping.
