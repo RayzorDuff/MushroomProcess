@@ -327,6 +327,16 @@ Import the matching canonical `appsmith/MushroomProcess.json` export after the m
 to roll back the UI, restore the previous Appsmith export; the policy, provenance, and audit objects can remain safely.
 A dedicated location-policy editor grid in **Administration → Settings** is tracked separately in issue `#210`.
 
+### Cash deferral shipping methods (111)
+
+`111_cash_deferral_shipping_methods.sql` requires `109_cash_orders`. It updates only the `shipping_method` `CHECK`
+constraint on `public.mp_commerce_cash_deferrals` so valid hyphenated WooCommerce shipping method identifiers (such as
+`szbd-shipping-method:5`) are accepted alongside underscore identifiers (`pickup_location:0`) and optional
+instance-free identifiers, aligned with RootedOps `#320` / PR `#340`. It preserves existing cash deferral records,
+permissions, triggers, accounting safeguards, and function behavior, and requires no Appsmith export change or role
+grant replay. Apply it with `bash scripts/deploy_latest_migrations.sh --dry-run` followed by
+`bash scripts/deploy_latest_migrations.sh`.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
