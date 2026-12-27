@@ -88,7 +88,7 @@ BEGIN
   INSERT INTO public.locations(name, active, type) VALUES ('Shipped', true, 'Terminal');
  END IF;
  INSERT INTO public.products(product_id, item_id, storage_location_id, package_size, use_by)
-  SELECT 'PROD-111-' || n, v_item, v_loc, '1 lb', CURRENT_DATE + 30 FROM generate_series(1, 4) n;
+  SELECT 'PROD-111-' || n, v_item, v_loc, '1 lb', CURRENT_DATE + 30 FROM generate_series(1, 10) n;
  INSERT INTO public.ecommerce(name, item_id, provider, site_key, external_sku, erp_item_code, sync_enabled, status)
   VALUES ('Cash item 111', v_item, 'woocommerce', 'danks.store', 'SKU-111', 'ERP-111', true, 'Sterilized');
 

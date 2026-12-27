@@ -213,6 +213,11 @@ jobs:
               test "$(psql -X -d "$db" -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/111_cash_deferral_shipping_methods.sql)" = "pending"
               psql -X -d "$db" -v ON_ERROR_STOP=1 -c "
                 INSERT INTO public.items(item_id, name, category, active) VALUES ('CASH-PRE111', 'Synthetic pre-111 item', 'grain', true);
+                INSERT INTO public.locations(name, active, type) VALUES ('CASH-LOC-PRE111', true, 'Storage');
+                INSERT INTO public.products(product_id, item_id, storage_location_id, package_size, use_by)
+                  SELECT 'PROD-PRE111-1', i.nocopk, l.nocopk, '1 lb', CURRENT_DATE + 30
+                  FROM public.items i, public.locations l
+                  WHERE i.item_id = 'CASH-PRE111' AND l.name = 'CASH-LOC-PRE111';
                 INSERT INTO public.ecommerce(name, item_id, provider, site_key, external_sku, erp_item_code, sync_enabled, status)
                   SELECT 'Cash pre-111', nocopk, 'woocommerce', 'danks.store', 'SKU-PRE111', 'ERP-PRE111', true, 'Sterilized'
                   FROM public.items WHERE item_id = 'CASH-PRE111';
