@@ -115,10 +115,10 @@ BEGIN
  PERFORM pg_temp.refused(format('UPDATE public.mp_shipping_boxes SET method = ''shipping'' WHERE id = %L', b),
   'An unpaid cash order cannot be shipped by carrier%');
  PERFORM public.mp_shipping_action(pg_temp.id('111002') || jsonb_build_object('action','start_local_delivery','id',b,'reason','Left with driver'));
- PERFORM pg_temp.refused(format(step, pg_temp.id('111002') || jsonb_build_object('action','confirm_local_delivery_completed','id',b,'reason','Delivered')),
+ PERFORM pg_temp.refused(format(step, pg_temp.id('111002') || jsonb_build_object('action','delivered','id',b,'reason','Delivered')),
   'Record the full cash payment%');
  PERFORM pg_temp.expect(public.mp_commerce_receive_cash(pg_temp.receipt('111002'))->>'status', 'cash_received');
- PERFORM public.mp_shipping_action(pg_temp.id('111002') || jsonb_build_object('action','confirm_local_delivery_completed','id',b,'reason','Delivered'));
+ PERFORM public.mp_shipping_action(pg_temp.id('111002') || jsonb_build_object('action','delivered','id',b,'reason','Delivered'));
 
  -- 3. Intentional support for identifiers without instance IDs and max boundary lengths.
  PERFORM pg_temp.admit('111003');
