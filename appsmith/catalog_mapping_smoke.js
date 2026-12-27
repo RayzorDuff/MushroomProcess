@@ -50,6 +50,7 @@ const visibilityRows = [
 
 const ctx = {
   appsmith: { store, user: { email: 'op@example.test' } },
+  ProductFamilies: { open: () => false },
   storeValue: async (k, v) => { store[k] = v; },
   removeValue: async (k) => { delete store[k]; },
   showAlert: (msg, level) => { alerts.push({ msg, level }); },
@@ -925,7 +926,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
 
   // 21. Normal view and admin view (presentation only), evaluated from the exported isVisible bindings.
   const pageWidgets = walk(catalogPage.unpublishedPage.layouts[0].dsl).filter(w => w.widgetName && w.type !== 'CANVAS_WIDGET');
-  const binding = (value) => Function('CatalogMapping', 'appsmith', 'return (' + value.replace(/^\{\{|\}\}$/g, '') + ')')(CatalogMapping, ctx.appsmith);
+  const binding = (value) => Function('CatalogMapping', 'ProductFamilies', 'appsmith', 'return (' + value.replace(/^\{\{|\}\}$/g, '') + ')')(CatalogMapping, ctx.ProductFamilies, ctx.appsmith);
   const visibleSet = () => new Set(pageWidgets.filter(w => (typeof w.isVisible === 'string' ? Boolean(binding(w.isVisible)) : w.isVisible !== false))
     .map(w => w.widgetName));
   const ADMIN_WIDGETS = ['btnViewActivity', 'tblCatalogActivity', 'tblCatalogRequests', 'btnCatPause', 'btnCatResume',

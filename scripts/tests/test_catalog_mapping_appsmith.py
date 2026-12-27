@@ -31,6 +31,8 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             'Inventory - Commerce Mapping_qCatalogAction',
             'Inventory - Commerce Mapping_qCatalogTaxStatus',
             'Inventory - Commerce Mapping_qCatalogVisibility',
+            'Inventory - Commerce Mapping_qCatalogFamily',
+            'Inventory - Commerce Mapping_qCatalogLc',
         })
         for a in actions:
             for state in ('unpublishedAction', 'publishedAction'):
@@ -42,6 +44,8 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
                 expected_rpc = {
                     '_qCatalogTaxStatus': 'public.mp_catalog_tax_status',
                     '_qCatalogVisibility': 'public.mp_catalog_visibility(',
+                    '_qCatalogFamily': 'public.mp_product_family(',
+                    '_qCatalogLc': 'public.mp_lc_admin(',
                 }.get(a['id'][a['id'].rindex('_'):], 'public.mp_catalog_operator')
                 self.assertIn(expected_rpc, body)
                 self.assertNotIn('mp_catalog_visibility_worker', body)
