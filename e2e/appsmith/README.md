@@ -19,6 +19,7 @@ Artifacts: `identity.txt` (revisions, export hash, image identities), one direct
 | `families` | create and approve families; enrol one- and two-attribute variations, including one without stock |
 | `specification` | eligibility confirmation is required; capacity comes from the recorded flask |
 | `publish_errors` | Publish & Activate names what is missing and submits nothing |
+| `restored` | after dump and restore, a fresh import and rebinding show the same families, specification and order |
 | `preparation` | order identity, refusal before confirmation or beyond the order, one preparation, no repeats |
 
 The publish-to-store journey needs a real catalog worker and store; RootedOps runs it through `E2E_EXTRA`

@@ -48,8 +48,8 @@ jobs:
       PGPASSWORD: synthetic-ci-only
     steps:
       - uses: actions/checkout@v4
-      - name: Browser journeys, repeated on an independently created database
-        run: E2E_DATABASES='e2e_first e2e_second' E2E_OUT="$RUNNER_TEMP/appsmith-e2e" e2e/appsmith/run.sh
+      - name: Browser journeys on two independent databases, then on a restored copy
+        run: E2E_DATABASES='e2e_first e2e_second' E2E_RESTORE=1 E2E_OUT="$RUNNER_TEMP/appsmith-e2e" e2e/appsmith/run.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with:

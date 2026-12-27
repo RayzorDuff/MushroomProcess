@@ -301,7 +301,30 @@ def preparation(ctx):
     assert db.one("SELECT count(*) FROM public.mp_commerce_shipped_products") == ctx.baseline_shipped
 
 
-JOURNEYS = {f.__name__: f for f in (authorization, navigation, families, specification, publish_errors, preparation)}
+def restored(ctx):
+    """After a dump and restore, a freshly imported and rebound application shows the same records."""
+    db = ctx.db
+    app = ctx.app('operator')
+    app.open(PAGE_MAPPING)
+    app.check('chkCatAdminView')
+    app.check('chkShowFamilies')
+    app.choose('selFamily', 'E2E Grow Bags')
+    app.text('txtFamilyStatus', 'approved')
+    app.text('txtFamilyStatus', 'E2E-RE-25')
+    app.row('tblCatalogMappings', 'Oyster')
+    app.text('txtLcStatus', 'Package-to-order is on')
+    app.shot('families')
+    app.open(PAGE_LC)
+    app.row('tblLcLines', '880001')
+    app.text('txtLcDetail', 'Prepared for this line')
+    app.shot('order')
+    assert db.one("SELECT count(*) FROM public.mp_lc_preparations WHERE external_order_id='880001'") == 2
+
+
+JOURNEYS = {f.__name__: f for f in (authorization, navigation, families, specification, publish_errors, preparation,
+                                    restored)}
+# Run only when named: it needs the records an earlier run left in a restored database.
+ON_REQUEST = {'restored'}
 
 
 # Runner ----------------------------------------------------------------------------------------------
@@ -367,7 +390,7 @@ def main():
         namespace = {'__name__': 'extra_journeys'}
         exec(compile(args.extra.read_text(), str(args.extra), 'exec'), namespace)
         journeys.update(namespace['JOURNEYS'])
-    selected = args.only or list(journeys)
+    selected = args.only or [name for name in journeys if name not in ON_REQUEST]
     args.out.mkdir(parents=True, exist_ok=True)
     state = json.loads(args.state.read_text())
     report = {'database': state['database'], 'datasources_rebound': state['rebound'], 'journeys': {}}

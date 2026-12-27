@@ -137,6 +137,8 @@ jobs:
       - run: python3 schema/pgsql/tests/108_application_settings_concurrency.py
       - run: python3 schema/pgsql/tests/110_lifecycle_state_reconciliation_concurrency.py
       - run: python3 schema/pgsql/tests/113_lc_package_to_order_concurrency.py
+      - name: Upgrade a populated database, interrupt it, restore it and check rollback limits
+        run: python3 schema/pgsql/tests/113_upgrade_recovery.py
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js
