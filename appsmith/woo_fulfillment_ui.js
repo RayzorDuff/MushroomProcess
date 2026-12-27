@@ -604,7 +604,9 @@ export default {
   progress() {
     if (this.selectionChanged()) return 'Loaded order #' + this.order().order_id + ' differs from the highlighted row. Select the intended order again.';
     if (!this.order().order_id) return 'Choose a Woo order above.';
-    const remaining = this.lines().reduce((n, l) => n + l.remaining, 0);
+    // The database knows about every assigned unit. The WooCommerce list can be older.
+    const units = this.fulfillmentState().state?.units;
+    const remaining = units?.ordered > 0 && units.assigned >= units.ordered ? 0 : this.lines().reduce((n, l) => n + l.remaining, 0);
     const status = this.admission().status;
     const op = this.operationalState();
     if (this.hasGenuineReviewMismatch()) {

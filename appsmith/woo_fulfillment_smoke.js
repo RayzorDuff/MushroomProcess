@@ -284,6 +284,11 @@ context.WooFulfillment=ui;
     current={...current,next_step};await ui.loadCash();assert(ui.packingStep().includes(text),next_step);
     assert.strictEqual(/pack the order/.test(ui.packingStep()),next_step==='pack');
   }
+  // The WooCommerce list still shows an open unit; the database has them all.
+  const older=store.woo_order;store.woo_order={...older,confirmed:true,review_required:false,review_reasons:[],assigned_units:[]};
+  current={...current,next_step:'start_delivery',units:{ordered:3,assigned:2}};await ui.loadCash();assert(/remaining/.test(ui.progress()),ui.progress());
+  current={...current,units:{ordered:3,assigned:3}};await ui.loadCash();assert(/start the local delivery/.test(ui.progress()),ui.progress());
+  store.woo_order=older;
   // A failure to load is shown. It never looks like an order without cash.
   context.qWooCash={run:async()=>{throw Error('permission denied for function mp_commerce_operator_state');}};
   await ui.loadCash();assert(ui.cashSummary().includes('could not be loaded'));assert(!ui.cashSummary().includes('permission denied'));
