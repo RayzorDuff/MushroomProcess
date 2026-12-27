@@ -72,8 +72,8 @@ DECLARE
  ];
 BEGIN
  -- Verify table permissions and cash-order guard triggers remain intact.
- IF has_table_privilege('PUBLIC', 'public.mp_commerce_cash_deferrals', 'SELECT')
-    OR has_table_privilege('PUBLIC', 'public.mp_commerce_cash_deferrals', 'INSERT') THEN
+ IF has_table_privilege('public', 'public.mp_commerce_cash_deferrals', 'SELECT')
+    OR has_table_privilege('public', 'public.mp_commerce_cash_deferrals', 'INSERT') THEN
   RAISE EXCEPTION 'mp_commerce_cash_deferrals must remain revoked from PUBLIC';
  END IF;
  IF (SELECT count(*) FROM pg_trigger WHERE tgenabled = 'O' AND (tgname, tgrelid) IN (
