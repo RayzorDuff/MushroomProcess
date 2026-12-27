@@ -5,7 +5,8 @@ BEGIN;
 INSERT INTO public.locations(name, active, type) VALUES ('LC-FRIDGE', true, 'Storage'), ('LC-Quarantine', true, 'Storage')
  ON CONFLICT DO NOTHING;
 INSERT INTO public.locations(name, active, type) SELECT 'Shipped', true, 'Terminal'
- WHERE NOT EXISTS (SELECT 1 FROM public.locations WHERE name = 'Shipped');
+ WHERE NOT EXISTS (SELECT 1 FROM public.locations
+                   WHERE active AND regexp_replace(lower(name), '[^a-z0-9]', '', 'g') = 'shipped');
 INSERT INTO public.strains(strain_id, species_strain, active) VALUES
  ('LC-TEST-OYSTER', 'Synthetic Blue Oyster', true), ('LC-TEST-LION', 'Synthetic Lion''s Mane', true);
 

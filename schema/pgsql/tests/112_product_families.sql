@@ -9,6 +9,8 @@ INSERT INTO public.items(item_id, name, category, active) VALUES
  ('PF-BAG-25', 'Synthetic grow bag 2.5 lb', 'fruiting_block', true),
  ('PF-BAG-50', 'Synthetic grow bag 5 lb', 'fruiting_block', true);
 
+-- Earlier suites may leave queued work behind; this one claims only its own (rolled back at the end).
+UPDATE public.mp_catalog_requests SET status = 'cancelled', completed_at = now() WHERE status = 'pending';
 CREATE FUNCTION pg_temp.fam(p jsonb) RETURNS jsonb LANGUAGE sql AS $$
  SELECT public.mp_product_family(p || '{"operator":"pf-op"}'::jsonb) $$;
 CREATE FUNCTION pg_temp.op(p jsonb) RETURNS jsonb LANGUAGE sql AS $$
