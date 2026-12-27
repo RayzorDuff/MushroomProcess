@@ -482,10 +482,10 @@ export default {
   async run(action, stage) {
     const issue = this.issue(action, stage);
     if (issue) return showAlert(issue, 'warning');
+    // Reading the list changes nothing, so rows that appear can be chosen at once.
+    if (action === 'refresh' || action === 'facility') return action === 'refresh' ? this.refresh() : this.facility();
     await storeValue('shipping_busy', true, false);
     try {
-      if (action === 'refresh') return await this.refresh();
-      if (action === 'facility') return await this.facility();
       if (action === 'open_tracking') {
         const url = this.trackingUrl();
         if (url) return navigateTo(url, {}, 'NEW_WINDOW');

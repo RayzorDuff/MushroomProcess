@@ -402,6 +402,8 @@ export default {
   async run(action, stage) {
     const issue = this.issue(action, stage);
     if (issue) return showAlert(issue, 'warning');
+    // Reading the list changes nothing, so rows that appear can be chosen at once.
+    if (action === 'refresh' || action === 'facility') return this.dispatch(action);
     await storeValue('shipping_busy', true, false);
     try {
       return await this.dispatch(action);
