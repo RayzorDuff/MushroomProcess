@@ -126,7 +126,7 @@ def main():
         draft = storage(found[name], workspace, postgres(args, *credentials))
         # Save first: an imported datasource has a record without a configuration, which the test refuses.
         # Appsmith now and then answers a save just after an import with an empty 200; ask again.
-        for attempt in range(5):
+        for attempt in range(40):
             saved = admin.call('PUT', '/api/v1/datasources/datasource-storages', body=draft)
             if saved is not None:
                 break
