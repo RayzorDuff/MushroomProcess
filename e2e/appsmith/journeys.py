@@ -176,18 +176,27 @@ def authorization(ctx):
 
 
 def navigation(ctx):
-    """Navigation from the menu, and Basic versus Advanced Administration."""
+    """Navigation from the menu, the standard view and Advanced Administration."""
     app = ctx.app('operator')
     app.open(PAGE_MAPPING)
     app.shot('basic')
     expect(app.w('txtAdvancedTitle')).to_have_count(0)
-    expect(app.w('chkShowFamilies')).to_have_count(0)
+    expect(app.w('chkShowFamilies')).to_be_visible(timeout=TIMEOUT)  # ordinary work, not administration
+    expect(app.w('selCatProviderFilter')).to_contain_text('Active channels')
+    app.click('btnPubNewProduct')
+    app.text('txtPublishHeading', 'New product')
+    app.settle()
+    app.shot('new-product')
+    app.click('btnViewUnmapped')
+    expect(app.w('tblUnmappedSpecs')).to_be_visible(timeout=TIMEOUT)
+    app.settle()
+    app.shot('unmapped')
+    app.click('btnViewMappings')
     app.check('chkCatAdminView')
     expect(app.w('txtAdvancedTitle')).to_be_visible(timeout=TIMEOUT)
-    expect(app.w('chkShowFamilies')).to_be_visible(timeout=TIMEOUT)
     app.shot('advanced')
     app.check('chkCatAdminView', False)
-    expect(app.w('chkShowFamilies')).to_have_count(0, timeout=TIMEOUT)
+    expect(app.w('txtAdvancedTitle')).to_have_count(0, timeout=TIMEOUT)
     nav = app.w('navMainNavigation')
     expect(nav).to_be_visible()
     nav.get_by_text('Inventory', exact=True).first.click()
@@ -201,7 +210,6 @@ def families(ctx):
     db = ctx.db
     app = ctx.app('manager')
     app.open(PAGE_MAPPING)
-    app.check('chkCatAdminView')
     app.open_families()
     for title, attributes, count in (('E2E Grow Bags', 'Strain; Weight:lb', 2), ('E2E Gourmet LC', 'Strain', 1)):
         app.choose('selFamily', 'New product family')
@@ -245,6 +253,11 @@ def families(ctx):
     app.click('btnFamilyAddVariation')
     db.wait(enrolled, 'E2E-LC-OY', want=1)
     app.shot('single-attribute')
+    # "Add Variation" continues in the one product form, with the family chosen.
+    app.click('btnFamilyNewVariation')
+    app.text('txtPublishHeading', 'New product')
+    app.text('txtPubFamily', 'Adds a variation to E2E Gourmet LC')
+    app.shot('add-variation')
 
 
 def specification(ctx):

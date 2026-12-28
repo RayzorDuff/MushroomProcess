@@ -19,7 +19,54 @@ export default {
     return stored === 'activity' && !this.adminView() ? 'mappings' : stored;
   },
   async switchView(name) {
+    // Inventory without a listing has no product to act on: the panel must not keep an earlier one.
+    if (name === 'unmapped' && this.selectedId()) await this.clearSelection();
     await storeValue('catalog_view', name);
+  },
+  async clearSelection() {
+    await storeValue('catalog_selected_id', 0);
+    for (const key of ['catalog_readiness', 'catalog_tax_readback', 'catalog_publish_submission']) await removeValue(key);
+    await this.resetPublishInputs();
+  },
+  async selectUnmapped() {
+    if (this.selectedId()) await this.clearSelection();
+    return this.loadDrilldown(true);
+  },
+
+  // ---- Channels. The default list comes from the application setting commerce.active_channels.
+  channelKey(row) { return `${String(row.provider || 'woocommerce').toLowerCase()}|${row.site_key || 'danks.store'}`; },
+  activeChannels() {
+    const set = this.data().active_channels;
+    return set && set.length ? set : [{provider: 'woocommerce', site_key: 'danks.store', label: 'WooCommerce'}];
+  },
+  channelLabel(row) {
+    const active = this.activeChannels().find(c => this.channelKey(c) === this.channelKey(row));
+    if (active) return active.label || active.provider;
+    const name = String(row.provider || 'woocommerce');
+    return `${name.charAt(0).toUpperCase()}${name.slice(1)} (history)`;
+  },
+  channelOptions() {
+    const known = this.activeChannels().map(c => ({label: c.label || c.provider, value: this.channelKey(c)}));
+    (this.data().mappings || []).forEach(row => {
+      if (!known.some(k => k.value === this.channelKey(row))) known.push({label: this.channelLabel(row), value: this.channelKey(row)});
+    });
+    return [{label: 'Active channels', value: 'ACTIVE'}].concat(known, [{label: 'All channels', value: 'ALL'}]);
+  },
+  inChannel(row) {
+    const chosen = selCatProviderFilter.selectedOptionValue || 'ACTIVE';
+    if (chosen === 'ALL') return true;
+    if (chosen === 'ACTIVE') return this.activeChannels().some(c => this.channelKey(c) === this.channelKey(row));
+    return this.channelKey(row) === chosen;
+  },
+  async channelChanged() {
+    const id = this.selectedId();
+    const row = (this.data().mappings || []).find(x => x.ecommerce_id === id);
+    if (row && !this.inChannel(row)) await this.clearSelection();
+  },
+  // A selection that the search or filters hide is shown with its progress, but nothing acts on it.
+  hiddenSelectionIssue() {
+    return this.selectedMapping() && this.selectedRowIndex() < 0
+      ? 'The selected product is hidden by the search or filters. Clear them, or select a product in the table.' : '';
   },
 
   // ---- Normal view and Advanced Administration.
@@ -52,7 +99,7 @@ export default {
       activate: 'Activate Mapping', pause_sync: 'Pause Sync Only', resume_sync: 'Resume Sync', disable: 'Disable Sellability',
       reenable: 'Re-enable Mapping', reconcile_local_disable: 'Clear Stale Shutdown', preview: 'Preview Inventory',
       create_draft: 'Create Draft', update_draft: 'Save Draft Edit', abandon_draft: 'Abandon Draft',
-      request_creation: 'Request New ERP + Woo Drafts', retry_request: 'Retry Failed Request', cancel_request: 'Cancel Request',
+      retry_request: 'Retry Failed Request', cancel_request: 'Cancel Request',
       request_link_verification: 'Save Link + Request Verification', request_publication: 'Request Publication',
       request_editorial_check: 'Check Editorial Content', cancel_publication: 'Cancel Publication Request',
       set: 'Save Visibility', request_apply: 'Apply to Woo', cancel_visibility_request: 'Cancel Visibility Change'
@@ -85,8 +132,6 @@ export default {
         return life !== 'active';
       case 'abandon_draft':
         return !!r?.can_abandon;
-      case 'request_creation':
-        return life !== 'active' && !m.external_product_id && (m.provider || 'woocommerce') === 'woocommerce';
       case 'activate':
         return !['active', 'disabled'].includes(life);
       case 'reenable':
@@ -141,7 +186,7 @@ export default {
       lifecycle: ['activate', 'pause_sync', 'resume_sync', 'disable', 'reenable'],
       shutdown: ['reconcile_local_disable'],
       draft: ['preview', 'create_draft', 'update_draft', 'abandon_draft'],
-      request: ['request_creation', 'retry_request', 'cancel_request'],
+      request: ['retry_request', 'cancel_request'],
       link: ['request_link_verification'],
       visibility: ['set', 'request_apply', 'cancel_visibility_request'],
       publication: ['request_publication', 'request_editorial_check', 'cancel_publication']
@@ -173,7 +218,7 @@ export default {
     if (!r || m.display_status === 'abandoned') return null;
     const q = r.latest_request;
     if (r.stage === 'request_needs_review' || q?.needs_review) {
-      return {key: 'request_needs_review', where: 'Cancel Request and its review confirmation are beside Request New ERP + Woo Drafts.',
+      return {key: 'request_needs_review', where: 'Cancel Request and its review confirmation are under Advanced Administration.',
         text: 'Automatic reconciliation stopped: check ERPNext and WooCommerce for the reserved SKU, then cancel the request under Advanced Administration.'};
     }
     if (r.can_reconcile_local_disable) {
@@ -181,7 +226,7 @@ export default {
         text: 'A stale shutdown that never reached WooCommerce blocks stock publication; clear it with evidence under Advanced Administration.'};
     }
     if (q?.status === 'failed') {
-      return {key: 'request_failed', where: 'Retry Failed Request is beside Request New ERP + Woo Drafts; Abandon Draft is with the draft buttons.',
+      return {key: 'request_failed', where: 'Retry Failed Request and Abandon Draft are under Advanced Administration.',
         text: `The ${String(q.request_kind || 'catalog').replace(/_/g, ' ')} request failed${q.error ? ': ' + q.error : ''}. Correct the cause, then choose Publish & Activate Product again (or retry or abandon the draft under Advanced Administration).`};
     }
     if (r.requests?.publication?.needs_review) {
@@ -206,11 +251,13 @@ export default {
   async loadCatalog() {
     const parsed = await this.refresh(true);
     await this.ensureClassification(false);
+    await ProductFamilies.reload();
     await this.startAutoRefresh(false);
     return parsed;
   },
   async refresh(quiet = false) {
     if (appsmith.store.catalog_list_loading) return this.data();
+    await this.keepForm();
     const token = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
     await storeValue('catalog_list_loading', {token}, false);
     try {
@@ -225,6 +272,7 @@ export default {
       await this.loadTaxOptions();
       await this.loadCategories();
       await this.loadChannelAutomation(token);
+      await this.forgetCompletedForm();
       return parsed;
     } catch (error) {
       if (appsmith.store.catalog_list_loading?.token === token) {
@@ -264,6 +312,7 @@ export default {
       await removeValue('catalog_tax_readback');
       await removeValue('catalog_draft_prefill');
       await removeValue('catalog_publish_submission');
+      await removeValue('catalog_form');
     }
     await this.loadDrilldown(false);
     await this.loadReadiness();
@@ -281,7 +330,8 @@ export default {
   selectedMapping() {
     const id = this.selectedId();
     if (!id) return null;
-    return (this.data().mappings || []).find(row => row.ecommerce_id === id) || null;
+    // A stored selection of another channel is not a selection: nothing may act on a product the page does not list.
+    return (this.data().mappings || []).find(row => row.ecommerce_id === id && this.inChannel(row)) || null;
   },
   selectionNote() {
     const m = this.selectedMapping();
@@ -371,6 +421,8 @@ export default {
   },
   outstandingRequests() {
     const list = [...(this.readiness()?.outstanding_requests || [])];
+    const c = this.readiness()?.classification;
+    if (c && (c.reading || (c.request?.open && !c.request.needs_review))) list.push('classification');
     if (appsmith.store.catalog_item_groups?.refresh?.request?.progress?.outstanding) list.push('item_groups');
     return list;
   },
@@ -413,7 +465,7 @@ export default {
     if (Date.now() >= state.until) return this.stopAutoRefresh(true);
     if (appsmith.store.catalog_busy || appsmith.store.catalog_list_loading) return undefined;
     // A refresh resets the family and culture specification inputs, so it waits while that section is open.
-    if (this.adminView() && appsmith.store.families_open === true) return undefined;
+    if (appsmith.store.families_open === true) return undefined;
     try { await this.refresh(true); } catch (_) { /* the list error is shown on the page */ }
     if (!this.outstandingRequests().length) await this.stopAutoRefresh(false);
     return undefined;
@@ -494,7 +546,7 @@ export default {
     const m = this.selectedMapping();
     if (!m) {
       return 'No mapping selected. To add a new product: open Inventory Not in the Store, select a specification, ' +
-        'Start Draft, Preview Inventory, then Create Draft. To connect products that already exist, select a draft and use Link Existing.';
+        'Start New Product, enter the price and approve the texts, then Publish & Activate Product. To connect products that already exist, select a draft and use Link Existing.';
     }
     const r = this.readiness();
     if (!r) return appsmith.store.catalog_readiness_loading ? `Checking readiness of mapping #${m.ecommerce_id}…` : 'Refresh to check readiness.';
@@ -712,7 +764,7 @@ export default {
     if (this.adminView() || appsmith.store.catalog_list_loading || appsmith.store.catalog_list_error) return this.summaryBanner();
     const rows = (this.data().mappings || []).filter(row => !['abandoned', 'disabled', 'shared_pool_alias'].includes(row.display_status));
     const count = test => rows.filter(row => test(this.productStatus(row))).length;
-    return [`${count(s => s.startsWith('Available'))} available`, `${count(s => s === 'Published – out of stock')} out of stock`,
+    return [`${count(s => s.startsWith('Available'))} available`, `${count(s => s.startsWith('Published – '))} out of stock`,
       `${count(s => s === 'Preparing product' || s === 'Publishing')} in progress`,
       `${count(s => s === 'Decision needed' || s === 'Needs attention')} need attention`, `${count(s => s === 'Draft')} drafts`,
       `${count(s => ['Paused', 'Not published', 'Stopping sale'].includes(s))} paused or not published`].join(' · ');
@@ -734,11 +786,15 @@ export default {
     if (row.display_status === 'paused') return 'Paused';
     if (p?.state === 'needs_decision') return 'Decision needed';
     // An approval that lapsed does not change a product that is already on sale.
-    if (p?.state === 'failed' || (p?.state === 'expired' && row.display_status !== 'active') || row.last_sync_error
-        || row.display_status === 'review_required') return 'Needs attention';
+    const verified = row.display_status === 'active' && row.woo_status === 'publish' && row.editorial_drift_status === 'in_sync';
+    if ((p?.state === 'failed' && !verified) || (p?.state === 'expired' && row.display_status !== 'active') || row.last_sync_error
+        || row.display_status === 'review_required'
+        || (row.display_status === 'active' && row.editorial_drift_status === 'drift_detected')) return 'Needs attention';
     if (row.display_status === 'active') {
       if (row.woo_status && row.woo_status !== 'publish') return 'Not published';
-      return Number(row.net_sellable_qty || 0) > 0 ? `Available (${row.net_sellable_qty})` : 'Published – out of stock';
+      if (Number(row.net_sellable_qty || 0) > 0) return `Available (${row.net_sellable_qty})`;
+      return row.last_verified_stock === null || row.last_verified_stock === undefined
+        ? 'Published – stock not yet verified' : 'Published – out of stock';
     }
     return 'Draft';
   },
@@ -752,14 +808,13 @@ export default {
   filteredMappings() {
     const q = this.fieldText(inpCatSearch).toLowerCase();
     const status = selCatStatusFilter.selectedOptionValue || 'ALL';
-    // These two filters are shown in the admin view only and apply only there.
-    const provider = this.adminView() && selCatProviderFilter.selectedOptionValue || 'ALL';
+    // The editorial filter is shown in the admin view only and applies only there.
     const drift = this.adminView() && selCatDriftFilter.selectedOptionValue || 'ALL';
     const stock = selCatStockFilter.selectedOptionValue || 'ALL';
     return (this.data().mappings || []).filter(row => {
       if (status !== 'ALL' && row.display_status !== status) return false;
       if (status === 'ALL' && row.display_status === 'abandoned') return false;
-      if (provider !== 'ALL' && row.provider !== provider) return false;
+      if (!this.inChannel(row)) return false;
       if (drift !== 'ALL' && row.editorial_drift_status !== drift) return false;
       if (stock === 'IN_STOCK' && Number(row.net_sellable_qty || 0) <= 0) return false;
       if (stock === 'ZERO_STOCK' && Number(row.net_sellable_qty || 0) > 0) return false;
@@ -790,6 +845,7 @@ export default {
       erp_item_code: row.erp_item_code || '—',
       product_status: this.productStatus(row),
       display_status: row.display_status,
+      channel_display: this.channelLabel(row),
       identity_display: row.identity_verified ? 'Verified' : (row.external_product_id ? 'Unverified' : '—'),
       publish_display: this.publishLabel(row.ecommerce_id),
       request_display: row.latest_request ? `${String(row.latest_request.request_kind).replace(/_/g, ' ')}: ${row.latest_request.status}` : '—',
@@ -826,8 +882,15 @@ export default {
       elig_products: row.elig_products || 0,
       elig_lots: row.elig_lots || 0,
       total_units: Number(row.total_products || 0) + Number(row.total_lots || 0),
-      discovery_status: row.discovery_status
+      discovery_status: row.discovery_status,
+      existing_listing: this.relatedListings(row)
     }));
+  },
+  // Listings of the same item and strain that sell another specification; "unmapped" alone reads as "none".
+  relatedListings(spec) {
+    const rows = (this.data().mappings || []).filter(m => m.item_id === spec.item_id
+      && String(m.strain_id || '') === String(spec.strain_id || '') && m.display_status !== 'abandoned');
+    return rows.map(m => `#${m.ecommerce_id} ${this.channelLabel(m)}: ${this.statusLabel(m.lot_status)}, ${m.display_status}`).join('; ') || '—';
   },
   activityRows() {
     return (this.data().activity || []).map(row => ({
@@ -842,7 +905,8 @@ export default {
     }));
   },
   requestRows() {
-    return (this.data().requests || []).map(row => ({
+    const all = (this.data().requests || []).concat(this.data().publication_requests || []);
+    return all.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map(row => ({
       request_id: row.request_id,
       when: this.formatTime(row.created_at),
       request_kind: row.request_kind,
@@ -949,10 +1013,10 @@ export default {
   editorSpec() {
     const m = this.selectedMapping();
     return {
-      item_id: selEditItem.selectedOptionValue || m?.item_id || null,
-      strain_id: selEditStrain.selectedOptionValue || null,
-      recipe_id: selEditRecipe.selectedOptionValue || null,
-      status: selEditStatus.selectedOptionValue || '',
+      item_id: selPubItem.selectedOptionValue || m?.item_id || null,
+      strain_id: selPubStrain.selectedOptionValue || null,
+      recipe_id: selPubRecipe.selectedOptionValue || null,
+      status: selPubStatus.selectedOptionValue || '',
       provider: selEditProvider.selectedOptionValue || 'woocommerce',
       site_key: this.fieldText(inpEditSiteKey, 'danks.store')
     };
@@ -1029,6 +1093,7 @@ export default {
     });
     await this.switchView('mappings');
     await this.resetPublishInputs();
+    await this.ensureReferenceLists();
     if (unsellable) {
       return showAlert('These lots cannot be sold in their present stage. Choose under Sellable Inventory what customers will buy later. ' +
         'The product shows as out of stock until such inventory exists; the lots are not changed.', 'info');
@@ -1145,22 +1210,6 @@ export default {
     if (state === 'missing' || state === 'positive') return '';
     return state === 'invalid' ? 'weight as a plain number of ounces' : 'positive weight';
   },
-  productInput() {
-    const weight = this.fieldText(inpNewWeightOz);
-    return {
-      public_title: this.fieldText(inpNewTitle) || this.suggestedTitle(),
-      sku: this.fieldText(inpNewSku) || null,
-      erp_item_code: this.fieldText(inpNewErpItem) || null,
-      uom: this.fieldText(inpNewUom, 'Nos'),
-      category: String(selNewItemGroup.selectedOptionValue || '').trim(),
-      category_confirmed: Boolean(chkConfirmItemGroup.isChecked),
-      price: this.fieldText(inpNewPrice),
-      currency: this.fieldText(inpNewCurrency, 'USD').toUpperCase(),
-      weight_oz: weight === '' ? null : weight,
-      catalog_visibility: String(selNewVisibility.selectedOptionValue || '') || null,
-      product_type: 'simple'
-    };
-  },
   isPositiveNumber(value) {
     const n = Number(value);
     return Number.isFinite(n) && n > 0;
@@ -1253,55 +1302,6 @@ export default {
       await removeValue('catalog_busy');
     }
   },
-  createMissing() {
-    const r = this.readiness();
-    const m = this.selectedMapping();
-    const missing = [];
-    if (!m) return ['Select or create a draft mapping.'];
-    if (r && !r.can_request_creation) {
-      if (r.latest_request && ['pending', 'claimed', 'uncertain'].includes(r.latest_request.status)) missing.push('A request is already in progress.');
-      else if (m.external_product_id) missing.push('This mapping already has a WooCommerce product; use Link Existing to verify it.');
-      else if (m.provider !== 'woocommerce') missing.push('New products are created for WooCommerce mappings only.');
-      else missing.push('Only an unlinked draft can request new products.');
-      return missing;
-    }
-    const p = this.productInput();
-    if (!p.public_title) missing.push('public title');
-    const price = this.priceProblem(p.price);
-    if (price) missing.push(price);
-    if (!this.itemGroups()) missing.push('ERPNext Item Groups (not loaded)');
-    else if (!p.category) missing.push('ERPNext Item Group');
-    else if (!(this.itemGroups().groups || []).some(g => g.name === p.category)) missing.push('an ERPNext Item Group from the current list');
-    else if (!p.category_confirmed) missing.push('confirmation of the ERPNext Item Group');
-    if (!/^[A-Z]{3}$/.test(p.currency)) missing.push('3-letter currency');
-    const weight = this.weightProblem(p.weight_oz === null ? '' : p.weight_oz);
-    if (weight) missing.push(weight);
-    if (!p.catalog_visibility) missing.push('intended storefront visibility');
-    const declared = this.selectedVisibility()?.intended_visibility;
-    if (declared && p.catalog_visibility && declared !== p.catalog_visibility) {
-      missing.push(`visibility ${declared} (already declared for this mapping)`);
-    }
-    return missing;
-  },
-  createChecklist() {
-    try {
-      return this.createChecklistText();
-    } catch (error) {
-      return 'Create New ERPNext + WooCommerce Products: could not check prerequisites (' + (error?.message || String(error)) + '). Refresh the page; if this persists, report it.';
-    }
-  },
-  createChecklistText() {
-    const m = this.selectedMapping();
-    if (!m) return 'Create New ERPNext + WooCommerce Products: select or create a draft first.';
-    const r = this.readiness();
-    const id = r?.identity || {};
-    const missing = this.createMissing();
-    const head = 'Create New ERPNext + WooCommerce Products · ' +
-      `SKU ${this.fieldText(inpNewSku) || id.suggested_sku || '(generated)'} · ERP Item ${this.fieldText(inpNewErpItem) || 'same as SKU'} · ` +
-      `Source key ${id.suggested_source_key || id.source_key || '(generated)'} · Title "${this.productInput().public_title || '—'}"`;
-    return head + '\n' + (missing.length ? 'Still needed: ' + missing.join(', ') + '.' : 'Ready to request. A simple product is created as a draft with the chosen visibility (declared now, with your name); nothing is published or sold.') +
-      ' For a variation, create it in WooCommerce and use Link Existing.';
-  },
   linkChecklist() {
     const m = this.selectedMapping();
     if (!m) return 'Link Existing Products (separate workflow): select a draft mapping first.';
@@ -1329,17 +1329,18 @@ export default {
   },
   issueText(action) {
     if (this.loading()) return 'Wait for the active catalog request to complete.';
+    if (this.hiddenSelectionIssue()) return this.hiddenSelectionIssue();
     const m = this.selectedMapping();
     const r = this.readiness();
     const reason = this.fieldText(inpCatReason);
-    if (['preview', 'create_draft', 'update_draft'].includes(action) && selEditStatus.selectedOptionValue === 'CHOOSE') {
+    if (['preview', 'create_draft', 'update_draft'].includes(action) && selPubStatus.selectedOptionValue === 'CHOOSE') {
       return 'Choose the sellable inventory.';
     }
     if (action === 'preview') {
-      return selEditItem.selectedOptionValue ? '' : 'Select an inventory item.';
+      return selPubItem.selectedOptionValue ? '' : 'Select an inventory item.';
     }
     if (action === 'create_draft') {
-      if (!selEditItem.selectedOptionValue) return 'Select an inventory item.';
+      if (!selPubItem.selectedOptionValue) return 'Select an inventory item.';
       const p = appsmith.store.catalog_preview;
       if (!p) return 'Preview Inventory first.';
       if (this.previewStale()) return 'The specification changed; Preview Inventory again.';
@@ -1357,11 +1358,6 @@ export default {
     if (action === 'request_link_verification') {
       const missing = this.linkChecklist().split('\n')[1];
       return missing.startsWith('Still needed') ? missing : '';
-    }
-    if (action === 'request_creation') {
-      if (!r) return 'Wait for readiness to load.';
-      const missing = this.createMissing();
-      return missing.length ? 'Still needed: ' + missing.join(', ') + '.' : '';
     }
     if (action === 'abandon_draft') {
       if (!r) return 'Wait for readiness to load.';
@@ -1425,12 +1421,7 @@ export default {
     if (action === 'create_draft') {
       return result.duplicate
         ? `Draft #${result.ecommerce_id} already existed for this request; it is now selected (no duplicate was created).`
-        : `Created local draft #${result.ecommerce_id} and selected it. Next: enter product information or link existing products.`;
-    }
-    if (action === 'request_creation') {
-      return result.duplicate
-        ? 'A creation request is already open for this draft; nothing new was queued.'
-        : `Queued creation request ${result.request_id} (SKU ${result.sku}, Item Group ${result.item_group || 'as entered'}). Automatic processing creates the ERPNext and WooCommerce drafts, usually within a minute; this page updates while it runs.`;
+        : `Created local draft #${result.ecommerce_id} and selected it. Next: enter the price and other inputs, then Publish & Activate Product; or link existing products.`;
     }
     if (action === 'request_link_verification') {
       if (result.unchanged) return 'These identities are already verified; nothing was changed or queued.';
@@ -1498,7 +1489,6 @@ export default {
     if (action === 'cancel_request') packet.confirm_remote_reviewed = Boolean(chkConfirmRemoteReviewed.isChecked);
     if (action === 'request_link_verification') packet.confirm_source_key_write = Boolean(chkConfirmSourceKeyWrite.isChecked);
     if (action === 'reconcile_local_disable') packet.confirm_local_only = Boolean(chkConfirmLocalOnly.isChecked);
-    if (action === 'request_creation') packet.product = this.productInput();
     if (action === 'activate' || action === 'reenable') {
       packet.acknowledged_warnings = chkAckAdvisories.isChecked ? (r?.activation?.acknowledgement_required || []) : [];
     }
@@ -1733,6 +1723,13 @@ export default {
         : 'Submitted the classification. It is recorded in ERPNext under your name and read back, usually within a minute.');
   },
 
+  showSaveClassification() {
+    const c = this.classification();
+    const chosen = this.chosenClassification();
+    return !!this.selectedMapping() && !!c && c.state !== 'no_item' && !!chosen
+      && !(c.state === 'classified' && !c.scheduled && c.current?.category === chosen);
+  },
+
   // Plain text in, simple escaped paragraphs out; and back again for a corrected resubmission.
   toHtml(text) {
     const escaped = String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1745,6 +1742,11 @@ export default {
   newProduct() {
     return !this.selectedMapping() || this.publishState()?.mode === 'new_product';
   },
+  // The inventory selectors belong to a new product; under Advanced a draft's specification can be changed with them.
+  showSpecification() {
+    const m = this.selectedMapping();
+    return !m || (this.adminView() && m.lifecycle_state !== 'active');
+  },
   publishSpec() {
     return {
       item_id: selPubItem.selectedOptionValue || null, strain_id: selPubStrain.selectedOptionValue || null,
@@ -1752,16 +1754,85 @@ export default {
       provider: 'woocommerce', site_key: 'danks.store'
     };
   },
-  publishDefault(key) {
+  // What was typed is kept for the product it was typed for. Appsmith resets inputs when page state is
+  // written, so it is saved first and then serves as the input's default.
+  formId() { return this.selectedId() || 0; },
+  form() {
+    const f = appsmith.store.catalog_form;
+    return f && f.id === this.formId() ? f.values : {};
+  },
+  formWidgets() {
+    return {item: () => selPubItem.selectedOptionValue, strain: () => selPubStrain.selectedOptionValue,
+      status: () => selPubStatus.selectedOptionValue, recipe: () => selPubRecipe.selectedOptionValue,
+      title: () => inpPubTitle.text, item_group: () => selPubItemGroup.selectedOptionValue, weight_oz: () => inpPubWeight.text,
+      short_description: () => inpPubShort.text, full_description: () => inpPubFull.text,
+      categories: () => selPubCategories.selectedOptionValues, seo_title: () => inpPubSeoTitle.text,
+      seo_description: () => inpPubSeoDescription.text, price: () => inpPubPrice.text,
+      visibility: () => selPubVisibility.selectedOptionValue, tax: () => selPubTax.selectedOptionValue,
+      family: () => selPubFamily.selectedOptionValue, family_values: () => inpPubValues.text,
+      approve: () => chkPubApprove.isChecked || '', acknowledge: () => chkPubAcknowledge.isChecked || ''};
+  },
+  async keepForm() {
+    const values = {...this.form()};
+    Object.entries(this.formWidgets()).forEach(([name, read]) => {
+      let value;
+      try { value = read(); } catch (_) { return; }
+      if (value === undefined || value === null) return;
+      // An empty input may simply not have received its default yet. It counts as cleared only when
+      // something had been typed there.
+      if ((value === '' || (Array.isArray(value) && !value.length)) && !(name in values)) return;
+      if (String(value) === String(this.serverDefault(name))) delete values[name];
+      else values[name] = value;
+    });
+    if (Object.keys(values).length) await storeValue('catalog_form', {id: this.formId(), values}, false);
+    else await removeValue('catalog_form');
+  },
+  async forgetCompletedForm() {
+    if (appsmith.store.catalog_form && this.publishState()?.authorization?.state === 'completed') await removeValue('catalog_form');
+  },
+  serverDefault(key) {
     const d = this.publishState()?.defaults || {};
+    const prefill = appsmith.store.catalog_draft_prefill;
+    const m = this.selectedMapping();
+    if (key === 'item') return String(prefill?.item_id || m?.item_id || '');
+    if (key === 'strain') return String(prefill?.strain_id || m?.strain_id || '');
+    if (key === 'status') return prefill?.choose_status ? 'CHOOSE' : prefill?.status || m?.lot_status || '';
+    if (key === 'recipe') return String(m?.recipe_id || '');
     if (key === 'title') {
-      if (this.selectedMapping()) return d.title || this.suggestedTitle();
-      return appsmith.store.catalog_draft_prefill?.name || '';
+      if (m) return d.title || this.suggestedTitle();
+      return prefill?.name || '';
     }
     if (key === 'item_group') return d.item_group || this.suggestedItemGroup();
     if (key === 'short_description' || key === 'full_description') return this.toText(d[key]);
     if (key === 'categories') return (d.woo_category_ids || []).map(String);
+    if (key === 'tax') return this.savedClassification();
+    if (key === 'visibility') return d.visibility || '';
     return d[key] || '';
+  },
+  publishDefault(key) { return this.form()[key] ?? this.serverDefault(key); },
+  // Kept apart from publishDefault: the family selector's own default would otherwise depend on itself.
+  visibilityDefault() { return this.sharedVisibility() || this.publishDefault('visibility'); },
+  // The family a new product is about to join, or the one it already belongs to.
+  chosenFamily() {
+    const member = ProductFamilies.membership();
+    if (member) return member.family;
+    const key = this.newProduct() ? selPubFamily.selectedOptionValue : '';
+    return key ? ProductFamilies.families().find(f => f.family_key === key) || null : null;
+  },
+  familyChoices() {
+    return [{label: 'Standalone product (no family)', value: ''}].concat(ProductFamilies.families()
+      .filter(f => f.state === 'approved').map(f => ({label: f.title, value: f.family_key})));
+  },
+  sharedVisibility() { return this.chosenFamily()?.catalog_visibility || ''; },
+  otherAttributes() {
+    return (this.chosenFamily()?.attributes || []).filter(a => a.key !== 'strain');
+  },
+  familyHint() {
+    const f = this.chosenFamily();
+    if (!f) return '';
+    const member = ProductFamilies.membership();
+    return (member ? `Variation "${member.variation.label}" of ${f.title}.` : `Adds a variation to ${f.title}.`)
+      + ' The family supplies the store page title, descriptions and visibility. The full description here is shown for this variation; price, SKU and stock are its own.';
   },
   publishDecisions(kind) {
     return (this.publishState()?.decisions || []).filter(d => !kind || d.kind === kind);
@@ -1814,6 +1885,13 @@ export default {
         short_description: this.toHtml(this.fieldText(inpPubShort)), full_description: this.toHtml(this.fieldText(inpPubFull)),
         weight_oz: this.fieldText(inpPubWeight) || null, currency: 'USD', uom: 'Nos', product_type: 'simple'
       };
+      const overrides = this.adminView() ? {sku: this.fieldText(inpNewSku), erp_item_code: this.fieldText(inpNewErpItem)} : {};
+      Object.keys(overrides).forEach(key => { if (overrides[key]) packet.product[key] = overrides[key]; });
+      const family = this.chosenFamily();
+      if (family && !ProductFamilies.membership()) {
+        packet.family = {family_key: family.family_key, values: ProductFamilies.parseValues(this.fieldText(inpPubValues), family)};
+        packet.visibility = family.catalog_visibility;
+      }
       const seo = {seo_title: this.fieldText(inpPubSeoTitle), seo_description: this.fieldText(inpPubSeoDescription)};
       Object.keys(seo).forEach(key => { if (seo[key]) packet.product[key] = seo[key]; });
       const categories = (selPubCategories.selectedOptionValues || []).map(Number);
@@ -1831,6 +1909,17 @@ export default {
       const group = String(selPubItemGroup.selectedOptionValue || '');
       if (!this.itemGroups()) missing.push('ERPNext Item Groups (choose Refresh Lists)');
       else if (!(this.itemGroups().groups || []).some(g => g.name === group)) missing.push('ERPNext Item Group');
+      const family = this.chosenFamily();
+      if (family && !ProductFamilies.membership()) {
+        if (family.attributes.some(a => a.key === 'strain')
+            && !(this.selectedMapping()?.strain_id || selPubStrain.selectedOptionValue)) missing.push('strain');
+        try {
+          const values = ProductFamilies.parseValues(this.fieldText(inpPubValues), family);
+          this.otherAttributes().filter(a => !values[a.key]).forEach(a => missing.push(`a value for ${a.label}`));
+        } catch (error) {
+          missing.push(error.message);
+        }
+      }
       const weight = this.weightProblem(this.fieldText(inpPubWeight));
       if (weight) missing.push(weight);
       if (this.fieldText(inpPubSeoTitle).length > 140) missing.push('a search title of at most 140 characters');
@@ -1849,6 +1938,7 @@ export default {
   publishIssue() {
     try {
       if (this.loading()) return 'Wait for the active catalog request to complete.';
+      if (this.hiddenSelectionIssue()) return this.hiddenSelectionIssue();
       if (this.selectedMapping()) {
         const p = this.publishState();
         if (!p) return this.readiness() ? 'This product cannot be published here.' : 'Wait for the product status to load.';
@@ -1876,13 +1966,15 @@ export default {
         : `Accepted. Mapping #${r.ecommerce_id} is now processed automatically; this page shows the progress.`);
     if (!result) return undefined;
     await removeValue('catalog_publish_submission');
+    const typed = this.form();
     await removeValue('catalog_draft_prefill');
     if (this.selectedId() !== Number(result.ecommerce_id)) {
       await storeValue('catalog_selected_id', Number(result.ecommerce_id));
+      await storeValue('catalog_form', {id: Number(result.ecommerce_id), values: typed}, false);
       await this.refreshAfterAction();
       await this.startAutoRefresh(true);
     }
-    await this.resetPublishInputs();
+    await ProductFamilies.reload();
     return result;
   },
   publishOpen() { return !!this.publishState()?.authorization?.open; },
@@ -1939,6 +2031,13 @@ export default {
     const lines = [];
     lines.push(p.availability?.available ? `Customers can buy this product (${p.availability.stock} in stock, checked ${this.formatTime(p.availability.verified_at)}).`
       : `Customers cannot buy this product yet. ${p.availability?.detail || ''}`.trim());
+    const m = this.selectedMapping();
+    if (m?.editorial_drift_status === 'drift_detected') {
+      lines.push('WooCommerce content differs: ' + (m.editorial_drift_detail
+        || 'no field was named by the stock readback; use Check Editorial Content under Advanced Administration.'));
+    }
+    const last = (this.data().publication_requests || []).find(q => q.ecommerce_id === m?.ecommerce_id);
+    if (last && ['failed', 'uncertain'].includes(last.status)) lines.push(`Last publication check ${last.status}: ${last.error || 'no detail'}`);
     if (!this.adminView()) {
       const open = [...(p.technical?.missing || []), ...(p.commercial?.missing || [])];
       if (open.length) lines.push('Still open: ' + open.join(' | '));
@@ -1956,8 +2055,10 @@ export default {
   },
   async resetPublishInputs() {
     // A default that does not change keeps the typed value, so inputs are reset when the product changes.
+    await removeValue('catalog_form');
     for (const name of ['selPubItem', 'selPubStrain', 'selPubStatus', 'selPubRecipe', 'inpPubTitle', 'selPubItemGroup', 'inpPubShort', 'inpPubFull',
-      'inpPubSeoTitle', 'inpPubSeoDescription', 'selPubCategories', 'inpPubWeight', 'inpPubPrice', 'selPubVisibility', 'selPubTax', 'chkPubApprove', 'chkPubAcknowledge']) await resetWidget(name, true);
+      'inpPubSeoTitle', 'inpPubSeoDescription', 'selPubCategories', 'inpPubWeight', 'inpPubPrice', 'selPubVisibility', 'selPubTax', 'chkPubApprove', 'chkPubAcknowledge',
+      'selPubFamily', 'inpPubValues', 'inpNewSku', 'inpNewErpItem']) await resetWidget(name, true);
   },
   async startNewProduct() {
     await storeValue('catalog_selected_id', 0);
@@ -1966,6 +2067,21 @@ export default {
     await this.loadItemGroups();
     await this.loadCategories();
     await this.resetPublishInputs();
+    await this.ensureReferenceLists();
+  },
+  // The ERPNext and WooCommerce lists are read through n8n when the form needs them, not only on a schedule.
+  async ensureReferenceLists() {
+    const g = appsmith.store.catalog_item_groups;
+    if (!g || (g.available && !g.stale) || this.itemGroupRefreshIssue()) return false;
+    try {
+      await qCatalogAction.run({payload: JSON.stringify({action: 'request_item_group_refresh',
+        ecommerce_id: this.selectedMapping()?.ecommerce_id ?? null, reason: 'The product form needs the current lists'})});
+      await this.loadItemGroups();
+      await this.startAutoRefresh(true);
+      return true;
+    } catch (_) {
+      return false;  // Refresh Lists stays available and says what failed
+    }
   },
   // One submission: validate, send, report, and reload the authoritative state.
   async submit(action, problem, build, describe) {
@@ -1973,6 +2089,7 @@ export default {
       showAlert(problem, 'warning');
       return undefined;
     }
+    await this.keepForm();
     await storeValue('catalog_busy', true, false);
     try {
       const packet = await build();
@@ -1995,6 +2112,7 @@ export default {
   },
 
   async run(action) {
+    await this.keepForm();
     // Validation and payload construction are inside the handler's error
     // handling, so an unexpected value is reported instead of failing silently.
     let packet;
@@ -2039,7 +2157,6 @@ export default {
       await resetWidget('chkConfirmRemoteReviewed', true);
       await resetWidget('chkConfirmSourceKeyWrite', true);
       await resetWidget('chkConfirmLocalOnly', true);
-      await resetWidget('chkConfirmItemGroup', true);
       await resetWidget('chkAckAdvisories', true);
       await resetWidget('chkConfirmPublication', true);
       await resetWidget('chkConfirmPubRemoteReviewed', true);

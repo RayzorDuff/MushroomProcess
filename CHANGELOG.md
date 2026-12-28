@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Fix verified family variations reporting editorial drift after activation, and simplify **Inventory & Commerce Mapping**, with migration 117 (#198). The stock readback names the fields that really differ, confirmed zero stock is no longer shown as unverified, and a stopped verification says what did not hold. There is one product form; a product family and its variation are chosen in it and submitted once, and **Manage Product Families** is part of the standard view. Products of active channels are shown by default, from the `commerce.active_channels` setting. Typed values survive refreshes, and a hidden or stale selection cannot be acted on. Needs the matching RootedOps change; install the migration before the Appsmith export. See [Upgrading](docs/UPGRADING.md#mapping-stabilization-117). Not deployed.
+
 ## [1.5.0] - 2026-12-28
 
 - Add [native Appsmith browser acceptance](e2e/appsmith/README.md) in CI (#151, #109): the committed export is imported into a disposable Appsmith CE, rebound to a disposable database and driven by a real browser, including a restored copy. Add an upgrade, interruption, restore and rollback-limit check for migrations 115 and 116.
