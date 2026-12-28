@@ -38,7 +38,7 @@ BEGIN
       RAISE EXCEPTION 'Missing catalog visibility capability for %', expected.name;
     END IF;
 
-    -- 112/113 product families and liquid culture specifications: operator only.
+    -- 115/116 product families and liquid culture specifications: operator only.
     extra_fns := CASE WHEN expected.name = 'mp_catalog_operator' THEN array_remove(ARRAY[
       to_regprocedure('public.mp_product_family(jsonb)')::oid, to_regprocedure('public.mp_lc_admin(jsonb)')::oid], NULL)
       ELSE '{}'::oid[] END;

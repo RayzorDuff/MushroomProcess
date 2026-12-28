@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upgrade a populated database without 112 and 113, interrupt it, back it up, restore it and roll it back.
+"""Upgrade a populated database without 115 and 116, interrupt it, back it up, restore it and roll it back.
 
 Creates and drops its own databases through the libpq environment (PGHOST/PGUSER/PGPASSWORD of a disposable
 cluster whose role may create databases). Refuses anything but the disposable databases it names itself.
@@ -13,7 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / 'schema/pgsql'
-NEW = ('112_product_families', '113_lc_package_to_order')
+NEW = ('115_product_families', '116_lc_package_to_order')
 SOURCE, RESTORED = 'mp_upgrade_source', 'mp_upgrade_restored'
 # Columns that existed before the upgrade, compared row for row.
 PRESERVED = ('ecommerce', 'mp_commerce_orders', 'mp_commerce_reservations', 'mp_catalog_mappings', 'products',
@@ -39,6 +39,17 @@ def psql(database, statement=None, *, file=None, text=None, check=True):
 
 def one(database, statement):
     return psql(database, statement).stdout.strip()
+
+
+def client(name):
+    """The client tool of the server's major version: a newer dump may not load into an older server."""
+    major = int(one('postgres', 'SHOW server_version_num')) // 10000
+    local = Path(f'/usr/lib/postgresql/{major}/bin/{name}')
+    tool = str(local) if local.is_file() else name
+    version = run([tool, '--version'], 'postgres').stdout
+    if f' {major}.' not in version:
+        raise AssertionError(f'{name} {major} is required; found {version.strip()}')
+    return tool
 
 
 def plan():
@@ -179,9 +190,9 @@ def main():
 
         with tempfile.TemporaryDirectory() as directory:
             dump = str(Path(directory) / 'mp.dump')
-            run(['pg_dump', '-Fc', '-f', dump], SOURCE)
+            run([client('pg_dump'), '-Fc', '-f', dump], SOURCE)
             run(['createdb', RESTORED], 'postgres')
-            run(['pg_restore', '--exit-on-error', '-d', RESTORED, dump], RESTORED)
+            run([client('pg_restore'), '--exit-on-error', '-d', RESTORED, dump], RESTORED)
         check('restore preserves old and new data and availability',
               fingerprint(RESTORED, full, PRESERVED + FEATURE)[0] == everything)
         check('restore preserves operator permissions', one(RESTORED, """SELECT bool_and(has_function_privilege(
@@ -193,16 +204,16 @@ def main():
               ingest(RESTORED, '5003', 'UP-CULTURE', 2) == 'duplicate')
 
         # Rollback boundaries: with commitments or storefront variations the rollback refuses.
-        refused = psql(RESTORED, file=SCHEMA / 'rollback/113_lc_package_to_order.sql', check=False)
-        check('113 rollback refuses while flasks are held', 'flask holds' in refused.stderr
+        refused = psql(RESTORED, file=SCHEMA / 'rollback/116_lc_package_to_order.sql', check=False)
+        check('116 rollback refuses while flasks are held', 'flask holds' in refused.stderr
               and state(RESTORED, NEW[1]) == 'applied')
         psql(RESTORED, """UPDATE public.ecommerce SET external_product_id='7002', external_variation_id='7003'
           WHERE external_sku='UP-CULTURE'""")
         psql(RESTORED, """DELETE FROM public.mp_lc_allocations""")
-        psql(RESTORED, file=SCHEMA / 'rollback/113_lc_package_to_order.sql')
-        check('113 rolls back once nothing is held', state(RESTORED, NEW[1]) == 'pending')
-        refused = psql(RESTORED, file=SCHEMA / 'rollback/112_product_families.sql', check=False)
-        check('112 rollback refuses with a storefront variation', 'Refusing to roll back 112' in refused.stderr
+        psql(RESTORED, file=SCHEMA / 'rollback/116_lc_package_to_order.sql')
+        check('116 rolls back once nothing is held', state(RESTORED, NEW[1]) == 'pending')
+        refused = psql(RESTORED, file=SCHEMA / 'rollback/115_product_families.sql', check=False)
+        check('115 rollback refuses with a storefront variation', 'Refusing to roll back 115' in refused.stderr
               and state(RESTORED, NEW[0]) == 'applied')
         check('simple product history survived', rows(RESTORED, 'mp_commerce_orders', shape['mp_commerce_orders'])[1]
               != '[]' and one(RESTORED, "SELECT count(*) FROM public.ecommerce WHERE external_sku='UP-SIMPLE'") == '1')

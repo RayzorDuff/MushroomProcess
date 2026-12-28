@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two connections competing for one flask (migration 113). Disposable synthetic database only.
+"""Two connections competing for one flask (migration 116). Disposable synthetic database only.
 
 1. Two orders that together exceed the capacity: intake serialises and only one is admitted.
 2. An internal draw racing an order cannot take the volume the order is being given.
@@ -114,7 +114,7 @@ def main():
             db.execute('DELETE FROM public.mp_lc_allocations WHERE ecommerce_id=%s', (ec,))
             db.execute('UPDATE public.mp_lc_specs SET enabled=false WHERE ecommerce_id=%s', (ec,))
             db.execute('UPDATE public.ecommerce SET sync_enabled=false WHERE nocopk=%s', (ec,))
-    print('113 concurrency: ok')
+    print('116 concurrency: ok')
 
 
 if __name__ == '__main__':

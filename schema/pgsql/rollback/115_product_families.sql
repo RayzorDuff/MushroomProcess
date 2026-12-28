@@ -1,4 +1,4 @@
--- Scoped rollback for 112_product_families.sql (#151). Roll back 113 first if installed.
+-- Scoped rollback for 115_product_families.sql (#151). Roll back 116 first if installed.
 -- Refuses once any variation has a storefront identity or publication history: the storefront then holds
 -- variable products this migration's records describe. Retire and disable variations instead.
 \set ON_ERROR_STOP on
@@ -11,7 +11,7 @@ BEGIN
  IF EXISTS (SELECT 1 FROM public.mp_product_family_variations v JOIN public.ecommerce e ON e.nocopk = v.ecommerce_id
             WHERE coalesce(e.external_product_id, '') <> '')
     OR EXISTS (SELECT 1 FROM public.mp_catalog_publication_requests WHERE target_variation_id IS NOT NULL) THEN
-  RAISE EXCEPTION 'Refusing to roll back 112: storefront variations or their publication history exist';
+  RAISE EXCEPTION 'Refusing to roll back 115: storefront variations or their publication history exist';
  END IF;
  FOR target IN SELECT * FROM (VALUES
    ('public.mp_catalog_readiness_098(bigint)', 'NOT public\.mp_product_family_member\(e\.nocopk\) AND '),

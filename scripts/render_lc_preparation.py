@@ -1,7 +1,7 @@
 """Render the Fulfillment - LC Preparation page into the canonical Appsmith export (#153).
 
 Operator packaging of held liquid culture into syringes. Queries use the same trusted datasource as the
-Fulfillment page; every rule is enforced by mp_lc_fulfillment (migration 113). Idempotent; other pages
+Fulfillment page; every rule is enforced by mp_lc_fulfillment (migration 116). Idempotent; other pages
 are not changed.
 """
 import argparse

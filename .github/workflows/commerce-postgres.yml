@@ -94,9 +94,9 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/109_cash_orders.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/110_lifecycle_state_reconciliation.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/111_cash_deferral_shipping_methods.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/112_product_families.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/113_lc_package_to_order.sql
-          for m in 112_product_families 113_lc_package_to_order; do test "$(psql -X -At -v ON_ERROR_STOP=1 -f "schema/pgsql/operations/upgrade_checks/$m.sql")" = "applied"; done
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/115_product_families.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/116_lc_package_to_order.sql
+          for m in 115_product_families 116_lc_package_to_order; do test "$(psql -X -At -v ON_ERROR_STOP=1 -f "schema/pgsql/operations/upgrade_checks/$m.sql")" = "applied"; done
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/114_cash_collection.sql
           python3 schema/pgsql/tests/114_cash_collection_concurrency.py
       - name: Validate #208 prepared lifecycle state reconciliation SQL queries
@@ -138,9 +138,9 @@ jobs:
       - run: python3 schema/pgsql/tests/107_harvest_multiple_lots_concurrency.py
       - run: python3 schema/pgsql/tests/108_application_settings_concurrency.py
       - run: python3 schema/pgsql/tests/110_lifecycle_state_reconciliation_concurrency.py
-      - run: python3 schema/pgsql/tests/113_lc_package_to_order_concurrency.py
+      - run: python3 schema/pgsql/tests/116_lc_package_to_order_concurrency.py
       - name: Upgrade a populated database, interrupt it, restore it and check rollback limits
-        run: python3 schema/pgsql/tests/113_upgrade_recovery.py
+        run: python3 schema/pgsql/tests/116_upgrade_recovery.py
       - run: node n8n/tests/ecwid_catalog_sync_pgsql_smoke.js
       - run: node n8n/tests/commercial_inventory_sync_smoke.js
       - run: node n8n/tests/ecwid_order_updated_pgsql_smoke.js

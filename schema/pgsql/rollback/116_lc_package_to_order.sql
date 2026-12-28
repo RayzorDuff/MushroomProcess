@@ -1,4 +1,4 @@
--- Scoped rollback for 113_lc_package_to_order.sql (#152, #153).
+-- Scoped rollback for 116_lc_package_to_order.sql (#152, #153).
 -- Refuses while the feature holds commitments or packaging history. Disable specifications and keep the
 -- migration installed in that case: a disabled specification adds no availability.
 -- Take a pg_dump backup first and stop order intake and the stock publisher while this runs.
@@ -10,7 +10,7 @@ DO $$
 DECLARE definition text; updated text;
 BEGIN
  IF EXISTS (SELECT 1 FROM public.mp_lc_allocations) OR EXISTS (SELECT 1 FROM public.mp_lc_preparations) THEN
-  RAISE EXCEPTION 'Refusing to roll back 113: flask holds or syringe preparation history exist';
+  RAISE EXCEPTION 'Refusing to roll back 116: flask holds or syringe preparation history exist';
  END IF;
  SELECT pg_get_functiondef('public.mp_ecommerce_catalog_inventory()'::regprocedure) INTO definition;
  updated := regexp_replace(definition, '\s*\+\s*public\.mp_lc_capacity\(e\.nocopk\)', '', 'g');

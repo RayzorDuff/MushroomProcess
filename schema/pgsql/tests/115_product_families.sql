@@ -1,4 +1,4 @@
--- Reusable variable product families. Synthetic lawful gourmet fixtures only. Needs migrations through 112 and
+-- Reusable variable product families. Synthetic lawful gourmet fixtures only. Needs migrations through 115 and
 -- the synthetic CI seed. Rolled back at the end.
 \set ON_ERROR_STOP on
 BEGIN;

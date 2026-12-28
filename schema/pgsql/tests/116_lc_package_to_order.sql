@@ -1,5 +1,5 @@
 -- Package-to-order availability, holds, packaging and fulfillment. Synthetic lawful culinary fixtures only.
--- Needs migrations through 113 and the synthetic CI seed. Rolled back at the end.
+-- Needs migrations through 116 and the synthetic CI seed. Rolled back at the end.
 \set ON_ERROR_STOP on
 BEGIN;
 INSERT INTO public.locations(name, active, type) VALUES ('LC-FRIDGE', true, 'Storage'), ('LC-Quarantine', true, 'Storage')

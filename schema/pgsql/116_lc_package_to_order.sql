@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '10s';
 DO $$ BEGIN
  IF to_regclass('public.mp_product_families') IS NULL
     OR to_regprocedure('public.mp_products_draw_syringes(bigint,bigint,integer,numeric,bigint,text,text,timestamp without time zone,text)') IS NULL THEN
-  RAISE EXCEPTION 'Install migrations through 112 before 113';
+  RAISE EXCEPTION 'Install migrations through 115 before 116';
  END IF;
 END $$;
 SELECT pg_advisory_xact_lock(520052);
@@ -105,7 +105,7 @@ BEGIN
  updated := regexp_replace(definition, 'count\(u\.unit_id\)(\s+FROM public\.mp_inventory_specs\(\))',
                            'count(u.unit_id) + public.mp_lc_capacity(e.nocopk)\1');
  IF updated = definition THEN
-  RAISE EXCEPTION 'Unrecognized installed catalog inventory definition; review migration 113';
+  RAISE EXCEPTION 'Unrecognized installed catalog inventory definition; review migration 116';
  END IF;
  EXECUTE updated;
 END $$;

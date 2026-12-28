@@ -74,7 +74,7 @@ Tracking v3 is now documented as legacy with retirement July 31, 2027. Verify
 v3r2 enrollment/response acceptance before enabling automatic tracking polling;
 do not infer delivery by parsing a free-text summary.
 
-## Product families and culture syringes (migrations 112, 113)
+## Product families and culture syringes (migrations 115, 116)
 
 Operator contract `mp_product_family(jsonb)`: `list`, `save`, `approve`, `retire`, `add_variation`,
 `retire_variation`. A family is presentation: it never owns stock, price or an ERPNext sales Item, and only enrolled

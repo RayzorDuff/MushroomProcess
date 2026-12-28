@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '10s';
 DO $$ BEGIN
  IF to_regprocedure('public.mp_catalog_publish_view(bigint,jsonb)') IS NULL
     OR to_regclass('public.mp_catalog_publication_requests') IS NULL THEN
-  RAISE EXCEPTION 'Install migrations through 106 before 112';
+  RAISE EXCEPTION 'Install migrations through 106 before 115';
  END IF;
 END $$;
 
@@ -319,7 +319,7 @@ BEGIN
   SELECT pg_get_functiondef(target.signature::regprocedure) INTO definition;
   updated := regexp_replace(definition, target.pattern, target.replacement);
   IF updated = definition THEN
-   RAISE EXCEPTION 'Unrecognized installed definition of %; review migration 112', target.signature;
+   RAISE EXCEPTION 'Unrecognized installed definition of %; review migration 115', target.signature;
   END IF;
   EXECUTE updated;
  END LOOP;
