@@ -120,12 +120,13 @@ def main():
     for name in POSTGRES:
         credentials = restricted if name == 'mushroomprocess-catalog' else owner
         draft = storage(found[name], workspace, postgres(args, *credentials))
-        result = admin.call('POST', '/api/v1/datasources/test', body=draft)
-        if result.get('success') is not True and result.get('invalids'):
-            raise SystemExit(f'Datasource test failed for {name}: {result.get("invalids")}')
+        # Save first: an imported datasource has a record without a configuration, which the test refuses.
         saved = admin.call('PUT', '/api/v1/datasources/datasource-storages', body=draft)
         if saved.get('invalids'):
             raise SystemExit(f'Datasource {name} is invalid: {saved["invalids"]}')
+        result = admin.call('POST', '/api/v1/datasources/test', body=draft)
+        if result.get('success') is not True or result.get('invalids'):
+            raise SystemExit(f'Datasource test failed for {name}: {result.get("invalids")}')
     admin.call('POST', f'/api/v1/applications/publish/{application}', body={})
     pages = admin.call('GET', f'/api/v1/pages?applicationId={application}&mode=PUBLISHED')['pages']
 
