@@ -66,4 +66,4 @@ END $$;
 ROLLBACK;
 
 -- Reapplying is a no-op, and a later generator change is not silently overwritten.
-\ir ../101_generated_id_collisions.sql
+\ir ../migrations/101_generated_id_collisions.sql

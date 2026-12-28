@@ -11,32 +11,54 @@ A source checkout is separate from database migration, application import, workf
 5. Apply only genuinely missing reviewed migrations and grants in their dependency order. Unknown signatures or partial installation require protected-clone investigation or a forward correction.
 6. Update existing Appsmith/n8n identities through the supported import mechanism, preserving private bindings. Run the [Appsmith datasource deployment gate](operations/application-maintenance.md#deployment-gate-evidence) before import and publication. Cold-load/read first; enable affected writers only after scoped acceptance.
 
-The baseline modules and `100_load.sql` are not incremental upgrade commands. `021_personnel_reviews.sql` contains destructive rebuild statements; it must not be replayed over existing personnel data. Both `051_*` migrations retain their full names. The `064_woo_inventory_assignment.sql` migration clones guarded installed dispatch definitions and creates history tables; do not rerun it when assignment objects already exist. The routine deployment helper discovers guarded forward upgrades from the established 086 baseline; it never replays earlier migrations.
+The current base, the bootstrap history and `100_load.sql` are not upgrade commands. `021_personnel_reviews.sql` contains destructive rebuild statements; it must not be replayed over existing personnel data. Both `051_*` migrations retain their full names. The `064_woo_inventory_assignment.sql` migration clones guarded installed dispatch definitions and creates history tables; do not rerun it when assignment objects already exist. The routine helper runs only the transitions after the installed release.
 
 Review grant files under `schema/pgsql/operations/` and `schema/pgsql/ops/` with the actual existing role names. Invoker rights require both function execution and appropriate underlying rights. Never grant to PUBLIC or invent a role from a historical example.
 
-## Routine PostgreSQL upgrades (086 baseline and later)
+## Supported source releases
 
-From a reviewed clean canonical checkout, after backup and pausing affected writers:
+| Installed release | Path to 1.5.0 |
+| --- | --- |
+| 1.4.0 | Active batch `schema/pgsql/migrations/` (065 onward) |
+| 1.3.0 | The explicit empty 1.4.0 transition, then the active batch |
+| 1.2.0, 1.1.0 and earlier | Not supported. Released migration 031 refuses the schema produced by those releases' files, so no safe path can be proven. Reconcile on a protected restored copy and use a reviewed forward correction. |
+
+A partially advanced installation (some of 065 onward already applied) is a normal 1.4.0 source: each migration's state query decides whether it still runs.
+
+## Plan, apply and verify
+
+From a reviewed clean checkout of the exact release commit:
 
 ```bash
-bash scripts/deploy_latest_migrations.sh --dry-run
-bash scripts/deploy_latest_migrations.sh
+args=(--container mushroomprocess-bridge-postgres --database mushroomprocess_bridge --from 1.4.0)
+
+# 1. Plan (read-only): source-release evidence, transitions, file digests and pending state.
+bash scripts/deploy_latest_migrations.sh "${args[@]}" --dry-run
+
+# 2. Pause affected writers, take and verify a custom-format backup, then apply.
+#    Use --skip-verify when the restricted roles are not provisioned yet (every 1.4.0 source).
+bash scripts/deploy_latest_migrations.sh "${args[@]}" --skip-verify \
+  --backup-evidence /secure/backups/mushroomprocess.dump --maintenance-reference "<approved window>"
+
+# 3. Provision the restricted roles and their routine grants, in this order, as the owner:
+#    066_shipping_provision, 073_pickup_provision, 074_catalog_provision, 089_shipping_tracking_grants
+#    (all under schema/pgsql/operations/; run from a checkout with psql -v ON_ERROR_STOP=1 -f).
+#    066 returns the shipping worker to NOLOGIN: restore its reviewed login afterwards.
+
+# 4. Verify (read-only): every transition applied and restricted roles verified.
+bash scripts/deploy_latest_migrations.sh "${args[@]}" --verify
 ```
 
-The ordered registry `schema/pgsql/migrations.json` is the only source of
-upgrade identity and order. The helper validates it with
-`scripts/migration_manifest.py` before connecting, then evaluates the
-registered `migration` and `operation` entries after the 086 deployment
-baseline in registry order. Rebuild-only baselines, the historical 100 data
-loader and the 124 backfill are registered but never deployed; 087 is reserved.
-Each deployable entry needs a same-name state query in
-`schema/pgsql/operations/upgrade_checks/`; each root migration also needs a
-same-name SQL regression under `schema/pgsql/tests/`. An unregistered numbered
-schema file, orphan state query, missing companion, unknown requirement,
-ambiguous order or changed released file stops the helper before database access.
+Some migrations grant a restricted role only when it already exists, so step 3 is required whenever the roles are created after the upgrade or a clean install. RootedOps deployments run these steps through its commerce release tool.
 
-Before applying anything, the helper evaluates every state query read-only. An
+The helper refuses the wrong database, an unproven source release, a downgrade, a second concurrent upgrade (database advisory lock), changed or unregistered files, and conflicting or unknown installed state. After an interruption, rerun the same command: each migration is transactional and state queries skip what is already installed. Never erase data or reinstall the base to retry; use the backup or a reviewed forward correction.
+
+The ordered registry `schema/pgsql/migrations.json` is the only source of
+upgrade identity, release transition and order. Each runnable entry needs a
+same-name state query in `schema/pgsql/operations/upgrade_checks/`; migrations
+above 086 also need a same-name SQL regression under `schema/pgsql/tests/`.
+
+The helper evaluates every state query read-only before applying anything. An
 entry reported applied while one of its declared requirements is pending or
 unknown is conflicting installed state: the helper stops instead of applying the
 requirement underneath it. Existing installations are adopted by these verified
@@ -414,7 +436,7 @@ Restore the previous Appsmith export and pause the new writers for application r
 After confirming the shipping schema through migration 078, apply only the new confirmation retry migration as the migration owner:
 
 ```bash
-psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/079_shipping_print_confirmation_retry.sql
+psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/079_shipping_print_confirmation_retry.sql
 ```
 
 Back up the live Appsmith export, then import the reviewed canonical export into the existing application. Verify the restricted `mushroomprocess-shipping` and existing Print Queue datasource bindings before publishing. Retain the currently installed carrier and print worker configuration.

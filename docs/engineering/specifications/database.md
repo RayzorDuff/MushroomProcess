@@ -1,6 +1,6 @@
 # Database contracts
 
-PostgreSQL owns current MushroomProcess operational state. `schema/pgsql/001_tables.sql` through the ordered migrations define the database; retained Airtable exports and generators explain origin but must not regenerate/replace a live native schema.
+PostgreSQL owns current MushroomProcess operational state. `schema/pgsql/history/bootstrap/001_tables.sql` through the ordered migrations define the database; retained Airtable exports and generators explain origin but must not regenerate/replace a live native schema.
 
 ## Identity and compatibility
 
@@ -16,7 +16,7 @@ Read `v_*`/`vc_*` contracts for UI/reporting where applicable. Write base state 
 
 [INSTALL](../../../INSTALL.md#initialize-an-empty-database) defines the empty-only sequence. Use full exact filenames in lexicographic order, skip organization-specific personnel seed data, omit the historical CSV loader, and apply the separate operator/review integration patch last. The two `051_*` files have different responsibilities; never deduplicate by numeric prefix. `051_extraction_batch_provenance.sql` uses a relative `\ir` and must be run with `psql -f` from a preserved file layout.
 
-The ordered registry `schema/pgsql/migrations.json` names every numbered file's kind (baseline, migration, operation, loader, backfill), order, requirements and reviewed hash; `scripts/migration_manifest.py` validates it and the clean rebuild, upgrade helper and test plan read their sequences from it. Incremental deployment selects only missing reviewed changes after installed schema/function/ACL comparison. Existence alone is not a migration ledger. Baseline/personnel rebuild SQL and assignment-history migrations are not universally idempotent. Do not rerun destructive `021_*` or installed `064_*` against operational records. Review rollback guards and outstanding receipts before any consumer/database rollback.
+The ordered registry `schema/pgsql/migrations.json` names every numbered file's kind (bootstrap, migration, operation, loader, backfill), release transition, order, requirements and reviewed hash; `scripts/migration_manifest.py` validates it and the clean install (`base/` only), upgrade helper and test plan read their sequences from it. The [PostgreSQL source reference](../../../schema/pgsql/README.md) records the release-bounded layout and supported source releases. Incremental deployment selects only missing reviewed changes after installed schema/function/ACL comparison. Existence alone is not a migration ledger. Baseline/personnel rebuild SQL and assignment-history migrations are not universally idempotent. Do not rerun destructive `021_*` or installed `064_*` against operational records. Review rollback guards and outstanding receipts before any consumer/database rollback.
 
 Heat treatment (095): `sterilization_runs.process_type` is the actual treatment and, with the recorded configured treatment, its source, override reason and confirming operator, is immutable after creation. A run completes once and a cancelled run never completes. Lot treatment status changes after completion only through `mp_lot_treatment_correction`, which records append-only correction rows and lot events and never alters the run, Lot identity, quantities or commerce relations.
 

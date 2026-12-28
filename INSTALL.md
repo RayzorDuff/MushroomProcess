@@ -14,33 +14,23 @@ Fetch reviewed source and record the selected commit. Keep the deployment checko
 
 ## Initialize an empty database
 
-The following is the existing RootedOps isolated-container procedure. It streams exact SQL filenames into a private container, rejects an existing Lots table and excludes organization-specific personnel seed data. It makes database changes; run only against the new evaluation database selected in the generated RootedOps configuration.
+A clean installation applies the current base schema only; it never replays historical migrations. The following uses the RootedOps isolated container. It makes database changes; run only against the new evaluation database selected in the generated RootedOps configuration.
 
 ```bash
 deployment="$HOME/RootedOps/.test-deployment"
 core=(sudo docker compose --env-file "$deployment/.env" -f "$deployment/core.yml")
-(
+tar -C schema/pgsql/base -cf - . | "${core[@]}" exec -T mushroomprocess-bridge-postgres bash -c '
   set -euo pipefail
-  cd schema/pgsql
-  tar -cf - -- 0*.sql 124_operator_identity_backfill_and_review_integration.sql
-) | "${core[@]}" exec -T mushroomprocess-bridge-postgres bash -c '
-  set -euo pipefail
-  export LC_ALL=C
   dir=$(mktemp -d)
   trap "rm -rf -- \"$dir\"" EXIT
   tar -xf - -C "$dir"
-  psql_cmd=(psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB")
-  existing=$("${psql_cmd[@]}" -Atc "SELECT to_regclass(\$\$public.lots\$\$) IS NOT NULL")
-  [[ "$existing" == f ]] || { echo "MushroomProcess is already initialized" >&2; exit 1; }
-  for file in "$dir"/0*.sql; do
-    [[ "$file" == */022_personnel_reviews_seeds.sql ]] && continue
-    "${psql_cmd[@]}" -f "$file"
+  for file in "$dir"/00[123]_*.sql; do
+    psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f "$file"
   done
-  "${psql_cmd[@]}" -f "$dir/124_operator_identity_backfill_and_review_integration.sql"
 '
 ```
 
-For a separately provisioned database, run the same ordered `0*.sql` files with `psql -X -v ON_ERROR_STOP=1 -f`, skipping `022_personnel_reviews_seeds.sql`, then run the exact `124_*` file. Configure private connection parameters in your normal PostgreSQL client environment. Use `-f`, not concatenated stdin: the extraction provenance migration uses `\ir` relative to its own file. Preserve full filenames and lexicographic order: the two `051_*` files are different migrations. Do not include `100_load.sql`; it is a historical data loader. If initialization fails, preserve the error and inspect it. Retry on a new empty database rather than guessing which destructive baseline statements are safe to repeat.
+For a separately provisioned database, run `schema/pgsql/base/001_schema.sql`, `002_reference_data.sql` and `003_constraints.sql` in that order with `psql -X -v ON_ERROR_STOP=1 -f`. The first file refuses a database that already has public relations. If initialization fails, preserve the error, discard that new database and retry on another empty one. Roles and grants are provisioned separately with the reviewed scripts in `schema/pgsql/operations/` and `schema/pgsql/ops/`.
 
 ## Configure initial reference data
 

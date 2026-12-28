@@ -54,7 +54,7 @@ jobs:
       - name: Clean synthetic schema and lifecycle regressions
         run: |
           set -euo pipefail
-          for f in schema/pgsql/0*.sql; do
+          for f in $(python3 scripts/migration_manifest.py plan replay | grep '/0[^/]*$'); do
             case "$f" in
               *072_usps_carrier_provenance.sql|*073_usps_pickups.sql|*074_inventory_commerce_mapping.sql|*076_shipping_operator_readiness.sql|*077_preserve_disabled_order_holds.sql|*078_shipping_carrier_scope.sql|*080_catalog_tax_readiness.sql|*081_catalog_tax_commit.sql|*082_catalog_activation_upsert.sql|*083_catalog_tax_revocation.sql|*084_shipping_unit_display_size.sql|*085_production_shipping_policy.sql|*086_production_carrier_pickup.sql|*/08[89]_*.sql|*/09[0-9]_*.sql) continue ;;
             esac
@@ -103,12 +103,12 @@ jobs:
       - name: Upgrade installed schema and verify carrier provenance
         run: |
           set -euo pipefail
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/072_usps_carrier_provenance.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/072_usps_carrier_provenance.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/072_usps_carrier_provenance.sql
       - name: Verify grouped TEM pickup and zero-balance on upgraded schema
         run: |
           set -euo pipefail
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/073_usps_pickups.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/073_usps_pickups.sql
           psql -X -f schema/pgsql/operations/073_pickup_provision.sql
           psql -X -f schema/pgsql/operations/066_shipping_verify_roles.sql
           psql -X -f schema/pgsql/tests/073_usps_pickups.sql
@@ -119,24 +119,24 @@ jobs:
         run: |
           set -euo pipefail
           for migration in 074_inventory_commerce_mapping 075_dried_weight_eligibility 076_shipping_operator_readiness 077_preserve_disabled_order_holds 078_shipping_carrier_scope; do
-            psql -X -v ON_ERROR_STOP=1 -f "schema/pgsql/$migration.sql"
+            psql -X -v ON_ERROR_STOP=1 -f "schema/pgsql/migrations/$migration.sql"
           done
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/076_shipping_operator_readiness.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/078_shipping_carrier_scope.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/079_shipping_print_confirmation_retry.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/080_catalog_tax_readiness.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/081_catalog_tax_commit.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/082_catalog_activation_upsert.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/083_catalog_tax_revocation.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/079_shipping_print_confirmation_retry.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/080_catalog_tax_readiness.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/081_catalog_tax_commit.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/082_catalog_activation_upsert.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/083_catalog_tax_revocation.sql
           psql -X -v ON_ERROR_STOP=1 -v verify_confirmation_retry=1 -f schema/pgsql/tests/072_usps_carrier_provenance.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/066_shipping_verify_roles.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_provision.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/operations/074_catalog_verify_roles.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/074_inventory_commerce_mapping.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/075_dried_weight_eligibility.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/084_shipping_unit_display_size.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/085_production_shipping_policy.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/086_production_carrier_pickup.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/084_shipping_unit_display_size.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/085_production_shipping_policy.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/086_production_carrier_pickup.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/084_shipping_unit_display_size.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/085_production_shipping_policy.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/086_production_carrier_pickup.sql
@@ -148,7 +148,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts/tests -p test_deploy_latest_migrations.py -v
-          args=(--container '${{ job.services.postgres.id }}' --database commerce_test --user commerce_test --reviewed-direct-login off)
+          args=(--container '${{ job.services.postgres.id }}' --database commerce_test --user commerce_test --reviewed-direct-login off
+            --backup-evidence /tmp/mp-ci-backup --maintenance-reference ci-isolated)
+          echo synthetic > /tmp/mp-ci-backup
           bash scripts/deploy_latest_migrations.sh "${args[@]}" --dry-run
           bash scripts/deploy_latest_migrations.sh "${args[@]}"
           # A complete rerun must recognize every installed migration.
@@ -165,7 +167,7 @@ jobs:
           # Preserve admin-selected values across repeated migration/seed execution.
           psql -X -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_grant_admin('ci.preserve@example.test', 'ci', 'preserve check');"
           psql -X -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_set('forecasting.history_window_days', '90'::jsonb, 'ci.preserve@example.test', 'custom');"
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/108_application_settings.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/108_application_settings.sql
           test "$(psql -X -At -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_get_integer('forecasting.history_window_days', -1)")" = "90"
           psql -X -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_reset('forecasting.history_window_days', 'ci.preserve@example.test', 'restore');"
           psql -X -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_revoke_admin('ci.preserve@example.test');"
@@ -181,15 +183,15 @@ jobs:
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/tests/108_application_settings.sql
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/108_application_settings.sql
           test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/108_application_settings.sql)" = "pending"
-          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/108_application_settings.sql
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/108_application_settings.sql
           test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/108_application_settings.sql)" = "applied"
           # Verify 110 repeat execution preserves administrator location policy overrides and least-privilege grants apply cleanly.
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -v app_role=mp_settings_ci_app -f schema/pgsql/ops/lifecycle_state_reconciliation_role_grants.sql
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "SELECT public.mp_setting_grant_admin('ci.recon110@example.test', 'ci', '110 repeat check');"
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "INSERT INTO public.locations (name, active, type) SELECT 'Fruiting Chamber', true, 'Production' WHERE NOT EXISTS (SELECT 1 FROM public.locations WHERE lower(btrim(name)) = 'fruiting chamber');"
-          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/110_lifecycle_state_reconciliation.sql
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/110_lifecycle_state_reconciliation.sql
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "SELECT public.mp_reconciliation_location_state_admin_action(jsonb_build_object('action','disable','location_id',(SELECT nocopk FROM public.locations WHERE lower(btrim(name))='fruiting chamber' ORDER BY nocopk LIMIT 1),'operator','ci.recon110@example.test','reason','preserve across rerun'));"
-          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/110_lifecycle_state_reconciliation.sql
+          psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/110_lifecycle_state_reconciliation.sql
           test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -c "SELECT (public.mp_reconciliation_location_state_get((SELECT nocopk FROM public.locations WHERE lower(btrim(name))='fruiting chamber' ORDER BY nocopk LIMIT 1)) ->> 'enabled')")" = "false"
           psql -X -d mp_settings_fresh -v ON_ERROR_STOP=1 -c "SELECT public.mp_reconciliation_location_state_admin_action(jsonb_build_object('action','enable','location_id',(SELECT nocopk FROM public.locations WHERE lower(btrim(name))='fruiting chamber' ORDER BY nocopk LIMIT 1),'operator','ci.recon110@example.test','reason','restore after repeat check'));"
           test "$(psql -X -d mp_settings_fresh -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/110_lifecycle_state_reconciliation.sql)" = "applied"
@@ -206,10 +208,10 @@ jobs:
             createdb "$db"
             while IFS= read -r rel; do
               psql -X -q -d "$db" -v ON_ERROR_STOP=1 -f "$rel"
-              if [[ "$rel" == "schema/pgsql/${stop_at}.sql" ]]; then
+              if [[ "${rel##*/}" == "${stop_at}.sql" ]]; then
                 break
               fi
-            done < <(python3 scripts/migration_manifest.py plan rebuild)
+            done < <(python3 scripts/migration_manifest.py plan replay)
             if [[ "$stop_at" == "110_lifecycle_state_reconciliation" ]]; then
               test "$(psql -X -d "$db" -At -v ON_ERROR_STOP=1 -f schema/pgsql/operations/upgrade_checks/111_cash_deferral_shipping_methods.sql)" = "pending"
               psql -X -d "$db" -v ON_ERROR_STOP=1 -c "
@@ -232,7 +234,9 @@ jobs:
                 SELECT public.mp_commerce_defer_cash('{\"provider\":\"woocommerce\",\"site_key\":\"danks.store\",\"external_order_id\":\"111900\",\"erp_site\":\"synthetic\",\"sales_order\":\"SO-111900\",\"shipping_method\":\"pickup_location:0\",\"policy_id\":\"synthetic-policy\"}'::jsonb);
               "
             fi
-            args=(--container '${{ job.services.postgres.id }}' --database "$db" --user commerce_test --skip-verify)
+            args=(--container '${{ job.services.postgres.id }}' --database "$db" --user commerce_test --skip-verify
+              --backup-evidence /tmp/mp-ci-backup --maintenance-reference ci-isolated)
+            echo synthetic > /tmp/mp-ci-backup
             bash scripts/deploy_latest_migrations.sh "${args[@]}" --dry-run
             bash scripts/deploy_latest_migrations.sh "${args[@]}"
             bash scripts/deploy_latest_migrations.sh "${args[@]}" | tee "/tmp/mp-partial-${stop_at}.log"

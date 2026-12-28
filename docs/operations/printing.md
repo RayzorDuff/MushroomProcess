@@ -44,7 +44,7 @@ former tray service stopped. Apply only the incremental migration to an installe
 database; never rebuild it from the baseline scripts.
 
 ```sh
-psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/065_production_printer_routing.sql
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/065_production_printer_routing.sql
 ```
 
 Use `QUEUE_VIEW=Queue_All`, `PRINT_TARGET_VALUE=ZEBRA`, and the installed spooler

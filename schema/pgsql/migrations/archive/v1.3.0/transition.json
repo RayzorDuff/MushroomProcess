@@ -1,0 +1,107 @@
+{
+  "from": "1.2.0",
+  "to": "1.3.0",
+  "runnable": false,
+  "migrations": [
+    {
+      "id": "041_payment_provider_neutral",
+      "sha256": "3aae4d6c3cbe0d16dfebb3c9d344d0301d49aa9dd93bd16627d59d6e4922f1c2"
+    },
+    {
+      "id": "042_product_return_to_lot",
+      "sha256": "e75bcce32ba2ad1affed1e62ba2d7d15a78b2bbc5226f045ee3a9dc342b657ca"
+    },
+    {
+      "id": "043_product_return_lineage",
+      "sha256": "dabfeb246f9f797c75faf5d929f15de63e537e3f5496760fc2c9c028efa59a56"
+    },
+    {
+      "id": "044_product_cultivation_context",
+      "sha256": "ad441f600fabd0c3869b0b914a5f6d91688b91d1d6d37e10dcc39e3ffc1e0180"
+    },
+    {
+      "id": "045_product_cultivation_phase2_corrections",
+      "sha256": "8afa846aa86ef0c117def931f467c4ec49143f9703c9379a8f24ecc77937a8fc"
+    },
+    {
+      "id": "046_expired_product_cultivation_opt_in",
+      "sha256": "b2f27f5148de52f1ec7cfcebe3662c77d5f60e0cab84e17cc6aa7857b04ac37f"
+    },
+    {
+      "id": "047_product_spawn_storage_fallback",
+      "sha256": "86e292ff850fbeb7defae48c209b2a2d9070460845b4406b5c04f13e1c5b2e7d"
+    },
+    {
+      "id": "048_product_inoculate_product_target_storage",
+      "sha256": "509ad17937ba53dfaf1e11c0509033ef9c83388c62c4c1a73f9027e5b4537472"
+    },
+    {
+      "id": "049_spawn_to_bulk_component_weight_normalization",
+      "sha256": "74983b6e7d254b3781657024f88c40e22d921b600b84e25e840d2f72918e4b57"
+    },
+    {
+      "id": "050_extraction_batch_phase_1",
+      "sha256": "5b05090842f706bbf82b45f9fa4ae7a76612968911b13e37ef6916863a5e8fec"
+    },
+    {
+      "id": "051_erp_commerce_catalog",
+      "sha256": "21b7192b6d815c816bc1f4f0979048ce8efca829c2d10b8b54dd5375d3fa4f42"
+    },
+    {
+      "id": "051_extraction_batch_provenance",
+      "sha256": "80534c26ec95b3155172ffd46804e1161f6e7cec14f11c343f7812bed2fa546d"
+    },
+    {
+      "id": "052_commerce_order_ledger",
+      "sha256": "2126930a250955832f31814378e3916130822a6b4f260df3bac9e1e1807f9063"
+    },
+    {
+      "id": "053_preserve_product_spawn_timezone",
+      "sha256": "e936cc4fe28b156dcae2b081491e207190d5294aa4ea938dfab64f3a2dd55abc"
+    },
+    {
+      "id": "054_commerce_operational_bridge",
+      "sha256": "4222b4547e4c361cc24d5ada3a6e7cb9ebe544ae06509ed0b70dc24536c06f65"
+    },
+    {
+      "id": "055_commerce_atomic_shipment",
+      "sha256": "e70da3b3c0a54260f2d0797c22421a43ac4c71d759a389b076e2efe1f33f7fb7"
+    },
+    {
+      "id": "056_commerce_pack_dispatch",
+      "sha256": "1c75a0b910d6ac8778567eaf153c681e33faeb1bb83af17f90036c42c8a78083"
+    },
+    {
+      "id": "057_commerce_lot_dispatch",
+      "sha256": "998b2946b1b2f43eb947f39771dbd03d14723612ce340c450933b76597e252b3"
+    },
+    {
+      "id": "058_ecwid_shared_inventory",
+      "sha256": "8f9ce220f6b317768d24b21330740e138b5b5a319c62145fbc8d6689f27470a8"
+    },
+    {
+      "id": "059_commerce_shared_pool_fulfillment",
+      "sha256": "afa9aa50021607a216922d766ad40cdfb6d64956650f2f09bbceaa0bddf7d265"
+    },
+    {
+      "id": "060_fulfillment_allocation",
+      "sha256": "40860586ddaf23d2c427b72433a9578119f99b26b3ca750dbf4cfdde0cee603b"
+    },
+    {
+      "id": "061_commerce_cash_receipts",
+      "sha256": "60a7b42c09c72fb697456ea9f39ff57bb734e2939698d6535418bb84cb6a0a29"
+    },
+    {
+      "id": "062_product_id_collision",
+      "sha256": "47209e81ae9aaa1384f8a5ba201335cbc2ce9f7a4ec415308c2ac94da914a8f4"
+    },
+    {
+      "id": "063_fulfillment_search_performance",
+      "sha256": "1154f70125722951184f0fd6290d760208223cb60b555508aa9d2c426d64016c"
+    },
+    {
+      "id": "064_woo_inventory_assignment",
+      "sha256": "973dad56c6f06de7d72a1b1051bd64396eb09eeecf32cf1a20ce3bf3a3598e18"
+    }
+  ]
+}

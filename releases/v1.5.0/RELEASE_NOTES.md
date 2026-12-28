@@ -7,19 +7,24 @@ This release connects cultivation inventory to selling. An operator can publish 
 - **Publish & Activate Product** creates or verifies the store product, publishes it and waits for the storefront readback. The ERPNext tax classification and WooCommerce categories are chosen in the same form.
 - **Product families**: a family declares its own attributes, and only the combinations an operator enrols are sold. Every variation keeps its own SKU, ERPNext Item, price, tax classification and stock. Changing families requires the `settings.write` permission.
 - **Culture Preparation**: availability comes from reviewed flask volume, an order holds specific flasks, and syringes become real Products when they are prepared. Nothing is sold this way until a specification is saved and enabled.
+- **Shipping**: staged shipment preparation, 4 × 6 printing, reviewed USPS labels, Carrier Pickup and tracking, manual UPS and FedEx records, and audited custody and delivery.
+- **Catalog**: the Inventory & Commerce Mapping workspace with ERPNext tax classification, visibility control and automatic processing under restricted roles.
+- **Schema**: new installations load one current base schema, and upgrades run only the changes since the installed release.
 - **Cash**: orders entered by an administrator and orders paid at handover show what is due, what was received and whether ERPNext has posted it.
 - **Operations**: multiple-lot harvest, detection of missed lot lifecycle steps, scanning within pages, clearer fulfillment and shipment steps, and an application settings page.
 
 ## Upgrading from 1.4.0
 
-This release contains database migrations 101–116 in registry order. It requires the matching **RootedOps 1.8.0** worker, ERPNext app and WordPress plugin; upgrade MushroomProcess first.
+This release contains all database migrations after 1.4.0, numbered 065 through 116, in registry order. It requires the matching **RootedOps 1.8.0** worker, ERPNext app and WordPress plugin; upgrade MushroomProcess first. Sources older than 1.3.0 are not supported.
 
 1. Record the installed revision, back up and verify that the backup can be restored.
 2. Pause catalog processing, order intake, the stock publisher and other writers that the upgrade affects.
-3. Run `bash scripts/deploy_latest_migrations.sh --dry-run`, review the list, then run it without `--dry-run`.
-4. Re-run the role files with the installed role names (`schema/pgsql/operations/074_catalog_provision.sql`, `schema/pgsql/ops/commerce_role_grants.sql`), and follow the role steps for migrations 104 and 114.
+3. Run `bash scripts/deploy_latest_migrations.sh --from 1.4.0 --dry-run`, review the list, then apply it with `--backup-evidence` and `--maintenance-reference`, adding `--skip-verify` until the restricted roles exist.
+4. Provision the restricted roles as described in [Upgrading](../../docs/UPGRADING.md#plan-apply-and-verify), re-run `schema/pgsql/ops/commerce_role_grants.sql`, follow the role steps for migrations 104 and 114, then run the same command with `--verify`.
 5. Grant `settings.write` to the administrators who may change settings, families and culture specifications: `SELECT public.mp_setting_grant_admin('<Appsmith user email>');`. Until someone holds it, nobody can change them.
 6. Install RootedOps 1.8.0, import the Appsmith export and the changed workflows, verify the pages read-only, then resume the writers.
+
+An installation that already applied some or all of these migrations is still a 1.4.0 source: each one is checked and only missing ones run.
 
 The details for each migration are in [Upgrading](../../docs/UPGRADING.md).
 
