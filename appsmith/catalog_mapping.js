@@ -1769,7 +1769,9 @@ export default {
     return f && f.id === this.formId() ? f.values : {};
   },
   formWidgets() {
-    return {title: () => inpPubTitle.text, item_group: () => selPubItemGroup.selectedOptionValue, weight_oz: () => inpPubWeight.text,
+    return {item: () => selPubItem.selectedOptionValue, strain: () => selPubStrain.selectedOptionValue,
+      status: () => selPubStatus.selectedOptionValue, recipe: () => selPubRecipe.selectedOptionValue,
+      title: () => inpPubTitle.text, item_group: () => selPubItemGroup.selectedOptionValue, weight_oz: () => inpPubWeight.text,
       short_description: () => inpPubShort.text, full_description: () => inpPubFull.text,
       categories: () => selPubCategories.selectedOptionValues, seo_title: () => inpPubSeoTitle.text,
       seo_description: () => inpPubSeoDescription.text, price: () => inpPubPrice.text,
@@ -1799,6 +1801,10 @@ export default {
     const d = this.publishState()?.defaults || {};
     const prefill = appsmith.store.catalog_draft_prefill;
     const m = this.selectedMapping();
+    if (key === 'item') return String(prefill?.item_id || m?.item_id || '');
+    if (key === 'strain') return String(prefill?.strain_id || m?.strain_id || '');
+    if (key === 'status') return prefill?.choose_status ? 'CHOOSE' : prefill?.status || m?.lot_status || '';
+    if (key === 'recipe') return String(m?.recipe_id || '');
     if (key === 'title') {
       if (m) return d.title || this.suggestedTitle();
       return prefill?.name || '';
@@ -2057,17 +2063,19 @@ export default {
   async resetPublishInputs() {
     // A default that does not change keeps the typed value, so inputs are reset when the product changes.
     await removeValue('catalog_form');
-    for (const name of ['selPubItem', 'selPubStrain', 'selPubStatus', 'selPubRecipe', 'inpPubTitle', 'selPubItemGroup', 'inpPubShort', 'inpPubFull',
+    // All at once: one after another, the last resets arrived seconds later and erased what had been chosen.
+    await Promise.all(['selPubItem', 'selPubStrain', 'selPubStatus', 'selPubRecipe', 'inpPubTitle', 'selPubItemGroup', 'inpPubShort', 'inpPubFull',
       'inpPubSeoTitle', 'inpPubSeoDescription', 'selPubCategories', 'inpPubWeight', 'inpPubPrice', 'selPubVisibility', 'selPubTax', 'chkPubApprove', 'chkPubAcknowledge',
-      'selPubFamily', 'inpPubValues', 'inpNewSku', 'inpNewErpItem']) await resetWidget(name, true);
+      'selPubFamily', 'inpPubValues', 'inpNewSku', 'inpNewErpItem'].map(name => resetWidget(name, true)));
   },
   async startNewProduct() {
     await storeValue('catalog_selected_id', 0);
     for (const key of ['catalog_preview', 'catalog_readiness', 'catalog_draft_prefill', 'catalog_publish_submission']) await removeValue(key);
+    // Clear the form first: the lists take a while, and the operator may start typing meanwhile.
+    await this.resetPublishInputs();
     await this.loadTaxOptions();
     await this.loadItemGroups();
     await this.loadCategories();
-    await this.resetPublishInputs();
     await this.ensureReferenceLists();
   },
   // The ERPNext and WooCommerce lists are read through n8n when the form needs them, not only on a schedule.

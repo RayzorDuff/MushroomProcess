@@ -103,11 +103,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             item = widgets['selPubItem']
             self.assertIn('value: ""', item['sourceData'])
             self.assertIn('String(x.id)', item['sourceData'])
-            # A default bound to publishDefault() put a specification dropdown back when the next was chosen.
-            for name, source in (('selPubItem', 'selectedMapping()?.item_id'), ('selPubStrain', 'selectedMapping()?.strain_id'),
-                                 ('selPubStatus', 'selectedMapping()?.lot_status'), ('selPubRecipe', 'selectedMapping()?.recipe_id')):
-                self.assertIn(source, widgets[name]['defaultOptionValue'])
-                self.assertNotIn('publishDefault', widgets[name]['defaultOptionValue'])
+            self.assertIn('publishDefault("item")', item['defaultOptionValue'])
 
             names = (
                 'tblCatalogMappings',

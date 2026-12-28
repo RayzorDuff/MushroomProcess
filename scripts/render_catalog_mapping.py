@@ -469,19 +469,17 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         # Inventory specification: chosen once for a new product; an existing mapping keeps its own.
         no_mapping = 'CatalogMapping.showSpecification()'
         lookup = '[{{label: "{}", value: ""}}].concat((CatalogMapping.data().lookups?.{} || []).map(x => ({{label: {}, value: String(x.id)}})))'
-        # The specification defaults read the store and the mapping directly: bound to publishDefault(), Appsmith
-        # put one dropdown back to its default when the next one was chosen.
         select('selPubItem', 'Inventory Item', row, 0, 16, visible=no_mapping,
                source=lookup.format('Select inventory item', 'items', 'x.name + " (" + x.code + ")"'),
-               default='String(appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || "")')
+               default='CatalogMapping.publishDefault("item")')
         select('selPubStrain', 'Strain (optional)', row, 16, 32, visible=no_mapping,
                source=lookup.format('(None)', 'strains', 'x.name'),
-               default='String(appsmith.store.catalog_draft_prefill?.strain_id || CatalogMapping.selectedMapping()?.strain_id || "")')
+               default='CatalogMapping.publishDefault("strain")')
         select('selPubStatus', 'Sellable Inventory', row, 32, 48, visible=no_mapping,
                options=[{'label': 'Choose what will be sold', 'value': 'CHOOSE'}] + SPEC_STATUS_OPTIONS,
-               default='appsmith.store.catalog_draft_prefill?.choose_status ? "CHOOSE" : appsmith.store.catalog_draft_prefill?.status || CatalogMapping.selectedMapping()?.lot_status || ""')
+               default='CatalogMapping.publishDefault("status")')
         select('selPubRecipe', 'Recipe (optional)', row, 48, 64, visible=no_mapping,
-               source=lookup.format('(Any)', 'recipes', 'x.name + " (" + x.code + ")"'), default='String(CatalogMapping.selectedMapping()?.recipe_id || "")')
+               source=lookup.format('(Any)', 'recipes', 'x.name + " (" + x.code + ")"'), default='CatalogMapping.publishDefault("recipe")')
         row += 7
 
         field('inpPubTitle', 'Title', row, 6, 0, 30, 'CatalogMapping.publishDefault("title")', new_only)

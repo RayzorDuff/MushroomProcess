@@ -48,6 +48,7 @@ const visibilityRows = [
   },
 ];
 
+let resetHook = null;
 const ctx = {
   appsmith: { store, user: { email: 'op@example.test' } },
   ProductFamilies: { open: () => false, membership: () => null, families: () => [], reload: async () => {},
@@ -56,7 +57,8 @@ const ctx = {
   removeValue: async (k) => { delete store[k]; },
   showAlert: (msg, level) => { alerts.push({ msg, level }); },
   navigateTo: (url, params, target) => { navigated.push({ url, target }); },
-  resetWidget: async () => {},
+  // The module binds its globals once, so a test observes the resets through this hook.
+  resetWidget: async name => resetHook?.(name),
   copyToClipboard: async (value) => { copied.push(value); },
   setInterval: (callback, ms, id) => { intervals[id] = { callback, ms }; },
   clearInterval: (id) => { delete intervals[id]; },
@@ -1214,7 +1216,23 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   ctx.inpPubPrice.text = '';
   await CatalogMapping.refresh(true);
   assert.strictEqual(CatalogMapping.publishDefault('price'), '', 'a cleared field stays cleared');
+  // Every input is cleared at once and before the lists are read: a late reset would erase what was chosen.
+  const events = [], run = ctx.qCatalogAction.run;
+  resetHook = async name => {
+    events.push(`start ${name}`);
+    await Promise.resolve();
+    // As in the page, a reset empties the input before anything reads it again.
+    if (name.startsWith('inpPub') && ctx[name]) ctx[name].text = '';
+    if (name.startsWith('chkPub') && ctx[name]) ctx[name].isChecked = false;
+    events.push(`end ${name}`);
+  };
+  ctx.qCatalogAction.run = async (...args) => { events.push('query'); return run(...args); };
   await CatalogMapping.startNewProduct();
+  resetHook = null;
+  ctx.qCatalogAction.run = run;
+  const resets = events.filter(e => e.startsWith('start ')).length;
+  assert(resets > 15 && events.slice(0, resets).every(e => e.startsWith('start ')), 'the resets run together');
+  assert(events.indexOf('query') >= 2 * resets, 'the form is cleared before the lists are read');
   assert.strictEqual(CatalogMapping.publishDefault('title'), '');
 
   // 25. A family variation is one submission of the same form.
