@@ -984,7 +984,7 @@
       "publishedCollection": {
         "actions": [],
         "archivedActions": [],
-        "body": "export default {\n  // Product families and package-to-order liquid culture specifications (#151, #152, #198).\n  // Data bindings read only the store; every change goes through mp_product_family or mp_lc_admin.\n  open() { return appsmith.store.families_open === true; },\n  families() { return appsmith.store.families_list || []; },\n  family() { return this.families().find(f => f.family_key === appsmith.store.families_key) || null; },\n  familyOptions() {\n    return [{label: 'New product family', value: ''}].concat(\n      this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));\n  },\n  field(name) { const f = this.family(); return f && f[name] ? f[name] : ''; },\n  attributeText() {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  },\n  parseAttributes(text) {\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).map(part => {\n      const [label, unit] = part.split(':').map(x => x.trim());\n      return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};\n    });\n  },\n  parseValues(text) {\n    const family = this.family();\n    const keys = (family ? family.attributes : []).reduce((all, a) => {\n      all[a.label.toLowerCase()] = a.key;\n      return all;\n    }, {});\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).reduce((values, part) => {\n      const at = part.indexOf('=');\n      if (at < 0) throw new Error(`Write each value as Attribute=value; \"${part}\" has no \"=\"`);\n      const name = part.slice(0, at).trim().toLowerCase();\n      if (!keys[name]) throw new Error(`This family has no attribute \"${part.slice(0, at).trim()}\"`);\n      values[keys[name]] = part.slice(at + 1).trim();\n      return values;\n    }, {});\n  },\n  mapping() { return CatalogMapping.selectedMapping() || null; },\n  membership() {\n    const m = this.mapping();\n    if (!m) return null;\n    for (const f of this.families()) {\n      const v = f.variations.find(x => String(x.ecommerce_id) === String(m.ecommerce_id) && !x.retired);\n      if (v) return {family: f, variation: v};\n    }\n    return null;\n  },\n  familyText() {\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  },\n  memberText() {\n    const m = this.mapping();\n    if (!m) return 'Select a saved product in the table above to use it as a variation or a liquid culture listing.';\n    const found = this.membership();\n    return found\n      ? `\"${m.item_name || m.external_sku}\" is the ${found.variation.label} variation of ${found.family.title}. `\n        + 'Create and publish it with Publish & Activate as usual.'\n      : `\"${m.item_name || m.external_sku}\" is not in a family. Choose an approved family and enter its values, `\n        + 'for example \"Weight=5\". Strain is taken from the product.';\n  },\n  spec() {\n    const m = this.mapping();\n    return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;\n  },\n  specValue(name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  },\n  specText() {\n    const s = this.spec();\n    if (!s) {\n      return 'Package-to-order is off for this listing: only packaged Products are counted. Every value below is a '\n        + 'reviewed decision; none has a default. Use only for lawful gourmet or functional cultures.';\n    }\n    const flasks = s.flasks.map(f => `• ${f.lot_code}: ${f.remaining_ml == null ? '?' : f.remaining_ml} ml — `\n      + (f.reason ? `not used (${f.reason})` : `${f.supportable} syringes, ${f.held} held`));\n    return `${s.enabled ? 'Package-to-order is on' : 'Disabled'}. Can package ${s.capacity}; available to sell ${s.available}. `\n      + `Reviewed by ${s.reviewed_by}.\\n` + (flasks.join('\\n') || 'No liquid culture flask of this strain.');\n  },\n  async toggle(open) {\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  },\n  async select(key) { await storeValue('families_key', key || '', false); },\n  async send(query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('families_busy', false, false);\n    }\n  },\n  async saveFamily() {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  },\n  async setState(action) {\n    const f = this.family();\n    if (!f) return showAlert('Choose a product family', 'warning');\n    return this.send(qCatalogFamily, () => ({action, family_key: f.family_key, expected_revision: String(f.revision)}),\n      action === 'approve' ? 'Family approved' : 'Family retired');\n  },\n  async addVariation() {\n    const f = this.family();\n    const m = this.mapping();\n    if (!f || !m) return showAlert('Choose a product family and select a saved product', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'add_variation', family_key: f.family_key,\n      ecommerce_id: String(m.ecommerce_id), values: this.parseValues(inpVariationValues.text)}), 'Variation added');\n  },\n  async retireVariation() {\n    const m = this.mapping();\n    if (!this.membership()) return showAlert('This product is not a variation', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'retire_variation', ecommerce_id: String(m.ecommerce_id)}),\n      'Variation retired');\n  },\n  async saveSpec() {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  },\n  async disableSpec() {\n    const s = this.spec();\n    if (!s) return showAlert('This listing has no specification', 'warning');\n    return this.send(qCatalogLc, () => ({action: 'disable', ecommerce_id: String(s.ecommerce_id),\n      expected_revision: String(s.revision)}), 'Package-to-order disabled. Existing order holds are kept.');\n  },\n}\n",
+        "body": "export default {\n  // Product families and package-to-order liquid culture specifications (#151, #152, #198).\n  // Data bindings read only the store; every change goes through mp_product_family or mp_lc_admin.\n  open() { return appsmith.store.families_open === true; },\n  families() { return appsmith.store.families_list || []; },\n  family() { return this.families().find(f => f.family_key === appsmith.store.families_key) || null; },\n  familyOptions() {\n    return [{label: 'New product family', value: ''}].concat(\n      this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));\n  },\n  field(name) { const f = this.family(); return f && f[name] ? f[name] : ''; },\n  attributeText() {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  },\n  parseAttributes(text) {\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).map(part => {\n      const [label, unit] = part.split(':').map(x => x.trim());\n      return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};\n    });\n  },\n  parseValues(text) {\n    const family = this.family();\n    const keys = (family ? family.attributes : []).reduce((all, a) => {\n      all[a.label.toLowerCase()] = a.key;\n      return all;\n    }, {});\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).reduce((values, part) => {\n      const at = part.indexOf('=');\n      if (at < 0) throw new Error(`Write each value as Attribute=value; \"${part}\" has no \"=\"`);\n      const name = part.slice(0, at).trim().toLowerCase();\n      if (!keys[name]) throw new Error(`This family has no attribute \"${part.slice(0, at).trim()}\"`);\n      values[keys[name]] = part.slice(at + 1).trim();\n      return values;\n    }, {});\n  },\n  mapping() { return CatalogMapping.selectedMapping() || null; },\n  membership() {\n    const m = this.mapping();\n    if (!m) return null;\n    for (const f of this.families()) {\n      const v = f.variations.find(x => String(x.ecommerce_id) === String(m.ecommerce_id) && !x.retired);\n      if (v) return {family: f, variation: v};\n    }\n    return null;\n  },\n  // Saved values arrive after the section opens. Until then the fields stay disabled, because a value\n  // typed early would be replaced by the saved one.\n  loading() { return appsmith.store.families_loading === true; },\n  familyText() {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  },\n  memberText() {\n    const m = this.mapping();\n    if (!m) return 'Select a saved product in the table above to use it as a variation or a liquid culture listing.';\n    const found = this.membership();\n    return found\n      ? `\"${m.item_name || m.external_sku}\" is the ${found.variation.label} variation of ${found.family.title}. `\n        + 'Create and publish it with Publish & Activate as usual.'\n      : `\"${m.item_name || m.external_sku}\" is not in a family. Choose an approved family and enter its values, `\n        + 'for example \"Weight=5\". Strain is taken from the product.';\n  },\n  spec() {\n    const m = this.mapping();\n    return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;\n  },\n  specValue(name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  },\n  specText() {\n    const s = this.spec();\n    if (!s) {\n      return 'Package-to-order is off for this listing: only packaged Products are counted. Every value below is a '\n        + 'reviewed decision; none has a default. Use only for lawful gourmet or functional cultures.';\n    }\n    const flasks = s.flasks.map(f => `• ${f.lot_code}: ${f.remaining_ml == null ? '?' : f.remaining_ml} ml — `\n      + (f.reason ? `not used (${f.reason})` : `${f.supportable} syringes, ${f.held} held`));\n    return `${s.enabled ? 'Package-to-order is on' : 'Disabled'}. Can package ${s.capacity}; available to sell ${s.available}. `\n      + `Reviewed by ${s.reviewed_by}.\\n` + (flasks.join('\\n') || 'No liquid culture flask of this strain.');\n  },\n  async toggle(open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  },\n  async select(key) { await storeValue('families_key', key || '', false); },\n  async send(query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('families_busy', false, false);\n    }\n  },\n  async saveFamily() {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  },\n  async setState(action) {\n    const f = this.family();\n    if (!f) return showAlert('Choose a product family', 'warning');\n    return this.send(qCatalogFamily, () => ({action, family_key: f.family_key, expected_revision: String(f.revision)}),\n      action === 'approve' ? 'Family approved' : 'Family retired');\n  },\n  async addVariation() {\n    const f = this.family();\n    const m = this.mapping();\n    if (!f || !m) return showAlert('Choose a product family and select a saved product', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'add_variation', family_key: f.family_key,\n      ecommerce_id: String(m.ecommerce_id), values: this.parseValues(inpVariationValues.text)}), 'Variation added');\n  },\n  async retireVariation() {\n    const m = this.mapping();\n    if (!this.membership()) return showAlert('This product is not a variation', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'retire_variation', ecommerce_id: String(m.ecommerce_id)}),\n      'Variation retired');\n  },\n  async saveSpec() {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  },\n  async disableSpec() {\n    const s = this.spec();\n    if (!s) return showAlert('This listing has no specification', 'warning');\n    return this.send(qCatalogLc, () => ({action: 'disable', ecommerce_id: String(s.ecommerce_id),\n      expected_revision: String(s.revision)}), 'Package-to-order disabled. Existing order holds are kept.');\n  },\n}\n",
         "name": "ProductFamilies",
         "pageId": "Inventory - Commerce Mapping",
         "pluginId": "js-plugin",
@@ -995,7 +995,7 @@
       "unpublishedCollection": {
         "actions": [],
         "archivedActions": [],
-        "body": "export default {\n  // Product families and package-to-order liquid culture specifications (#151, #152, #198).\n  // Data bindings read only the store; every change goes through mp_product_family or mp_lc_admin.\n  open() { return appsmith.store.families_open === true; },\n  families() { return appsmith.store.families_list || []; },\n  family() { return this.families().find(f => f.family_key === appsmith.store.families_key) || null; },\n  familyOptions() {\n    return [{label: 'New product family', value: ''}].concat(\n      this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));\n  },\n  field(name) { const f = this.family(); return f && f[name] ? f[name] : ''; },\n  attributeText() {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  },\n  parseAttributes(text) {\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).map(part => {\n      const [label, unit] = part.split(':').map(x => x.trim());\n      return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};\n    });\n  },\n  parseValues(text) {\n    const family = this.family();\n    const keys = (family ? family.attributes : []).reduce((all, a) => {\n      all[a.label.toLowerCase()] = a.key;\n      return all;\n    }, {});\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).reduce((values, part) => {\n      const at = part.indexOf('=');\n      if (at < 0) throw new Error(`Write each value as Attribute=value; \"${part}\" has no \"=\"`);\n      const name = part.slice(0, at).trim().toLowerCase();\n      if (!keys[name]) throw new Error(`This family has no attribute \"${part.slice(0, at).trim()}\"`);\n      values[keys[name]] = part.slice(at + 1).trim();\n      return values;\n    }, {});\n  },\n  mapping() { return CatalogMapping.selectedMapping() || null; },\n  membership() {\n    const m = this.mapping();\n    if (!m) return null;\n    for (const f of this.families()) {\n      const v = f.variations.find(x => String(x.ecommerce_id) === String(m.ecommerce_id) && !x.retired);\n      if (v) return {family: f, variation: v};\n    }\n    return null;\n  },\n  familyText() {\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  },\n  memberText() {\n    const m = this.mapping();\n    if (!m) return 'Select a saved product in the table above to use it as a variation or a liquid culture listing.';\n    const found = this.membership();\n    return found\n      ? `\"${m.item_name || m.external_sku}\" is the ${found.variation.label} variation of ${found.family.title}. `\n        + 'Create and publish it with Publish & Activate as usual.'\n      : `\"${m.item_name || m.external_sku}\" is not in a family. Choose an approved family and enter its values, `\n        + 'for example \"Weight=5\". Strain is taken from the product.';\n  },\n  spec() {\n    const m = this.mapping();\n    return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;\n  },\n  specValue(name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  },\n  specText() {\n    const s = this.spec();\n    if (!s) {\n      return 'Package-to-order is off for this listing: only packaged Products are counted. Every value below is a '\n        + 'reviewed decision; none has a default. Use only for lawful gourmet or functional cultures.';\n    }\n    const flasks = s.flasks.map(f => `• ${f.lot_code}: ${f.remaining_ml == null ? '?' : f.remaining_ml} ml — `\n      + (f.reason ? `not used (${f.reason})` : `${f.supportable} syringes, ${f.held} held`));\n    return `${s.enabled ? 'Package-to-order is on' : 'Disabled'}. Can package ${s.capacity}; available to sell ${s.available}. `\n      + `Reviewed by ${s.reviewed_by}.\\n` + (flasks.join('\\n') || 'No liquid culture flask of this strain.');\n  },\n  async toggle(open) {\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  },\n  async select(key) { await storeValue('families_key', key || '', false); },\n  async send(query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('families_busy', false, false);\n    }\n  },\n  async saveFamily() {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  },\n  async setState(action) {\n    const f = this.family();\n    if (!f) return showAlert('Choose a product family', 'warning');\n    return this.send(qCatalogFamily, () => ({action, family_key: f.family_key, expected_revision: String(f.revision)}),\n      action === 'approve' ? 'Family approved' : 'Family retired');\n  },\n  async addVariation() {\n    const f = this.family();\n    const m = this.mapping();\n    if (!f || !m) return showAlert('Choose a product family and select a saved product', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'add_variation', family_key: f.family_key,\n      ecommerce_id: String(m.ecommerce_id), values: this.parseValues(inpVariationValues.text)}), 'Variation added');\n  },\n  async retireVariation() {\n    const m = this.mapping();\n    if (!this.membership()) return showAlert('This product is not a variation', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'retire_variation', ecommerce_id: String(m.ecommerce_id)}),\n      'Variation retired');\n  },\n  async saveSpec() {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  },\n  async disableSpec() {\n    const s = this.spec();\n    if (!s) return showAlert('This listing has no specification', 'warning');\n    return this.send(qCatalogLc, () => ({action: 'disable', ecommerce_id: String(s.ecommerce_id),\n      expected_revision: String(s.revision)}), 'Package-to-order disabled. Existing order holds are kept.');\n  },\n}\n",
+        "body": "export default {\n  // Product families and package-to-order liquid culture specifications (#151, #152, #198).\n  // Data bindings read only the store; every change goes through mp_product_family or mp_lc_admin.\n  open() { return appsmith.store.families_open === true; },\n  families() { return appsmith.store.families_list || []; },\n  family() { return this.families().find(f => f.family_key === appsmith.store.families_key) || null; },\n  familyOptions() {\n    return [{label: 'New product family', value: ''}].concat(\n      this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));\n  },\n  field(name) { const f = this.family(); return f && f[name] ? f[name] : ''; },\n  attributeText() {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  },\n  parseAttributes(text) {\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).map(part => {\n      const [label, unit] = part.split(':').map(x => x.trim());\n      return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};\n    });\n  },\n  parseValues(text) {\n    const family = this.family();\n    const keys = (family ? family.attributes : []).reduce((all, a) => {\n      all[a.label.toLowerCase()] = a.key;\n      return all;\n    }, {});\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).reduce((values, part) => {\n      const at = part.indexOf('=');\n      if (at < 0) throw new Error(`Write each value as Attribute=value; \"${part}\" has no \"=\"`);\n      const name = part.slice(0, at).trim().toLowerCase();\n      if (!keys[name]) throw new Error(`This family has no attribute \"${part.slice(0, at).trim()}\"`);\n      values[keys[name]] = part.slice(at + 1).trim();\n      return values;\n    }, {});\n  },\n  mapping() { return CatalogMapping.selectedMapping() || null; },\n  membership() {\n    const m = this.mapping();\n    if (!m) return null;\n    for (const f of this.families()) {\n      const v = f.variations.find(x => String(x.ecommerce_id) === String(m.ecommerce_id) && !x.retired);\n      if (v) return {family: f, variation: v};\n    }\n    return null;\n  },\n  // Saved values arrive after the section opens. Until then the fields stay disabled, because a value\n  // typed early would be replaced by the saved one.\n  loading() { return appsmith.store.families_loading === true; },\n  familyText() {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  },\n  memberText() {\n    const m = this.mapping();\n    if (!m) return 'Select a saved product in the table above to use it as a variation or a liquid culture listing.';\n    const found = this.membership();\n    return found\n      ? `\"${m.item_name || m.external_sku}\" is the ${found.variation.label} variation of ${found.family.title}. `\n        + 'Create and publish it with Publish & Activate as usual.'\n      : `\"${m.item_name || m.external_sku}\" is not in a family. Choose an approved family and enter its values, `\n        + 'for example \"Weight=5\". Strain is taken from the product.';\n  },\n  spec() {\n    const m = this.mapping();\n    return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;\n  },\n  specValue(name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  },\n  specText() {\n    const s = this.spec();\n    if (!s) {\n      return 'Package-to-order is off for this listing: only packaged Products are counted. Every value below is a '\n        + 'reviewed decision; none has a default. Use only for lawful gourmet or functional cultures.';\n    }\n    const flasks = s.flasks.map(f => `• ${f.lot_code}: ${f.remaining_ml == null ? '?' : f.remaining_ml} ml — `\n      + (f.reason ? `not used (${f.reason})` : `${f.supportable} syringes, ${f.held} held`));\n    return `${s.enabled ? 'Package-to-order is on' : 'Disabled'}. Can package ${s.capacity}; available to sell ${s.available}. `\n      + `Reviewed by ${s.reviewed_by}.\\n` + (flasks.join('\\n') || 'No liquid culture flask of this strain.');\n  },\n  async toggle(open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  },\n  async select(key) { await storeValue('families_key', key || '', false); },\n  async send(query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('families_busy', false, false);\n    }\n  },\n  async saveFamily() {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  },\n  async setState(action) {\n    const f = this.family();\n    if (!f) return showAlert('Choose a product family', 'warning');\n    return this.send(qCatalogFamily, () => ({action, family_key: f.family_key, expected_revision: String(f.revision)}),\n      action === 'approve' ? 'Family approved' : 'Family retired');\n  },\n  async addVariation() {\n    const f = this.family();\n    const m = this.mapping();\n    if (!f || !m) return showAlert('Choose a product family and select a saved product', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'add_variation', family_key: f.family_key,\n      ecommerce_id: String(m.ecommerce_id), values: this.parseValues(inpVariationValues.text)}), 'Variation added');\n  },\n  async retireVariation() {\n    const m = this.mapping();\n    if (!this.membership()) return showAlert('This product is not a variation', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'retire_variation', ecommerce_id: String(m.ecommerce_id)}),\n      'Variation retired');\n  },\n  async saveSpec() {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  },\n  async disableSpec() {\n    const s = this.spec();\n    if (!s) return showAlert('This listing has no specification', 'warning');\n    return this.send(qCatalogLc, () => ({action: 'disable', ecommerce_id: String(s.ecommerce_id),\n      expected_revision: String(s.revision)}), 'Package-to-order disabled. Existing order holds are kept.');\n  },\n}\n",
         "name": "ProductFamilies",
         "pageId": "Inventory - Commerce Mapping",
         "pluginId": "js-plugin",
@@ -110974,7 +110974,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "function () {\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  }",
+          "body": "function () {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -111002,7 +111002,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function () {\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  }"
+          "function () {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  }"
         ],
         "messages": [],
         "name": "familyText",
@@ -111014,7 +111014,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "function () {\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  }",
+          "body": "function () {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -111042,7 +111042,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function () {\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  }"
+          "function () {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  }"
         ],
         "messages": [],
         "name": "familyText",
@@ -111417,7 +111417,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "async function (open) {\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  }",
+          "body": "async function (open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -111449,7 +111449,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (open) {\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  }"
+          "async function (open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  }"
         ],
         "messages": [],
         "name": "toggle",
@@ -111461,7 +111461,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "async function (open) {\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  }",
+          "body": "async function (open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -111493,7 +111493,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (open) {\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  }"
+          "async function (open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  }"
         ],
         "messages": [],
         "name": "toggle",
@@ -111607,7 +111607,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "async function () {\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  }",
+          "body": "async function () {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -111635,7 +111635,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function () {\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  }"
+          "async function () {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  }"
         ],
         "messages": [],
         "name": "load",
@@ -111647,7 +111647,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "async function () {\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  }",
+          "body": "async function () {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -111675,7 +111675,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function () {\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  }"
+          "async function () {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  }"
         ],
         "messages": [],
         "name": "load",
@@ -113840,6 +113840,93 @@
         "messages": [],
         "name": "recordLoss",
         "pageId": "Fulfillment - LC Preparation",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "23127c3c9bbe2cf0caefe0e6_491f9f4a-1e6b-57de-9456-f4fb390a0d65",
+      "id": "Inventory - Commerce Mapping_ProductFamilies.loading",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () { return appsmith.store.families_loading === true; }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Inventory - Commerce Mapping_ProductFamilies",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "ProductFamilies.loading",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () { return appsmith.store.families_loading === true; }"
+        ],
+        "messages": [],
+        "name": "loading",
+        "pageId": "Inventory - Commerce Mapping",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () { return appsmith.store.families_loading === true; }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Inventory - Commerce Mapping_ProductFamilies",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "ProductFamilies.loading",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () { return appsmith.store.families_loading === true; }"
+        ],
+        "messages": [],
+        "name": "loading",
+        "pageId": "Inventory - Commerce Mapping",
         "policyMap": {},
         "runBehaviour": "MANUAL",
         "userPermissions": [],
@@ -321985,12 +322072,18 @@
                     },
                     {
                       "key": "sourceData"
+                    },
+                    {
+                      "key": "isDisabled"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
                     {
                       "key": "sourceData"
+                    },
+                    {
+                      "key": "isDisabled"
                     },
                     {
                       "key": "isVisible"
@@ -322001,7 +322094,7 @@
                       "key": "onOptionChange"
                     }
                   ],
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isFilterable": true,
                   "isLoading": false,
                   "isRequired": false,
@@ -322122,11 +322215,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -322135,7 +322234,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -322194,11 +322293,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -322207,7 +322312,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -322269,6 +322374,9 @@
                     },
                     {
                       "key": "sourceData"
+                    },
+                    {
+                      "key": "isDisabled"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -322277,11 +322385,14 @@
                       "key": "sourceData"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicTriggerPathList": [],
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isFilterable": true,
                   "isLoading": false,
                   "isRequired": false,
@@ -322341,11 +322452,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -322354,7 +322471,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -322413,11 +322530,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -322426,7 +322549,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -322505,7 +322628,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "c4d8ec10e7",
@@ -322575,7 +322698,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "9a7cd74e3b",
@@ -322645,7 +322768,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "c3eb037659",
@@ -322753,11 +322876,17 @@
                       "key": "borderRadius"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -322766,7 +322895,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -322845,7 +322974,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "d2a67b8ec6",
@@ -322915,7 +323044,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "d4af75c0cc",
@@ -323026,11 +323155,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -323039,7 +323174,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -323098,11 +323233,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -323111,7 +323252,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -323170,11 +323311,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -323183,7 +323330,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -323242,11 +323389,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -323255,7 +323408,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -323314,11 +323467,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -323327,7 +323486,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -323386,11 +323545,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -323399,7 +323564,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -323461,6 +323626,9 @@
                     },
                     {
                       "key": "sourceData"
+                    },
+                    {
+                      "key": "isDisabled"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -323469,11 +323637,14 @@
                       "key": "sourceData"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicTriggerPathList": [],
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isFilterable": true,
                   "isLoading": false,
                   "isRequired": false,
@@ -323533,11 +323704,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -323546,7 +323723,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -323681,7 +323858,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "e8f8a41fe2",
@@ -323751,7 +323928,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "948ae9ace4",
@@ -340543,12 +340720,18 @@
                     },
                     {
                       "key": "sourceData"
+                    },
+                    {
+                      "key": "isDisabled"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
                     {
                       "key": "sourceData"
+                    },
+                    {
+                      "key": "isDisabled"
                     },
                     {
                       "key": "isVisible"
@@ -340559,7 +340742,7 @@
                       "key": "onOptionChange"
                     }
                   ],
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isFilterable": true,
                   "isLoading": false,
                   "isRequired": false,
@@ -340680,11 +340863,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -340693,7 +340882,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -340752,11 +340941,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -340765,7 +340960,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -340827,6 +341022,9 @@
                     },
                     {
                       "key": "sourceData"
+                    },
+                    {
+                      "key": "isDisabled"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -340835,11 +341033,14 @@
                       "key": "sourceData"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicTriggerPathList": [],
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isFilterable": true,
                   "isLoading": false,
                   "isRequired": false,
@@ -340899,11 +341100,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -340912,7 +341119,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -340971,11 +341178,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -340984,7 +341197,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -341063,7 +341276,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "c4d8ec10e7",
@@ -341133,7 +341346,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "9a7cd74e3b",
@@ -341203,7 +341416,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "c3eb037659",
@@ -341311,11 +341524,17 @@
                       "key": "borderRadius"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -341324,7 +341543,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -341403,7 +341622,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "d2a67b8ec6",
@@ -341473,7 +341692,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "d4af75c0cc",
@@ -341584,11 +341803,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -341597,7 +341822,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -341656,11 +341881,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -341669,7 +341900,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -341728,11 +341959,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -341741,7 +341978,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -341800,11 +342037,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -341813,7 +342056,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -341872,11 +342115,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -341885,7 +342134,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -341944,11 +342193,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -341957,7 +342212,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -342019,6 +342274,9 @@
                     },
                     {
                       "key": "sourceData"
+                    },
+                    {
+                      "key": "isDisabled"
                     }
                   ],
                   "dynamicHeight": "FIXED",
@@ -342027,11 +342285,14 @@
                       "key": "sourceData"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicTriggerPathList": [],
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isFilterable": true,
                   "isLoading": false,
                   "isRequired": false,
@@ -342091,11 +342352,17 @@
                       "key": "defaultText"
                     },
                     {
+                      "key": "isDisabled"
+                    },
+                    {
                       "key": "isVisible"
                     }
                   ],
                   "dynamicHeight": "FIXED",
                   "dynamicPropertyPathList": [
+                    {
+                      "key": "isDisabled"
+                    },
                     {
                       "key": "isVisible"
                     }
@@ -342104,7 +342371,7 @@
                   "errorMessage": "",
                   "iconAlign": "left",
                   "inputType": "TEXT",
-                  "isDisabled": false,
+                  "isDisabled": "{{ appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isRequired": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
@@ -342239,7 +342506,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "e8f8a41fe2",
@@ -342309,7 +342576,7 @@
                     }
                   ],
                   "isDefaultClickDisabled": true,
-                  "isDisabled": "{{ appsmith.store.families_busy === true }}",
+                  "isDisabled": "{{ appsmith.store.families_busy === true || appsmith.store.families_loading === true }}",
                   "isLoading": false,
                   "isVisible": "{{ CatalogMapping.adminView() && ProductFamilies.open() }}",
                   "key": "948ae9ace4",

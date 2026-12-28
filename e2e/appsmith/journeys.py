@@ -57,6 +57,11 @@ class App:
         self.page.goto(f'{self.origin}/applications/{self.state["application"]}/pages/{self.state["pages"][name]}')
         title = 'txtCatalogTitle' if name == PAGE_MAPPING else 'txtLcTitle'
         expect(self.w(title)).to_be_visible(timeout=120_000)
+        if name == PAGE_MAPPING:
+            # Appsmith drops clicks made while the page is still loading; wait for the list and banner.
+            expect(self.w('tblCatalogMappings').locator('.tbody .tr').filter(has_text='E2E').first)\
+                .to_be_visible(timeout=120_000)
+            expect(self.w('txtCatalogSummary')).not_to_contain_text('Loading', timeout=120_000)
 
     def w(self, name):
         return self.page.locator(f'[data-widgetname-cy="{name}"]')
@@ -72,7 +77,16 @@ class App:
     def click(self, name):
         button = self.w(name).locator('button').first
         expect(button).to_be_enabled(timeout=TIMEOUT)
-        button.click()
+        try:
+            button.click(timeout=TIMEOUT)
+        except Exception as error:
+            # Name what is on top of the button: Playwright's own message shows only a generated class.
+            hit = button.evaluate('''b => { const r = b.getBoundingClientRect();
+                const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return {button: b.outerHTML.slice(0, 300), pointerEvents: getComputedStyle(b).pointerEvents,
+                        rect: [r.x, r.y, r.width, r.height], top: top && top.outerHTML.slice(0, 300),
+                        widget: top && top.closest('[data-widgetname-cy]')?.dataset.widgetnameCy}; }''')
+            raise AssertionError(f'{name} could not be clicked: {hit}') from error
 
     def fill(self, name, value):
         field = self.w(name).locator('input, textarea').first
@@ -121,7 +135,11 @@ def authorization(ctx):
     for role in ('anonymous', 'outsider'):
         app = ctx.app(None if role == 'anonymous' else role)
         app.page.goto(f'{app.origin}/applications/{app.state["application"]}/pages/{app.state["pages"][PAGE_MAPPING]}')
-        app.page.wait_for_load_state('networkidle')
+        if role is None:
+            expect(app.page).to_have_url(re.compile('/user/login'), timeout=TIMEOUT)
+        else:
+            # Appsmith keeps polling, so the network never goes idle; give a permitted page time to render.
+            app.page.wait_for_timeout(15_000)
         app.shot(role)
         assert app.w('txtCatalogTitle').count() == 0 and app.w('tblCatalogMappings').count() == 0, f'{role} saw the page'
         status = app.page.request.get(f'{app.origin}/api/v1/pages?applicationId={app.state["application"]}&mode=PUBLISHED')
@@ -265,8 +283,7 @@ def publish_errors(ctx):
     app.row('tblCatalogMappings', 'Reishi', '2.5')
     before = db.one('SELECT count(*) FROM public.mp_catalog_publish_authorizations')
     app.text('txtPubIssue', 'Still needed')
-    app.click('btnPublishActivate')
-    app.message(re.compile('Still needed'))
+    expect(app.w('btnPublishActivate').locator('button')).to_be_disabled()
     assert db.one('SELECT count(*) FROM public.mp_catalog_publish_authorizations') == before
     app.shot('actionable')
 

@@ -912,18 +912,21 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                         onTextChanged='', onSubmit='', **props)
             if default:
                 bind_js(widget, 'defaultText', default)
+            bind_js(widget, 'isDisabled', 'appsmith.store.families_loading === true')
             return section(widget)
 
         def choice(name, label, height, left, right, options, default):
             widget = mk('select', name, row, height, left, right, label=label, labelText=label, onOptionChange='')
             bind_js(widget, 'sourceData', options)
             bind_js(widget, 'defaultOptionValue', default)
+            bind_js(widget, 'isDisabled', 'appsmith.store.families_loading === true')
             return section(widget)
 
         def act(name, label, call, left, right):
             widget = mk('button', name, row, 5, left, right, text=label)
             bind_js(widget, 'onClick', f'ProductFamilies.{call}', 'dynamicTriggerPathList')
-            bind_js(widget, 'isDisabled', 'appsmith.store.families_busy === true')
+            bind_js(widget, 'isDisabled',
+                    'appsmith.store.families_busy === true || appsmith.store.families_loading === true')
             return section(widget)
 
         def words(name, expression, height):

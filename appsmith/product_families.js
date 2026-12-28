@@ -44,7 +44,11 @@ export default {
     }
     return null;
   },
+  // Saved values arrive after the section opens. Until then the fields stay disabled, because a value
+  // typed early would be replaced by the saved one.
+  loading() { return appsmith.store.families_loading === true; },
   familyText() {
+    if (this.loading()) return 'Loading product families and culture specifications…';
     const f = this.family();
     if (!f) {
       return 'A family groups separate store listings as options of one product page. It holds no stock. '
@@ -87,6 +91,7 @@ export default {
       + `Reviewed by ${s.reviewed_by}.\n` + (flasks.join('\n') || 'No liquid culture flask of this strain.');
   },
   async toggle(open) {
+    if (open === true) await storeValue('families_loading', true, false);
     await storeValue('families_open', open === true, false);
     if (open) await this.load();
   },
@@ -96,6 +101,7 @@ export default {
     return typeof value === 'string' ? JSON.parse(value) : value || {};
   },
   async load() {
+    await storeValue('families_loading', true, false);
     try {
       const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));
       await storeValue('families_list', families.families || [], false);
@@ -103,6 +109,8 @@ export default {
       await storeValue('families_specs', specs.specs || [], false);
     } catch (error) {
       showAlert(error.message || String(error), 'error');
+    } finally {
+      await storeValue('families_loading', false, false);
     }
   },
   async select(key) { await storeValue('families_key', key || '', false); },
