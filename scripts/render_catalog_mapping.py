@@ -15,6 +15,7 @@ PAGE_NAME = 'Inventory - Commerce Mapping'
 PAGE_SLUG = 'inventory-commerce-mapping'
 DATASOURCE_NAME = 'mushroomprocess-catalog'
 COLLECTION_NAME = 'CatalogMapping'
+FAMILY_COLLECTION_NAME = 'ProductFamilies'
 PAGE_STATES = ('unpublishedPage', 'publishedPage')
 
 MAPPING_COLUMNS = {
@@ -155,6 +156,12 @@ def ensure_queries(app):
          False),
         ('qCatalogVisibility',
          "SELECT public.mp_catalog_visibility(CAST({{ this.params.payload }} AS jsonb) || jsonb_build_object('operator', CAST({{ String(appsmith.user.email || appsmith.user.name || '') }} AS text))) AS result;",
+         False),
+        ('qCatalogFamily',
+         "SELECT public.mp_product_family(CAST({{ this.params.payload }} AS jsonb) || jsonb_build_object('operator', CAST({{ String(appsmith.user.email || appsmith.user.name || '') }} AS text))) AS result;",
+         False),
+        ('qCatalogLc',
+         "SELECT public.mp_lc_admin(CAST({{ this.params.payload }} AS jsonb) || jsonb_build_object('operator', CAST({{ String(appsmith.user.email || appsmith.user.name || '') }} AS text))) AS result;",
          False),
     ]
     for name, body, auto_load in specs:
@@ -891,6 +898,99 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             elif 'CatalogMapping.adminView()' not in shown:
                 show_when(widget, f'{admin} && ({shown.strip()[2:-2].strip()})')
 
+        # Product families and package-to-order culture (#151, #152). Parent-level settings live here; each
+        # variation is still one product above, created and published with Publish & Activate.
+        shown = 'ProductFamilies.open()'
+
+        def section(widget):
+            show_when(widget, f'{admin} && {shown}')
+            widgets.append(widget)
+            return widget
+
+        locked = 'appsmith.store.families_busy === true || appsmith.store.families_loading === true'
+
+        def field(name, label, height, left, right, default=None, **props):
+            widget = mk('input', name, row, height, left, right, label=label, labelText=label, defaultText='',
+                        onTextChanged='', onSubmit='', **props)
+            if default:
+                bind_js(widget, 'defaultText', default)
+            bind_js(widget, 'isDisabled', locked)
+            return section(widget)
+
+        def choice(name, label, height, left, right, options, default):
+            widget = mk('select', name, row, height, left, right, label=label, labelText=label, onOptionChange='')
+            bind_js(widget, 'sourceData', options)
+            bind_js(widget, 'defaultOptionValue', default)
+            bind_js(widget, 'isDisabled', locked)
+            return section(widget)
+
+        def act(name, label, call, left, right):
+            widget = mk('button', name, row, 5, left, right, text=label)
+            bind_js(widget, 'onClick', f'ProductFamilies.{call}', 'dynamicTriggerPathList')
+            bind_js(widget, 'isDisabled', locked)
+            return section(widget)
+
+        def words(name, expression, height):
+            widget = mk('text', name, row, height, 0, 64, overflow='SCROLL')
+            bind_js(widget, 'text', expression)
+            return section(widget)
+
+        toggle = mk('checkbox', 'chkShowFamilies', row, 5, 0, 30, label='Product Families & Liquid Culture')
+        bind_js(toggle, 'defaultCheckedState', 'ProductFamilies.open()')
+        bind_js(toggle, 'onCheckChange', 'ProductFamilies.toggle(chkShowFamilies.isChecked)', 'dynamicTriggerPathList')
+        show_when(toggle, admin)
+        widgets.append(toggle)
+        row += 6
+        family = choice('selFamily', 'Product family', 7, 0, 32, 'ProductFamilies.familyOptions()',
+                        'appsmith.store.families_key || ""')
+        bind_js(family, 'onOptionChange', 'ProductFamilies.select(selFamily.selectedOptionValue)',
+                'dynamicTriggerPathList')
+        row += 8
+        words('txtFamilyStatus', 'ProductFamilies.familyText()', 12)
+        row += 13
+        field('inpFamilyTitle', 'Family page title', 7, 0, 24, 'ProductFamilies.field("title")')
+        field('inpFamilyAttributes', 'Variation attributes', 7, 24, 48, 'ProductFamilies.attributeText()')
+        choice('selFamilyVisibility', 'Storefront visibility', 7, 48, 64,
+               json.dumps(VISIBILITY_OPTIONS[1:]), 'ProductFamilies.field("catalog_visibility") || "hidden"')
+        row += 8
+        field('inpFamilyShort', 'Short description', 7, 0, 24, 'ProductFamilies.field("short_description")')
+        field('inpFamilyFull', 'Full description', 7, 24, 64, 'ProductFamilies.field("full_description")')
+        row += 8
+        act('btnFamilySave', 'Save Family', 'saveFamily()', 0, 14)
+        act('btnFamilyApprove', 'Approve Family', 'setState("approve")', 14, 28)
+        act('btnFamilyRetire', 'Retire Family', 'setState("retire")', 28, 42)
+        row += 7
+        words('txtFamilyMember', 'ProductFamilies.memberText()', 6)
+        row += 7
+        field('inpVariationValues', 'Variation values (Attribute=value; ...)', 7, 0, 30)
+        act('btnFamilyAddVariation', 'Add Selected Product as Variation', 'addVariation()', 30, 50)
+        act('btnFamilyRetireVariation', 'Retire Variation', 'retireVariation()', 50, 64)
+        row += 8
+        words('txtLcStatus', 'ProductFamilies.specText()', 12)
+        row += 13
+        for name, label, key, left, right in (
+                ('inpLcSyringe', 'Syringe volume (ml)', 'syringe_ml', 0, 13),
+                ('inpLcLoss', 'Loss per syringe (ml)', 'loss_ml', 13, 26),
+                ('inpLcResidual', 'Dead volume per flask (ml)', 'residual_ml', 26, 39),
+                ('inpLcReserve', 'Cultivation reserve per flask (ml)', 'reserve_ml', 39, 52),
+                ('inpLcShelf', 'Shelf life (days)', 'shelf_life_days', 52, 64)):
+            field(name, label, 7, left, right, f'ProductFamilies.specValue("{key}")')
+        row += 8
+        field('inpLcStages', 'Usable flask stages (FullyColonized, Fridge, ColdShock)', 7, 0, 28,
+              'ProductFamilies.specValue("flask_stages")')
+        choice('selLcCategory', 'Lawful culture category', 7, 28, 44,
+               json.dumps([{'label': 'Choose', 'value': ''}, {'label': 'Gourmet', 'value': 'gourmet'},
+                           {'label': 'Functional', 'value': 'functional'}]),
+               'ProductFamilies.specValue("eligibility_category")')
+        field('inpLcNote', 'Eligibility review note', 7, 44, 64, 'ProductFamilies.specValue("eligibility_note")')
+        row += 8
+        confirm = mk('checkbox', 'chkLcEligibility', row, 5, 0, 40, defaultCheckedState=False, onCheckChange='',
+                     label='I confirm this is a lawful gourmet or functional culture approved for sale')
+        section(confirm)
+        act('btnLcSave', 'Save Specification', 'saveSpec()', 40, 52)
+        act('btnLcDisable', 'Disable Package-to-Order', 'disableSpec()', 52, 64)
+        row += 7
+
         def spacer(name, top):
             widget = mk('text', name, top, 1, 0, 64, text='')
             widget['rootedopsSpacer'] = True
@@ -909,6 +1009,7 @@ def render_catalog_mapping(original):
     page_obj = ensure_page_shell(app)
     ensure_queries(app)
     update_collection(app, PAGE_NAME, COLLECTION_NAME, 'catalog_mapping.js')
+    update_collection(app, PAGE_NAME, FAMILY_COLLECTION_NAME, 'product_families.js')
     pages = {p['unpublishedPage']['name']: p for p in app['pageList']}
     prep_root = pages['Shipment Preparation']['unpublishedPage']['layouts'][0]['dsl']
     nav_widget = named(pages['Fulfillment']['unpublishedPage']['layouts'][0]['dsl']['children'], 'navMainNavigation')

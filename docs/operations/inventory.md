@@ -35,3 +35,41 @@ Until finalization, the session's scan list is a proposed comparison, not commit
 Prefer a supported action that records the reason and event. Returns from commerce and destructive unassignment are not generic reconciliation shortcuts. An unlike-item order substitution needs separate audited mapping/accounting review. Product reuse for cultivation is constrained to eligible categories and creates a new linked Lot; see [cultivation](cultivation.md#inoculate-and-propagate).
 
 When numbers differ, separate gross physical units, reserved/allocated units, provider-published availability and shipped/consumed inventory. They answer different questions. Ask an administrator to inspect [commerce contracts](../engineering/specifications/commerce.md) rather than overwriting storefront quantity or resetting a publication baseline.
+
+## Product families (variable products)
+
+A family is one store page with choices, such as strain or weight. Each choice is an ordinary catalog record with
+its own ERPNext Item, price, tax classification and stock. The family holds no stock.
+
+In **Inventory & Commerce Mapping**, turn on **Advanced Administration**, then **Product Families & Liquid Culture**.
+
+1. Enter the family key, title, descriptions, visibility and attributes, for example `Strain; Weight:lb`. Choose
+   **Save Family**, then **Approve Family**.
+2. For each combination you actually sell, select its saved catalog record, enter the values the record does not
+   already carry (for example `Weight=5`) and choose **Add Selected Product as Variation**. Combinations you do not
+   add are not offered.
+3. Publish each variation with **Publish & Activate Product**. The first one creates the family page.
+
+An approved variation without stock stays on the page as out of stock. **Retire Variation** disables it and keeps
+its history. Option names cannot change once a variation uses them.
+
+## Culture syringes packaged to order
+
+Only for approved lawful gourmet and functional mushroom liquid cultures. Before saving a specification, check the
+product, the eligibility rules that apply to the sales channel, and that the flask volumes recorded here match what
+is physically on the shelf. Nothing has a default value.
+
+On a saved syringe record (blank lifecycle status, with a strain), enter the syringe volume, loss per syringe, dead
+volume per flask, protected reserve per flask, shelf life, accepted flask stages, category and a review note, confirm
+eligibility and save. Availability is then the number of whole syringes each eligible flask can still give, plus any
+finished syringes, minus open orders. Disabling the specification stops new availability and keeps existing holds.
+
+### Preparing an order
+
+Open **Culture Preparation**, choose the order line, the held flask, the number of syringes and where to store them,
+then choose **Prepare Syringes**. This draws the volume, creates the syringe Products and earmarks them for that
+line. Continue with the usual fulfillment pages. If the page cannot confirm the result, repeat the same action; it
+will not draw twice.
+
+If a flask is contaminated or short, record it with **Record Loss**. The order then shows a shortage and availability
+falls at once; no other strain is substituted.

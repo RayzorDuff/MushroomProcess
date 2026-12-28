@@ -342,7 +342,7 @@ grant replay. Apply it with `bash scripts/deploy_latest_migrations.sh --dry-run`
 `114_cash_collection.sql` requires `111_cash_deferral_shipping_methods`. It adds the cash given, the change and optional
 evidence of an earlier day to the cash receipts, an append-only record of every posting attempt
 (`public.mp_commerce_cash_events`), and the functions behind the cash dialog. Receipts, amounts and dates that exist stay as they
-are; a receipt that waits for ERPNext keeps waiting and is posted with its own ID. It needs neither 112 nor 113.
+are; a receipt that waits for ERPNext keeps waiting and is posted with its own ID. It needs neither 115 nor 116.
 
 Roles that already take orders in, assign inventory or use the shipping actions receive the new functions from the migration.
 If you create such a login later, run the file again; it can be repeated. Install the migration, then import the matching
@@ -385,3 +385,26 @@ Rollback scripts under `schema/pgsql/rollback/` have individual guards and depen
 See [application maintenance](operations/application-maintenance.md) for import safeguards and [release records](../releases/README.md) for original historical notes and retained rollback metadata.
 
 The immediate pre-1.3.0 v1.2.9 notes are preserved with the other eight incremental phases in the [1.2.x archive](../releases/archive/1.2.x/README.md). Its index retains original paths, source revision, checksums and rollback context. Archival changes navigation only; it does not remove rollback evidence or authorize replaying those historical instructions.
+
+### Product families and culture syringes (115, 116)
+
+`115_product_families.sql` requires 106. `116_lc_package_to_order.sql` requires 115. Both are additive: they create
+no family, specification, Product or quantity, and change no existing mapping, price or order.
+
+1. Back up, then pause catalog processing, order intake and the stock publisher.
+2. Apply 115, then 116 (`scripts/deploy_latest_migrations.sh` discovers both).
+   Changing product families or culture specifications needs the `settings.write` permission. A database owner
+   grants it per operator with `SELECT public.mp_setting_grant_admin('<Appsmith user email>');` (revoke with
+   `mp_setting_revoke_admin`). Until one operator holds it, nobody can change them. Packaging and fulfillment
+   do not need it.
+3. Re-run the role files with the installed role names: `schema/pgsql/operations/074_catalog_provision.sql`
+   and `schema/pgsql/ops/commerce_role_grants.sql`.
+4. Install the matching RootedOps release (worker, ERPNext commerce app and WordPress plugin).
+5. Import the Appsmith export, check the datasources, and reload **Inventory & Commerce Mapping** and
+   **Culture Preparation** read-only before resuming the paused writers.
+
+Rollback: first set any published family parent to Private in WooCommerce, because the earlier RootedOps release
+cannot publish stock to variations created by this one. Disable culture specifications, then restore the previous
+Appsmith export and RootedOps release. The tables can stay. `schema/pgsql/rollback/116_lc_package_to_order.sql`
+and `115_product_families.sql` (in that order) remove them only while no flask hold, preparation record or
+storefront variation exists.

@@ -827,6 +827,27 @@
       ]
     },
     {
+      "id": "115_product_families",
+      "kind": "migration",
+      "path": "schema/pgsql/115_product_families.sql",
+      "sha256": "5d3fb7fbfbaba00692985b2e4fcbfd535b0738e324824a6f00f98a1bbc38321f",
+      "released": false,
+      "requires": [
+        "106_catalog_storefront_details",
+        "108_application_settings"
+      ]
+    },
+    {
+      "id": "116_lc_package_to_order",
+      "kind": "migration",
+      "path": "schema/pgsql/116_lc_package_to_order.sql",
+      "sha256": "51ceca75566de3103fb4aa52be837c588307a0ac5045e9a5fa93a41196099b8e",
+      "released": false,
+      "requires": [
+        "115_product_families"
+      ]
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/100_load.sql",

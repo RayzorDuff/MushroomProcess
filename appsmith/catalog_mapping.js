@@ -412,6 +412,8 @@ export default {
     if (!state?.running) return clearInterval('catalogAutoRefresh');
     if (Date.now() >= state.until) return this.stopAutoRefresh(true);
     if (appsmith.store.catalog_busy || appsmith.store.catalog_list_loading) return undefined;
+    // A refresh resets the family and culture specification inputs, so it waits while that section is open.
+    if (this.adminView() && appsmith.store.families_open === true) return undefined;
     try { await this.refresh(true); } catch (_) { /* the list error is shown on the page */ }
     if (!this.outstandingRequests().length) await this.stopAutoRefresh(false);
     return undefined;

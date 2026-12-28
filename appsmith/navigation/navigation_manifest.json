@@ -134,6 +134,14 @@
           "enabled": true
         },
         {
+          "label": "Culture Preparation",
+          "page": "Fulfillment - LC Preparation",
+          "slug": "fulfillment-lc-preparation",
+          "order": 45,
+          "enabled": true,
+          "issue": 153
+        },
+        {
           "label": "Reconcile",
           "page": "Inventory - Reconcile",
           "slug": "inventory-reconcile",
