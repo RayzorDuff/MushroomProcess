@@ -1011,7 +1011,7 @@
       "publishedCollection": {
         "actions": [],
         "archivedActions": [],
-        "body": "export default {\n  // Package-to-order syringe preparation (#153). All rules are enforced by mp_lc_fulfillment.\n  lines() { return appsmith.store.lc_lines || []; },\n  rows() {\n    return this.lines().map(l => ({\n      key: `${l.external_order_id}/${l.line_id}`, order: l.external_order_id, product: l.name,\n      species: l.species_strain, status: l.status, confirmed: l.confirmed ? 'Yes' : 'No',\n      ordered: l.ordered, to_prepare: l.to_prepare, in_stock: l.finished_in_stock, shortage: l.shortage,\n    }));\n  },\n  line() { return this.lines().find(l => `${l.external_order_id}/${l.line_id}` === appsmith.store.lc_key) || null; },\n  flaskOptions() {\n    const l = this.line();\n    return l ? l.flasks.filter(f => !f.problem || f.held_for_line > 0).map(f => ({\n      label: `${f.lot_code} — ${f.remaining_ml} ml — ${f.held_for_line} held for this line`, value: f.lot_code})) : [];\n  },\n  defaultFlask() {\n    const l = this.line();\n    const held = l ? l.flasks.find(f => f.held_for_line > 0 && !f.problem) : null;\n    return held ? held.lot_code : '';\n  },\n  detail() {\n    const l = this.line();\n    if (!l) return 'Select an order line. Packaging creates real Products for that line; then assign and pack them on Fulfillment.';\n    const units = l.prepared_units.map(u => `${u.product_code} (use by ${u.use_by})`).join(', ');\n    const problems = l.flasks.filter(f => f.problem).map(f => `${f.lot_code}: ${f.problem}`).join(', ');\n    return `Order ${l.external_order_id}, ${l.name}: ${l.ordered} ordered, ${l.to_prepare} to prepare.`\n      + (units ? `\\nPrepared for this line: ${units}. Print labels, then assign them on Fulfillment.` : '')\n      + (problems ? `\\nUnusable flasks: ${problems}.` : '')\n      + (l.shortage > 0 ? `\\nSHORTAGE of ${l.shortage}: resolve with the customer. Never substitute another strain.` : '')\n      + (l.confirmed ? '' : '\\nThe order reservation is not confirmed yet; do not package.');\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify({action: 'queue', site_key: 'danks.store'})}));\n      await storeValue('lc_lines', result.lines || [], false);\n      await storeValue('lc_locations', await qLcLocations.run(), false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  },\n  // One request identity per intended packaging run: kept until it succeeds, so a repeated click or a\n  // retry after a lost response never draws a second time.\n  newRequest() {\n    return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));\n  },\n  async select(key) {\n    await storeValue('lc_key', key, false);\n    await storeValue('lc_request', this.newRequest(), false);\n  },\n  async send(build, done) {\n    if (appsmith.store.lc_busy) return;\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify(build())}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  },\n  async prepare() {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared');\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  },\n  async reconcile() {\n    return this.send(() => ({action: 'reconcile', site_key: 'danks.store'}), () => 'Order holds recalculated');\n  },\n  async recordLoss() {\n    return this.send(() => ({action: 'record_loss', site_key: 'danks.store', lot_code: String(inpLossFlask.text).trim(),\n      remaining_ml: String(inpLossRemaining.text).trim(), note: inpLossNote.text}), () => 'Measured volume recorded');\n  },\n}\n",
+        "body": "export default {\n  // Package-to-order syringe preparation (#153). All rules are enforced by mp_lc_fulfillment.\n  lines() { return appsmith.store.lc_lines || []; },\n  rows() {\n    return this.lines().map(l => ({\n      key: `${l.external_order_id}/${l.line_id}`, order: l.external_order_id, product: l.name,\n      species: l.species_strain, status: l.status, confirmed: l.confirmed ? 'Yes' : 'No',\n      ordered: l.ordered, to_prepare: l.to_prepare, in_stock: l.finished_in_stock, shortage: l.shortage,\n    }));\n  },\n  line() { return this.lines().find(l => `${l.external_order_id}/${l.line_id}` === appsmith.store.lc_key) || null; },\n  flaskOptions() {\n    const l = this.line();\n    return l ? l.flasks.filter(f => !f.problem || f.held_for_line > 0).map(f => ({\n      label: `${f.lot_code} — ${f.remaining_ml} ml — ${f.held_for_line} held for this line`, value: f.lot_code})) : [];\n  },\n  defaultFlask() {\n    const l = this.line();\n    const held = l ? l.flasks.find(f => f.held_for_line > 0 && !f.problem) : null;\n    return held ? held.lot_code : '';\n  },\n  detail() {\n    const l = this.line();\n    if (!l) return 'Select an order line. Packaging creates real Products for that line; then assign and pack them on Fulfillment.';\n    const units = l.prepared_units.map(u => `${u.product_code} (use by ${u.use_by})`).join(', ');\n    const problems = l.flasks.filter(f => f.problem).map(f => `${f.lot_code}: ${f.problem}`).join(', ');\n    return `Order ${l.external_order_id}, ${l.name}: ${l.ordered} ordered, ${l.to_prepare} to prepare.`\n      + (units ? `\\nPrepared for this line: ${units}. Print labels, then assign them on Fulfillment.` : '')\n      + (problems ? `\\nUnusable flasks: ${problems}.` : '')\n      + (l.shortage > 0 ? `\\nSHORTAGE of ${l.shortage}: resolve with the customer. Never substitute another strain.` : '')\n      + (l.confirmed ? '' : '\\nThe order reservation is not confirmed yet; do not package.');\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify({action: 'queue', site_key: 'danks.store'})}));\n      await storeValue('lc_lines', result.lines || [], false);\n      await storeValue('lc_locations', await qLcLocations.run(), false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  },\n  // One request identity per intended packaging run: kept until it succeeds, so a repeated click or a\n  // retry after a lost response never draws a second time.\n  newRequest() {\n    return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));\n  },\n  async select(key) {\n    await storeValue('lc_key', key, false);\n    await storeValue('lc_request', this.newRequest(), false);\n  },\n  async send(build, done, query) {\n    if (appsmith.store.lc_busy) return;\n    // Read the inputs before writing any page state, which can reset them.\n    const payload = JSON.stringify(build());\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await (query || qLcFulfillment).run({payload}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  },\n  async prepare() {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared',\n      qLcPrepare);\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  },\n  async reconcile() {\n    return this.send(() => ({action: 'reconcile', site_key: 'danks.store'}), () => 'Order holds recalculated');\n  },\n  async recordLoss() {\n    return this.send(() => ({action: 'record_loss', site_key: 'danks.store', lot_code: String(inpLossFlask.text).trim(),\n      remaining_ml: String(inpLossRemaining.text).trim(), note: inpLossNote.text}), () => 'Measured volume recorded');\n  },\n}\n",
         "name": "LcPreparation",
         "pageId": "Fulfillment - LC Preparation",
         "pluginId": "js-plugin",
@@ -1022,7 +1022,7 @@
       "unpublishedCollection": {
         "actions": [],
         "archivedActions": [],
-        "body": "export default {\n  // Package-to-order syringe preparation (#153). All rules are enforced by mp_lc_fulfillment.\n  lines() { return appsmith.store.lc_lines || []; },\n  rows() {\n    return this.lines().map(l => ({\n      key: `${l.external_order_id}/${l.line_id}`, order: l.external_order_id, product: l.name,\n      species: l.species_strain, status: l.status, confirmed: l.confirmed ? 'Yes' : 'No',\n      ordered: l.ordered, to_prepare: l.to_prepare, in_stock: l.finished_in_stock, shortage: l.shortage,\n    }));\n  },\n  line() { return this.lines().find(l => `${l.external_order_id}/${l.line_id}` === appsmith.store.lc_key) || null; },\n  flaskOptions() {\n    const l = this.line();\n    return l ? l.flasks.filter(f => !f.problem || f.held_for_line > 0).map(f => ({\n      label: `${f.lot_code} — ${f.remaining_ml} ml — ${f.held_for_line} held for this line`, value: f.lot_code})) : [];\n  },\n  defaultFlask() {\n    const l = this.line();\n    const held = l ? l.flasks.find(f => f.held_for_line > 0 && !f.problem) : null;\n    return held ? held.lot_code : '';\n  },\n  detail() {\n    const l = this.line();\n    if (!l) return 'Select an order line. Packaging creates real Products for that line; then assign and pack them on Fulfillment.';\n    const units = l.prepared_units.map(u => `${u.product_code} (use by ${u.use_by})`).join(', ');\n    const problems = l.flasks.filter(f => f.problem).map(f => `${f.lot_code}: ${f.problem}`).join(', ');\n    return `Order ${l.external_order_id}, ${l.name}: ${l.ordered} ordered, ${l.to_prepare} to prepare.`\n      + (units ? `\\nPrepared for this line: ${units}. Print labels, then assign them on Fulfillment.` : '')\n      + (problems ? `\\nUnusable flasks: ${problems}.` : '')\n      + (l.shortage > 0 ? `\\nSHORTAGE of ${l.shortage}: resolve with the customer. Never substitute another strain.` : '')\n      + (l.confirmed ? '' : '\\nThe order reservation is not confirmed yet; do not package.');\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify({action: 'queue', site_key: 'danks.store'})}));\n      await storeValue('lc_lines', result.lines || [], false);\n      await storeValue('lc_locations', await qLcLocations.run(), false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  },\n  // One request identity per intended packaging run: kept until it succeeds, so a repeated click or a\n  // retry after a lost response never draws a second time.\n  newRequest() {\n    return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));\n  },\n  async select(key) {\n    await storeValue('lc_key', key, false);\n    await storeValue('lc_request', this.newRequest(), false);\n  },\n  async send(build, done) {\n    if (appsmith.store.lc_busy) return;\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify(build())}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  },\n  async prepare() {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared');\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  },\n  async reconcile() {\n    return this.send(() => ({action: 'reconcile', site_key: 'danks.store'}), () => 'Order holds recalculated');\n  },\n  async recordLoss() {\n    return this.send(() => ({action: 'record_loss', site_key: 'danks.store', lot_code: String(inpLossFlask.text).trim(),\n      remaining_ml: String(inpLossRemaining.text).trim(), note: inpLossNote.text}), () => 'Measured volume recorded');\n  },\n}\n",
+        "body": "export default {\n  // Package-to-order syringe preparation (#153). All rules are enforced by mp_lc_fulfillment.\n  lines() { return appsmith.store.lc_lines || []; },\n  rows() {\n    return this.lines().map(l => ({\n      key: `${l.external_order_id}/${l.line_id}`, order: l.external_order_id, product: l.name,\n      species: l.species_strain, status: l.status, confirmed: l.confirmed ? 'Yes' : 'No',\n      ordered: l.ordered, to_prepare: l.to_prepare, in_stock: l.finished_in_stock, shortage: l.shortage,\n    }));\n  },\n  line() { return this.lines().find(l => `${l.external_order_id}/${l.line_id}` === appsmith.store.lc_key) || null; },\n  flaskOptions() {\n    const l = this.line();\n    return l ? l.flasks.filter(f => !f.problem || f.held_for_line > 0).map(f => ({\n      label: `${f.lot_code} — ${f.remaining_ml} ml — ${f.held_for_line} held for this line`, value: f.lot_code})) : [];\n  },\n  defaultFlask() {\n    const l = this.line();\n    const held = l ? l.flasks.find(f => f.held_for_line > 0 && !f.problem) : null;\n    return held ? held.lot_code : '';\n  },\n  detail() {\n    const l = this.line();\n    if (!l) return 'Select an order line. Packaging creates real Products for that line; then assign and pack them on Fulfillment.';\n    const units = l.prepared_units.map(u => `${u.product_code} (use by ${u.use_by})`).join(', ');\n    const problems = l.flasks.filter(f => f.problem).map(f => `${f.lot_code}: ${f.problem}`).join(', ');\n    return `Order ${l.external_order_id}, ${l.name}: ${l.ordered} ordered, ${l.to_prepare} to prepare.`\n      + (units ? `\\nPrepared for this line: ${units}. Print labels, then assign them on Fulfillment.` : '')\n      + (problems ? `\\nUnusable flasks: ${problems}.` : '')\n      + (l.shortage > 0 ? `\\nSHORTAGE of ${l.shortage}: resolve with the customer. Never substitute another strain.` : '')\n      + (l.confirmed ? '' : '\\nThe order reservation is not confirmed yet; do not package.');\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify({action: 'queue', site_key: 'danks.store'})}));\n      await storeValue('lc_lines', result.lines || [], false);\n      await storeValue('lc_locations', await qLcLocations.run(), false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    }\n  },\n  // One request identity per intended packaging run: kept until it succeeds, so a repeated click or a\n  // retry after a lost response never draws a second time.\n  newRequest() {\n    return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));\n  },\n  async select(key) {\n    await storeValue('lc_key', key, false);\n    await storeValue('lc_request', this.newRequest(), false);\n  },\n  async send(build, done, query) {\n    if (appsmith.store.lc_busy) return;\n    // Read the inputs before writing any page state, which can reset them.\n    const payload = JSON.stringify(build());\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await (query || qLcFulfillment).run({payload}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  },\n  async prepare() {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared',\n      qLcPrepare);\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  },\n  async reconcile() {\n    return this.send(() => ({action: 'reconcile', site_key: 'danks.store'}), () => 'Order holds recalculated');\n  },\n  async recordLoss() {\n    return this.send(() => ({action: 'record_loss', site_key: 'danks.store', lot_code: String(inpLossFlask.text).trim(),\n      remaining_ml: String(inpLossRemaining.text).trim(), note: inpLossNote.text}), () => 'Measured volume recorded');\n  },\n}\n",
         "name": "LcPreparation",
         "pageId": "Fulfillment - LC Preparation",
         "pluginId": "js-plugin",
@@ -113498,7 +113498,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "async function (build, done) {\n    if (appsmith.store.lc_busy) return;\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify(build())}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  }",
+          "body": "async function (build, done, query) {\n    if (appsmith.store.lc_busy) return;\n    // Read the inputs before writing any page state, which can reset them.\n    const payload = JSON.stringify(build());\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await (query || qLcFulfillment).run({payload}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -113506,6 +113506,9 @@
             },
             {
               "name": "done"
+            },
+            {
+              "name": "query"
             }
           ],
           "paginationType": "NONE",
@@ -113533,7 +113536,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (build, done) {\n    if (appsmith.store.lc_busy) return;\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify(build())}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  }"
+          "async function (build, done, query) {\n    if (appsmith.store.lc_busy) return;\n    // Read the inputs before writing any page state, which can reset them.\n    const payload = JSON.stringify(build());\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await (query || qLcFulfillment).run({payload}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  }"
         ],
         "messages": [],
         "name": "send",
@@ -113545,7 +113548,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "async function (build, done) {\n    if (appsmith.store.lc_busy) return;\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify(build())}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  }",
+          "body": "async function (build, done, query) {\n    if (appsmith.store.lc_busy) return;\n    // Read the inputs before writing any page state, which can reset them.\n    const payload = JSON.stringify(build());\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await (query || qLcFulfillment).run({payload}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -113553,6 +113556,9 @@
             },
             {
               "name": "done"
+            },
+            {
+              "name": "query"
             }
           ],
           "paginationType": "NONE",
@@ -113580,7 +113586,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (build, done) {\n    if (appsmith.store.lc_busy) return;\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify(build())}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  }"
+          "async function (build, done, query) {\n    if (appsmith.store.lc_busy) return;\n    // Read the inputs before writing any page state, which can reset them.\n    const payload = JSON.stringify(build());\n    await storeValue('lc_busy', true, false);\n    try {\n      const result = this.parse(await (query || qLcFulfillment).run({payload}));\n      showAlert(done(result), 'success');\n      return result;\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await this.load();\n      await storeValue('lc_busy', false, false);\n    }\n  }"
         ],
         "messages": [],
         "name": "send",
@@ -113599,7 +113605,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "async function () {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared');\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  }",
+          "body": "async function () {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared',\n      qLcPrepare);\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -113627,7 +113633,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function () {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared');\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  }"
+          "async function () {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared',\n      qLcPrepare);\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  }"
         ],
         "messages": [],
         "name": "prepare",
@@ -113639,7 +113645,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "async function () {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared');\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  }",
+          "body": "async function () {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared',\n      qLcPrepare);\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -113667,7 +113673,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function () {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared');\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  }"
+          "async function () {\n    const l = this.line();\n    if (!l) return showAlert('Select an order line', 'warning');\n    const result = await this.send(() => ({\n      action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,\n      external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',\n      count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,\n    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared',\n      qLcPrepare);\n    if (result) await storeValue('lc_request', this.newRequest(), false);\n  }"
         ],
         "messages": [],
         "name": "prepare",
@@ -114121,6 +114127,103 @@
         "messages": [],
         "name": "familyDraft",
         "pageId": "Inventory - Commerce Mapping",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "bd2b32243124a032f57e933c_1af605f3-a6bd-5d33-af7e-41f98cfdda56",
+      "id": "Fulfillment - LC Preparation_qLcPrepare",
+      "pluginId": "postgres-plugin",
+      "pluginType": "DB",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "SELECT public.mp_lc_fulfillment(CAST({{ this.params.payload }} AS jsonb) || jsonb_build_object('operator', CAST({{ String(appsmith.user.email || appsmith.user.name || '') }} AS text))) AS result;",
+          "encodeParamsToggle": false,
+          "paginationType": "NONE",
+          "pluginSpecifiedTemplates": [
+            {
+              "value": true
+            }
+          ],
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 20000
+        },
+        "confirmBeforeExecute": true,
+        "datasource": {
+          "deleted": false,
+          "id": "mushroomprocess-postgres",
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "mushroomprocess-postgres",
+          "pluginId": "postgres-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "qLcPrepare",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          " this.params.payload ",
+          " String(appsmith.user.email || appsmith.user.name || '') "
+        ],
+        "messages": [],
+        "name": "qLcPrepare",
+        "pageId": "Fulfillment - LC Preparation",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "SELECT public.mp_lc_fulfillment(CAST({{ this.params.payload }} AS jsonb) || jsonb_build_object('operator', CAST({{ String(appsmith.user.email || appsmith.user.name || '') }} AS text))) AS result;",
+          "encodeParamsToggle": false,
+          "paginationType": "NONE",
+          "pluginSpecifiedTemplates": [
+            {
+              "value": true
+            }
+          ],
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 20000
+        },
+        "confirmBeforeExecute": true,
+        "datasource": {
+          "deleted": false,
+          "id": "mushroomprocess-postgres",
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "mushroomprocess-postgres",
+          "pluginId": "postgres-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "qLcPrepare",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          " this.params.payload ",
+          " String(appsmith.user.email || appsmith.user.name || '') "
+        ],
+        "messages": [],
+        "name": "qLcPrepare",
+        "pageId": "Fulfillment - LC Preparation",
         "policyMap": {},
         "runBehaviour": "MANUAL",
         "userPermissions": [],
@@ -354133,8 +354236,7 @@
                   "version": 1,
                   "widgetId": "d6bb989e88",
                   "widgetName": "btnLcPrepare",
-                  "tooltip": "",
-                  "confirmBeforeExecute": true
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,
@@ -356006,8 +356108,7 @@
                   "version": 1,
                   "widgetId": "d6bb989e88",
                   "widgetName": "btnLcPrepare",
-                  "tooltip": "",
-                  "confirmBeforeExecute": true
+                  "tooltip": ""
                 },
                 {
                   "animateLoading": true,

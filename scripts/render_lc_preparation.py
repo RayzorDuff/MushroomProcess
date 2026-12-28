@@ -21,6 +21,9 @@ OPERATOR = "CAST({{ String(appsmith.user.email || appsmith.user.name || '') }} A
 QUERIES = {
     'qLcFulfillment': ("SELECT public.mp_lc_fulfillment(CAST({{ this.params.payload }} AS jsonb) || "
                        f"jsonb_build_object('operator', {OPERATOR})) AS result;"),
+    # The same guarded function as its own action, so that only packaging asks the operator to confirm.
+    'qLcPrepare': ("SELECT public.mp_lc_fulfillment(CAST({{ this.params.payload }} AS jsonb) || "
+                   f"jsonb_build_object('operator', {OPERATOR})) AS result;"),
     'qLcLocations': 'SELECT nocopk::text AS value, name AS label FROM public.locations WHERE active ORDER BY name;',
 }
 COLUMNS = {'order': 'Order', 'product': 'Product', 'species': 'Strain', 'status': 'Order Status',
@@ -38,6 +41,7 @@ def ensure_queries(app):
         configure_query(action, name, PAGE, body)
         for state in ('unpublishedAction', 'publishedAction'):
             action[state]['datasource'].update(id=DATASOURCE, name=DATASOURCE)
+            action[state]['confirmBeforeExecute'] = name == 'qLcPrepare'
             if name == 'qLcLocations':
                 action[state].update(dynamicBindingPathList=[], jsonPathKeys=[])
 
@@ -128,7 +132,6 @@ def build(app, page_obj):
                       labelText='Store prepared syringes at', onOptionChange='', defaultOptionValue='')
         bound(location, 'sourceData', 'appsmith.store.lc_locations || []')
         prepare = button('btnLcPrepare', 'Prepare Syringes', 'prepare', 61, 0, 20)
-        prepare['confirmBeforeExecute'] = True
         refresh = button('btnLcRefresh', 'Refresh', 'load', 61, 20, 32)
         reconcile = button('btnLcReconcile', 'Recalculate Flask Holds', 'reconcile', 61, 32, 50)
         loss_title = mk('text', 'txtLcLossTitle', 68, 4, 0, 64,

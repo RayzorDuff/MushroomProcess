@@ -53,11 +53,13 @@ export default {
     await storeValue('lc_key', key, false);
     await storeValue('lc_request', this.newRequest(), false);
   },
-  async send(build, done) {
+  async send(build, done, query) {
     if (appsmith.store.lc_busy) return;
+    // Read the inputs before writing any page state, which can reset them.
+    const payload = JSON.stringify(build());
     await storeValue('lc_busy', true, false);
     try {
-      const result = this.parse(await qLcFulfillment.run({payload: JSON.stringify(build())}));
+      const result = this.parse(await (query || qLcFulfillment).run({payload}));
       showAlert(done(result), 'success');
       return result;
     } catch (error) {
@@ -74,7 +76,8 @@ export default {
       action: 'prepare', site_key: 'danks.store', request_id: appsmith.store.lc_request,
       external_order_id: l.external_order_id, line_id: l.line_id, lot_code: selLcFlask.selectedOptionValue || '',
       count: String(inpLcCount.text).trim(), location_id: selLcLocation.selectedOptionValue || null,
-    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared');
+    }), r => r.status === 'duplicate' ? 'Already prepared; nothing was drawn again' : 'Syringes prepared',
+      qLcPrepare);
     if (result) await storeValue('lc_request', this.newRequest(), false);
   },
   async reconcile() {

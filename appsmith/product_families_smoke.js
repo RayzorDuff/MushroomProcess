@@ -13,6 +13,7 @@ const sent = [];
 const common = {
   appsmith: { store, user: { email: 'op@example.test' } },
   storeValue: async (k, v) => { store[k] = v; },
+  removeValue: async k => { delete store[k]; },
   showAlert: (msg, level) => alerts.push({ msg, level }),
 };
 const families = [{ family_key: 'grow-bags', title: 'Grow Bags', state: 'approved', revision: 2,
@@ -64,6 +65,10 @@ const pf = load('product_families.js', context);
   await pf.addVariation();
   assert.match(alerts.at(-1).msg, /already exists/);
   assert.strictEqual(store.families_busy, false);
+  // What was typed for a refused save stays in the fields until a request succeeds.
+  await pf.saveSpec();
+  assert.strictEqual(pf.specValue('syringe_ml'), '10');
+  assert.strictEqual(pf.specValue('flask_stages'), 'Fridge, ColdShock');
   refuse = false;
 
   // The specification sends what was typed; nothing is filled in for the operator.
@@ -83,14 +88,15 @@ const pf = load('product_families.js', context);
     ...common,
     qLcLocations: { run: async () => [{ value: '3', label: 'Cooler' }] },
     qLcFulfillment: { run: async ({ payload }) => {
-      const body = JSON.parse(payload);
-      if (body.action === 'queue') {
-        return [{ result: { lines: [{ external_order_id: '70', line_id: '1', name: 'Oyster LC', ordered: 2, to_prepare: 2,
-          shortage: 1, confirmed: true, finished_in_stock: 0, prepared_units: [],
-          flasks: [{ lot_code: 'F1', held_for_line: 2, remaining_ml: 40, problem: null },
-                   { lot_code: 'F2', held_for_line: 0, remaining_ml: 9, problem: 'expired' }] }] } }];
-      }
-      prepared.push(body);
+      assert.strictEqual(JSON.parse(payload).action, 'queue');
+      return [{ result: { lines: [{ external_order_id: '70', line_id: '1', name: 'Oyster LC', ordered: 2, to_prepare: 2,
+        shortage: 1, confirmed: true, finished_in_stock: 0, prepared_units: [],
+        flasks: [{ lot_code: 'F1', held_for_line: 2, remaining_ml: 40, problem: null },
+                 { lot_code: 'F2', held_for_line: 0, remaining_ml: 9, problem: 'expired' }] }] } }];
+    } },
+    // Packaging is its own action, which the page confirms before running.
+    qLcPrepare: { run: async ({ payload }) => {
+      prepared.push(JSON.parse(payload));
       if (fail) { fail = false; throw new Error('timeout'); }
       return [{ result: { status: 'duplicate' } }];
     } },
