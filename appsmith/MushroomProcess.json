@@ -984,7 +984,7 @@
       "publishedCollection": {
         "actions": [],
         "archivedActions": [],
-        "body": "export default {\n  // Product families and package-to-order liquid culture specifications (#151, #152, #198).\n  // Data bindings read only the store; every change goes through mp_product_family or mp_lc_admin.\n  open() { return appsmith.store.families_open === true; },\n  families() { return appsmith.store.families_list || []; },\n  family() { return this.families().find(f => f.family_key === appsmith.store.families_key) || null; },\n  familyOptions() {\n    return [{label: 'New product family', value: ''}].concat(\n      this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));\n  },\n  field(name) { const f = this.family(); return f && f[name] ? f[name] : ''; },\n  attributeText() {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  },\n  parseAttributes(text) {\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).map(part => {\n      const [label, unit] = part.split(':').map(x => x.trim());\n      return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};\n    });\n  },\n  parseValues(text) {\n    const family = this.family();\n    const keys = (family ? family.attributes : []).reduce((all, a) => {\n      all[a.label.toLowerCase()] = a.key;\n      return all;\n    }, {});\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).reduce((values, part) => {\n      const at = part.indexOf('=');\n      if (at < 0) throw new Error(`Write each value as Attribute=value; \"${part}\" has no \"=\"`);\n      const name = part.slice(0, at).trim().toLowerCase();\n      if (!keys[name]) throw new Error(`This family has no attribute \"${part.slice(0, at).trim()}\"`);\n      values[keys[name]] = part.slice(at + 1).trim();\n      return values;\n    }, {});\n  },\n  mapping() { return CatalogMapping.selectedMapping() || null; },\n  membership() {\n    const m = this.mapping();\n    if (!m) return null;\n    for (const f of this.families()) {\n      const v = f.variations.find(x => String(x.ecommerce_id) === String(m.ecommerce_id) && !x.retired);\n      if (v) return {family: f, variation: v};\n    }\n    return null;\n  },\n  // Saved values arrive after the section opens. Until then the fields stay disabled, because a value\n  // typed early would be replaced by the saved one.\n  loading() { return appsmith.store.families_loading === true; },\n  familyText() {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  },\n  memberText() {\n    const m = this.mapping();\n    if (!m) return 'Select a saved product in the table above to use it as a variation or a liquid culture listing.';\n    const found = this.membership();\n    return found\n      ? `\"${m.item_name || m.external_sku}\" is the ${found.variation.label} variation of ${found.family.title}. `\n        + 'Create and publish it with Publish & Activate as usual.'\n      : `\"${m.item_name || m.external_sku}\" is not in a family. Choose an approved family and enter its values, `\n        + 'for example \"Weight=5\". Strain is taken from the product.';\n  },\n  spec() {\n    const m = this.mapping();\n    return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;\n  },\n  specValue(name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  },\n  specText() {\n    const s = this.spec();\n    if (!s) {\n      return 'Package-to-order is off for this listing: only packaged Products are counted. Every value below is a '\n        + 'reviewed decision; none has a default. Use only for lawful gourmet or functional cultures.';\n    }\n    const flasks = s.flasks.map(f => `• ${f.lot_code}: ${f.remaining_ml == null ? '?' : f.remaining_ml} ml — `\n      + (f.reason ? `not used (${f.reason})` : `${f.supportable} syringes, ${f.held} held`));\n    return `${s.enabled ? 'Package-to-order is on' : 'Disabled'}. Can package ${s.capacity}; available to sell ${s.available}. `\n      + `Reviewed by ${s.reviewed_by}.\\n` + (flasks.join('\\n') || 'No liquid culture flask of this strain.');\n  },\n  async toggle(open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  },\n  async select(key) { await storeValue('families_key', key || '', false); },\n  async send(query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // Reloading replaces the fields, so a refused request keeps what was typed. Only a record that\n      // someone else changed is read again.\n      if (/changed since it was loaded/.test(message)) await this.load();\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  },\n  async saveFamily() {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  },\n  async setState(action) {\n    const f = this.family();\n    if (!f) return showAlert('Choose a product family', 'warning');\n    return this.send(qCatalogFamily, () => ({action, family_key: f.family_key, expected_revision: String(f.revision)}),\n      action === 'approve' ? 'Family approved' : 'Family retired');\n  },\n  async addVariation() {\n    const f = this.family();\n    const m = this.mapping();\n    if (!f || !m) return showAlert('Choose a product family and select a saved product', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'add_variation', family_key: f.family_key,\n      ecommerce_id: String(m.ecommerce_id), values: this.parseValues(inpVariationValues.text)}), 'Variation added');\n  },\n  async retireVariation() {\n    const m = this.mapping();\n    if (!this.membership()) return showAlert('This product is not a variation', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'retire_variation', ecommerce_id: String(m.ecommerce_id)}),\n      'Variation retired');\n  },\n  async saveSpec() {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  },\n  async disableSpec() {\n    const s = this.spec();\n    if (!s) return showAlert('This listing has no specification', 'warning');\n    return this.send(qCatalogLc, () => ({action: 'disable', ecommerce_id: String(s.ecommerce_id),\n      expected_revision: String(s.revision)}), 'Package-to-order disabled. Existing order holds are kept.');\n  },\n}\n",
+        "body": "export default {\n  // Product families and package-to-order liquid culture specifications (#151, #152, #198).\n  // Data bindings read only the store; every change goes through mp_product_family or mp_lc_admin.\n  open() { return appsmith.store.families_open === true; },\n  families() { return appsmith.store.families_list || []; },\n  family() { return this.families().find(f => f.family_key === appsmith.store.families_key) || null; },\n  familyOptions() {\n    return [{label: 'New product family', value: ''}].concat(\n      this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));\n  },\n  // What was typed for a request that was refused. Appsmith resets these inputs when page state is\n  // written, so the typed values become their defaults until the request succeeds.\n  draft(kind, id) {\n    const d = appsmith.store.families_draft;\n    return d && d.kind === kind && d.id === String(id) ? d.values : null;\n  },\n  familyDraft() { const f = this.family(); return this.draft('family', f ? f.family_key : ''); },\n  field(name) {\n    const d = this.familyDraft();\n    if (d) return d[name] || '';\n    const f = this.family();\n    return f && f[name] ? f[name] : '';\n  },\n  attributeText() {\n    const d = this.familyDraft();\n    if (d) return d.attributes;\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  },\n  parseAttributes(text) {\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).map(part => {\n      const [label, unit] = part.split(':').map(x => x.trim());\n      return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};\n    });\n  },\n  parseValues(text) {\n    const family = this.family();\n    const keys = (family ? family.attributes : []).reduce((all, a) => {\n      all[a.label.toLowerCase()] = a.key;\n      return all;\n    }, {});\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).reduce((values, part) => {\n      const at = part.indexOf('=');\n      if (at < 0) throw new Error(`Write each value as Attribute=value; \"${part}\" has no \"=\"`);\n      const name = part.slice(0, at).trim().toLowerCase();\n      if (!keys[name]) throw new Error(`This family has no attribute \"${part.slice(0, at).trim()}\"`);\n      values[keys[name]] = part.slice(at + 1).trim();\n      return values;\n    }, {});\n  },\n  mapping() { return CatalogMapping.selectedMapping() || null; },\n  membership() {\n    const m = this.mapping();\n    if (!m) return null;\n    for (const f of this.families()) {\n      const v = f.variations.find(x => String(x.ecommerce_id) === String(m.ecommerce_id) && !x.retired);\n      if (v) return {family: f, variation: v};\n    }\n    return null;\n  },\n  // Saved values arrive after the section opens. Until then the fields stay disabled, because a value\n  // typed early would be replaced by the saved one.\n  loading() { return appsmith.store.families_loading === true; },\n  familyText() {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  },\n  memberText() {\n    const m = this.mapping();\n    if (!m) return 'Select a saved product in the table above to use it as a variation or a liquid culture listing.';\n    const found = this.membership();\n    return found\n      ? `\"${m.item_name || m.external_sku}\" is the ${found.variation.label} variation of ${found.family.title}. `\n        + 'Create and publish it with Publish & Activate as usual.'\n      : `\"${m.item_name || m.external_sku}\" is not in a family. Choose an approved family and enter its values, `\n        + 'for example \"Weight=5\". Strain is taken from the product.';\n  },\n  spec() {\n    const m = this.mapping();\n    return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;\n  },\n  specValue(name) {\n    const m = this.mapping();\n    const d = m ? this.draft('spec', m.ecommerce_id) : null;\n    if (d) return d[name] || '';\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  },\n  specText() {\n    const s = this.spec();\n    if (!s) {\n      return 'Package-to-order is off for this listing: only packaged Products are counted. Every value below is a '\n        + 'reviewed decision; none has a default. Use only for lawful gourmet or functional cultures.';\n    }\n    const flasks = s.flasks.map(f => `• ${f.lot_code}: ${f.remaining_ml == null ? '?' : f.remaining_ml} ml — `\n      + (f.reason ? `not used (${f.reason})` : `${f.supportable} syringes, ${f.held} held`));\n    return `${s.enabled ? 'Package-to-order is on' : 'Disabled'}. Can package ${s.capacity}; available to sell ${s.available}. `\n      + `Reviewed by ${s.reviewed_by}.\\n` + (flasks.join('\\n') || 'No liquid culture flask of this strain.');\n  },\n  async toggle(open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  },\n  async select(key) { await storeValue('families_key', key || '', false); },\n  async send(query, build, done, typed) {\n    if (appsmith.store.families_busy) return;\n    let payload;\n    try {\n      // Read the inputs before writing any page state.\n      payload = JSON.stringify(build());\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n      return;\n    }\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload}));\n      showAlert(done, 'success');\n      await removeValue('families_draft');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // A record that someone else changed is read again; anything else keeps what was typed.\n      if (/changed since it was loaded/.test(message)) {\n        await removeValue('families_draft');\n        await this.load();\n      } else if (typed) {\n        await storeValue('families_draft', typed, false);\n      }\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  },\n  async saveFamily() {\n    const f = this.family();\n    const typed = {kind: 'family', id: f ? f.family_key : '', values: {\n      title: inpFamilyTitle.text, short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue, attributes: inpFamilyAttributes.text}};\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.', typed);\n    if (result && result.family_key) await this.select(result.family_key);\n  },\n  async setState(action) {\n    const f = this.family();\n    if (!f) return showAlert('Choose a product family', 'warning');\n    return this.send(qCatalogFamily, () => ({action, family_key: f.family_key, expected_revision: String(f.revision)}),\n      action === 'approve' ? 'Family approved' : 'Family retired');\n  },\n  async addVariation() {\n    const f = this.family();\n    const m = this.mapping();\n    if (!f || !m) return showAlert('Choose a product family and select a saved product', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'add_variation', family_key: f.family_key,\n      ecommerce_id: String(m.ecommerce_id), values: this.parseValues(inpVariationValues.text)}), 'Variation added');\n  },\n  async retireVariation() {\n    const m = this.mapping();\n    if (!this.membership()) return showAlert('This product is not a variation', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'retire_variation', ecommerce_id: String(m.ecommerce_id)}),\n      'Variation retired');\n  },\n  async saveSpec() {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    const typed = {kind: 'spec', id: String(m.ecommerce_id), values: {\n      syringe_ml: inpLcSyringe.text, loss_ml: inpLcLoss.text, residual_ml: inpLcResidual.text,\n      reserve_ml: inpLcReserve.text, shelf_life_days: inpLcShelf.text, flask_stages: inpLcStages.text,\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text}};\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved', typed);\n  },\n  async disableSpec() {\n    const s = this.spec();\n    if (!s) return showAlert('This listing has no specification', 'warning');\n    return this.send(qCatalogLc, () => ({action: 'disable', ecommerce_id: String(s.ecommerce_id),\n      expected_revision: String(s.revision)}), 'Package-to-order disabled. Existing order holds are kept.');\n  },\n}\n",
         "name": "ProductFamilies",
         "pageId": "Inventory - Commerce Mapping",
         "pluginId": "js-plugin",
@@ -995,7 +995,7 @@
       "unpublishedCollection": {
         "actions": [],
         "archivedActions": [],
-        "body": "export default {\n  // Product families and package-to-order liquid culture specifications (#151, #152, #198).\n  // Data bindings read only the store; every change goes through mp_product_family or mp_lc_admin.\n  open() { return appsmith.store.families_open === true; },\n  families() { return appsmith.store.families_list || []; },\n  family() { return this.families().find(f => f.family_key === appsmith.store.families_key) || null; },\n  familyOptions() {\n    return [{label: 'New product family', value: ''}].concat(\n      this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));\n  },\n  field(name) { const f = this.family(); return f && f[name] ? f[name] : ''; },\n  attributeText() {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  },\n  parseAttributes(text) {\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).map(part => {\n      const [label, unit] = part.split(':').map(x => x.trim());\n      return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};\n    });\n  },\n  parseValues(text) {\n    const family = this.family();\n    const keys = (family ? family.attributes : []).reduce((all, a) => {\n      all[a.label.toLowerCase()] = a.key;\n      return all;\n    }, {});\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).reduce((values, part) => {\n      const at = part.indexOf('=');\n      if (at < 0) throw new Error(`Write each value as Attribute=value; \"${part}\" has no \"=\"`);\n      const name = part.slice(0, at).trim().toLowerCase();\n      if (!keys[name]) throw new Error(`This family has no attribute \"${part.slice(0, at).trim()}\"`);\n      values[keys[name]] = part.slice(at + 1).trim();\n      return values;\n    }, {});\n  },\n  mapping() { return CatalogMapping.selectedMapping() || null; },\n  membership() {\n    const m = this.mapping();\n    if (!m) return null;\n    for (const f of this.families()) {\n      const v = f.variations.find(x => String(x.ecommerce_id) === String(m.ecommerce_id) && !x.retired);\n      if (v) return {family: f, variation: v};\n    }\n    return null;\n  },\n  // Saved values arrive after the section opens. Until then the fields stay disabled, because a value\n  // typed early would be replaced by the saved one.\n  loading() { return appsmith.store.families_loading === true; },\n  familyText() {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  },\n  memberText() {\n    const m = this.mapping();\n    if (!m) return 'Select a saved product in the table above to use it as a variation or a liquid culture listing.';\n    const found = this.membership();\n    return found\n      ? `\"${m.item_name || m.external_sku}\" is the ${found.variation.label} variation of ${found.family.title}. `\n        + 'Create and publish it with Publish & Activate as usual.'\n      : `\"${m.item_name || m.external_sku}\" is not in a family. Choose an approved family and enter its values, `\n        + 'for example \"Weight=5\". Strain is taken from the product.';\n  },\n  spec() {\n    const m = this.mapping();\n    return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;\n  },\n  specValue(name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  },\n  specText() {\n    const s = this.spec();\n    if (!s) {\n      return 'Package-to-order is off for this listing: only packaged Products are counted. Every value below is a '\n        + 'reviewed decision; none has a default. Use only for lawful gourmet or functional cultures.';\n    }\n    const flasks = s.flasks.map(f => `• ${f.lot_code}: ${f.remaining_ml == null ? '?' : f.remaining_ml} ml — `\n      + (f.reason ? `not used (${f.reason})` : `${f.supportable} syringes, ${f.held} held`));\n    return `${s.enabled ? 'Package-to-order is on' : 'Disabled'}. Can package ${s.capacity}; available to sell ${s.available}. `\n      + `Reviewed by ${s.reviewed_by}.\\n` + (flasks.join('\\n') || 'No liquid culture flask of this strain.');\n  },\n  async toggle(open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  },\n  async select(key) { await storeValue('families_key', key || '', false); },\n  async send(query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // Reloading replaces the fields, so a refused request keeps what was typed. Only a record that\n      // someone else changed is read again.\n      if (/changed since it was loaded/.test(message)) await this.load();\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  },\n  async saveFamily() {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  },\n  async setState(action) {\n    const f = this.family();\n    if (!f) return showAlert('Choose a product family', 'warning');\n    return this.send(qCatalogFamily, () => ({action, family_key: f.family_key, expected_revision: String(f.revision)}),\n      action === 'approve' ? 'Family approved' : 'Family retired');\n  },\n  async addVariation() {\n    const f = this.family();\n    const m = this.mapping();\n    if (!f || !m) return showAlert('Choose a product family and select a saved product', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'add_variation', family_key: f.family_key,\n      ecommerce_id: String(m.ecommerce_id), values: this.parseValues(inpVariationValues.text)}), 'Variation added');\n  },\n  async retireVariation() {\n    const m = this.mapping();\n    if (!this.membership()) return showAlert('This product is not a variation', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'retire_variation', ecommerce_id: String(m.ecommerce_id)}),\n      'Variation retired');\n  },\n  async saveSpec() {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  },\n  async disableSpec() {\n    const s = this.spec();\n    if (!s) return showAlert('This listing has no specification', 'warning');\n    return this.send(qCatalogLc, () => ({action: 'disable', ecommerce_id: String(s.ecommerce_id),\n      expected_revision: String(s.revision)}), 'Package-to-order disabled. Existing order holds are kept.');\n  },\n}\n",
+        "body": "export default {\n  // Product families and package-to-order liquid culture specifications (#151, #152, #198).\n  // Data bindings read only the store; every change goes through mp_product_family or mp_lc_admin.\n  open() { return appsmith.store.families_open === true; },\n  families() { return appsmith.store.families_list || []; },\n  family() { return this.families().find(f => f.family_key === appsmith.store.families_key) || null; },\n  familyOptions() {\n    return [{label: 'New product family', value: ''}].concat(\n      this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));\n  },\n  // What was typed for a request that was refused. Appsmith resets these inputs when page state is\n  // written, so the typed values become their defaults until the request succeeds.\n  draft(kind, id) {\n    const d = appsmith.store.families_draft;\n    return d && d.kind === kind && d.id === String(id) ? d.values : null;\n  },\n  familyDraft() { const f = this.family(); return this.draft('family', f ? f.family_key : ''); },\n  field(name) {\n    const d = this.familyDraft();\n    if (d) return d[name] || '';\n    const f = this.family();\n    return f && f[name] ? f[name] : '';\n  },\n  attributeText() {\n    const d = this.familyDraft();\n    if (d) return d.attributes;\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  },\n  parseAttributes(text) {\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).map(part => {\n      const [label, unit] = part.split(':').map(x => x.trim());\n      return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};\n    });\n  },\n  parseValues(text) {\n    const family = this.family();\n    const keys = (family ? family.attributes : []).reduce((all, a) => {\n      all[a.label.toLowerCase()] = a.key;\n      return all;\n    }, {});\n    return String(text || '').split(';').map(p => p.trim()).filter(Boolean).reduce((values, part) => {\n      const at = part.indexOf('=');\n      if (at < 0) throw new Error(`Write each value as Attribute=value; \"${part}\" has no \"=\"`);\n      const name = part.slice(0, at).trim().toLowerCase();\n      if (!keys[name]) throw new Error(`This family has no attribute \"${part.slice(0, at).trim()}\"`);\n      values[keys[name]] = part.slice(at + 1).trim();\n      return values;\n    }, {});\n  },\n  mapping() { return CatalogMapping.selectedMapping() || null; },\n  membership() {\n    const m = this.mapping();\n    if (!m) return null;\n    for (const f of this.families()) {\n      const v = f.variations.find(x => String(x.ecommerce_id) === String(m.ecommerce_id) && !x.retired);\n      if (v) return {family: f, variation: v};\n    }\n    return null;\n  },\n  // Saved values arrive after the section opens. Until then the fields stay disabled, because a value\n  // typed early would be replaced by the saved one.\n  loading() { return appsmith.store.families_loading === true; },\n  familyText() {\n    if (this.loading()) return 'Loading product families and culture specifications…';\n    const f = this.family();\n    if (!f) {\n      return 'A family groups separate store listings as options of one product page. It holds no stock. '\n        + 'Attributes: names separated by \";\", and \"Weight:lb\" for a weight. Save, then Approve.';\n    }\n    const rows = f.variations.filter(v => !v.retired).map(v =>\n      `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`\n      + (v.woo_variation_id ? '' : ' — not yet in the store'));\n    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\\n`\n      + (rows.join('\\n') || 'No variations yet.');\n  },\n  memberText() {\n    const m = this.mapping();\n    if (!m) return 'Select a saved product in the table above to use it as a variation or a liquid culture listing.';\n    const found = this.membership();\n    return found\n      ? `\"${m.item_name || m.external_sku}\" is the ${found.variation.label} variation of ${found.family.title}. `\n        + 'Create and publish it with Publish & Activate as usual.'\n      : `\"${m.item_name || m.external_sku}\" is not in a family. Choose an approved family and enter its values, `\n        + 'for example \"Weight=5\". Strain is taken from the product.';\n  },\n  spec() {\n    const m = this.mapping();\n    return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;\n  },\n  specValue(name) {\n    const m = this.mapping();\n    const d = m ? this.draft('spec', m.ecommerce_id) : null;\n    if (d) return d[name] || '';\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  },\n  specText() {\n    const s = this.spec();\n    if (!s) {\n      return 'Package-to-order is off for this listing: only packaged Products are counted. Every value below is a '\n        + 'reviewed decision; none has a default. Use only for lawful gourmet or functional cultures.';\n    }\n    const flasks = s.flasks.map(f => `• ${f.lot_code}: ${f.remaining_ml == null ? '?' : f.remaining_ml} ml — `\n      + (f.reason ? `not used (${f.reason})` : `${f.supportable} syringes, ${f.held} held`));\n    return `${s.enabled ? 'Package-to-order is on' : 'Disabled'}. Can package ${s.capacity}; available to sell ${s.available}. `\n      + `Reviewed by ${s.reviewed_by}.\\n` + (flasks.join('\\n') || 'No liquid culture flask of this strain.');\n  },\n  async toggle(open) {\n    if (open === true) await storeValue('families_loading', true, false);\n    await storeValue('families_open', open === true, false);\n    if (open) await this.load();\n  },\n  parse(result) {\n    const row = Array.isArray(result) ? result[0] : result;\n    const value = row && row.result;\n    return typeof value === 'string' ? JSON.parse(value) : value || {};\n  },\n  async load() {\n    await storeValue('families_loading', true, false);\n    try {\n      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_list', families.families || [], false);\n      const specs = this.parse(await qCatalogLc.run({payload: JSON.stringify({action: 'list'})}));\n      await storeValue('families_specs', specs.specs || [], false);\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n    } finally {\n      await storeValue('families_loading', false, false);\n    }\n  },\n  async select(key) { await storeValue('families_key', key || '', false); },\n  async send(query, build, done, typed) {\n    if (appsmith.store.families_busy) return;\n    let payload;\n    try {\n      // Read the inputs before writing any page state.\n      payload = JSON.stringify(build());\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n      return;\n    }\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload}));\n      showAlert(done, 'success');\n      await removeValue('families_draft');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // A record that someone else changed is read again; anything else keeps what was typed.\n      if (/changed since it was loaded/.test(message)) {\n        await removeValue('families_draft');\n        await this.load();\n      } else if (typed) {\n        await storeValue('families_draft', typed, false);\n      }\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  },\n  async saveFamily() {\n    const f = this.family();\n    const typed = {kind: 'family', id: f ? f.family_key : '', values: {\n      title: inpFamilyTitle.text, short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue, attributes: inpFamilyAttributes.text}};\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.', typed);\n    if (result && result.family_key) await this.select(result.family_key);\n  },\n  async setState(action) {\n    const f = this.family();\n    if (!f) return showAlert('Choose a product family', 'warning');\n    return this.send(qCatalogFamily, () => ({action, family_key: f.family_key, expected_revision: String(f.revision)}),\n      action === 'approve' ? 'Family approved' : 'Family retired');\n  },\n  async addVariation() {\n    const f = this.family();\n    const m = this.mapping();\n    if (!f || !m) return showAlert('Choose a product family and select a saved product', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'add_variation', family_key: f.family_key,\n      ecommerce_id: String(m.ecommerce_id), values: this.parseValues(inpVariationValues.text)}), 'Variation added');\n  },\n  async retireVariation() {\n    const m = this.mapping();\n    if (!this.membership()) return showAlert('This product is not a variation', 'warning');\n    return this.send(qCatalogFamily, () => ({action: 'retire_variation', ecommerce_id: String(m.ecommerce_id)}),\n      'Variation retired');\n  },\n  async saveSpec() {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    const typed = {kind: 'spec', id: String(m.ecommerce_id), values: {\n      syringe_ml: inpLcSyringe.text, loss_ml: inpLcLoss.text, residual_ml: inpLcResidual.text,\n      reserve_ml: inpLcReserve.text, shelf_life_days: inpLcShelf.text, flask_stages: inpLcStages.text,\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text}};\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved', typed);\n  },\n  async disableSpec() {\n    const s = this.spec();\n    if (!s) return showAlert('This listing has no specification', 'warning');\n    return this.send(qCatalogLc, () => ({action: 'disable', ecommerce_id: String(s.ecommerce_id),\n      expected_revision: String(s.revision)}), 'Package-to-order disabled. Existing order holds are kept.');\n  },\n}\n",
         "name": "ProductFamilies",
         "pageId": "Inventory - Commerce Mapping",
         "pluginId": "js-plugin",
@@ -110428,7 +110428,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "function (name) { const f = this.family(); return f && f[name] ? f[name] : ''; }",
+          "body": "function (name) {\n    const d = this.familyDraft();\n    if (d) return d[name] || '';\n    const f = this.family();\n    return f && f[name] ? f[name] : '';\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -110460,7 +110460,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function (name) { const f = this.family(); return f && f[name] ? f[name] : ''; }"
+          "function (name) {\n    const d = this.familyDraft();\n    if (d) return d[name] || '';\n    const f = this.family();\n    return f && f[name] ? f[name] : '';\n  }"
         ],
         "messages": [],
         "name": "field",
@@ -110472,7 +110472,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "function (name) { const f = this.family(); return f && f[name] ? f[name] : ''; }",
+          "body": "function (name) {\n    const d = this.familyDraft();\n    if (d) return d[name] || '';\n    const f = this.family();\n    return f && f[name] ? f[name] : '';\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -110504,7 +110504,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function (name) { const f = this.family(); return f && f[name] ? f[name] : ''; }"
+          "function (name) {\n    const d = this.familyDraft();\n    if (d) return d[name] || '';\n    const f = this.family();\n    return f && f[name] ? f[name] : '';\n  }"
         ],
         "messages": [],
         "name": "field",
@@ -110523,7 +110523,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "function () {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  }",
+          "body": "function () {\n    const d = this.familyDraft();\n    if (d) return d.attributes;\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -110551,7 +110551,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function () {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  }"
+          "function () {\n    const d = this.familyDraft();\n    if (d) return d.attributes;\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  }"
         ],
         "messages": [],
         "name": "attributeText",
@@ -110563,7 +110563,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "function () {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  }",
+          "body": "function () {\n    const d = this.familyDraft();\n    if (d) return d.attributes;\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -110591,7 +110591,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function () {\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  }"
+          "function () {\n    const d = this.familyDraft();\n    if (d) return d.attributes;\n    const f = this.family();\n    return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';\n  }"
         ],
         "messages": [],
         "name": "attributeText",
@@ -111235,7 +111235,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "function (name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  }",
+          "body": "function (name) {\n    const m = this.mapping();\n    const d = m ? this.draft('spec', m.ecommerce_id) : null;\n    if (d) return d[name] || '';\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -111267,7 +111267,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function (name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  }"
+          "function (name) {\n    const m = this.mapping();\n    const d = m ? this.draft('spec', m.ecommerce_id) : null;\n    if (d) return d[name] || '';\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  }"
         ],
         "messages": [],
         "name": "specValue",
@@ -111279,7 +111279,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "function (name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  }",
+          "body": "function (name) {\n    const m = this.mapping();\n    const d = m ? this.draft('spec', m.ecommerce_id) : null;\n    if (d) return d[name] || '';\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -111311,7 +111311,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "function (name) {\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  }"
+          "function (name) {\n    const m = this.mapping();\n    const d = m ? this.draft('spec', m.ecommerce_id) : null;\n    if (d) return d[name] || '';\n    const s = this.spec();\n    if (!s || s[name] == null) return '';\n    return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);\n  }"
         ],
         "messages": [],
         "name": "specValue",
@@ -111789,7 +111789,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "async function (query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // Reloading replaces the fields, so a refused request keeps what was typed. Only a record that\n      // someone else changed is read again.\n      if (/changed since it was loaded/.test(message)) await this.load();\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  }",
+          "body": "async function (query, build, done, typed) {\n    if (appsmith.store.families_busy) return;\n    let payload;\n    try {\n      // Read the inputs before writing any page state.\n      payload = JSON.stringify(build());\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n      return;\n    }\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload}));\n      showAlert(done, 'success');\n      await removeValue('families_draft');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // A record that someone else changed is read again; anything else keeps what was typed.\n      if (/changed since it was loaded/.test(message)) {\n        await removeValue('families_draft');\n        await this.load();\n      } else if (typed) {\n        await storeValue('families_draft', typed, false);\n      }\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -111800,6 +111800,9 @@
             },
             {
               "name": "done"
+            },
+            {
+              "name": "typed"
             }
           ],
           "paginationType": "NONE",
@@ -111827,7 +111830,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // Reloading replaces the fields, so a refused request keeps what was typed. Only a record that\n      // someone else changed is read again.\n      if (/changed since it was loaded/.test(message)) await this.load();\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  }"
+          "async function (query, build, done, typed) {\n    if (appsmith.store.families_busy) return;\n    let payload;\n    try {\n      // Read the inputs before writing any page state.\n      payload = JSON.stringify(build());\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n      return;\n    }\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload}));\n      showAlert(done, 'success');\n      await removeValue('families_draft');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // A record that someone else changed is read again; anything else keeps what was typed.\n      if (/changed since it was loaded/.test(message)) {\n        await removeValue('families_draft');\n        await this.load();\n      } else if (typed) {\n        await storeValue('families_draft', typed, false);\n      }\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  }"
         ],
         "messages": [],
         "name": "send",
@@ -111839,7 +111842,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "async function (query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // Reloading replaces the fields, so a refused request keeps what was typed. Only a record that\n      // someone else changed is read again.\n      if (/changed since it was loaded/.test(message)) await this.load();\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  }",
+          "body": "async function (query, build, done, typed) {\n    if (appsmith.store.families_busy) return;\n    let payload;\n    try {\n      // Read the inputs before writing any page state.\n      payload = JSON.stringify(build());\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n      return;\n    }\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload}));\n      showAlert(done, 'success');\n      await removeValue('families_draft');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // A record that someone else changed is read again; anything else keeps what was typed.\n      if (/changed since it was loaded/.test(message)) {\n        await removeValue('families_draft');\n        await this.load();\n      } else if (typed) {\n        await storeValue('families_draft', typed, false);\n      }\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [
             {
@@ -111850,6 +111853,9 @@
             },
             {
               "name": "done"
+            },
+            {
+              "name": "typed"
             }
           ],
           "paginationType": "NONE",
@@ -111877,7 +111883,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function (query, build, done) {\n    if (appsmith.store.families_busy) return;\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload: JSON.stringify(build())}));\n      showAlert(done, 'success');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // Reloading replaces the fields, so a refused request keeps what was typed. Only a record that\n      // someone else changed is read again.\n      if (/changed since it was loaded/.test(message)) await this.load();\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  }"
+          "async function (query, build, done, typed) {\n    if (appsmith.store.families_busy) return;\n    let payload;\n    try {\n      // Read the inputs before writing any page state.\n      payload = JSON.stringify(build());\n    } catch (error) {\n      showAlert(error.message || String(error), 'error');\n      return;\n    }\n    await storeValue('families_busy', true, false);\n    try {\n      const result = this.parse(await query.run({payload}));\n      showAlert(done, 'success');\n      await removeValue('families_draft');\n      await this.load();\n      return result;\n    } catch (error) {\n      const message = error.message || String(error);\n      showAlert(message, 'error');\n      // A record that someone else changed is read again; anything else keeps what was typed.\n      if (/changed since it was loaded/.test(message)) {\n        await removeValue('families_draft');\n        await this.load();\n      } else if (typed) {\n        await storeValue('families_draft', typed, false);\n      }\n    } finally {\n      await storeValue('families_busy', false, false);\n    }\n  }"
         ],
         "messages": [],
         "name": "send",
@@ -111896,7 +111902,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "async function () {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  }",
+          "body": "async function () {\n    const f = this.family();\n    const typed = {kind: 'family', id: f ? f.family_key : '', values: {\n      title: inpFamilyTitle.text, short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue, attributes: inpFamilyAttributes.text}};\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.', typed);\n    if (result && result.family_key) await this.select(result.family_key);\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -111924,7 +111930,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function () {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  }"
+          "async function () {\n    const f = this.family();\n    const typed = {kind: 'family', id: f ? f.family_key : '', values: {\n      title: inpFamilyTitle.text, short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue, attributes: inpFamilyAttributes.text}};\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.', typed);\n    if (result && result.family_key) await this.select(result.family_key);\n  }"
         ],
         "messages": [],
         "name": "saveFamily",
@@ -111936,7 +111942,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "async function () {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  }",
+          "body": "async function () {\n    const f = this.family();\n    const typed = {kind: 'family', id: f ? f.family_key : '', values: {\n      title: inpFamilyTitle.text, short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue, attributes: inpFamilyAttributes.text}};\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.', typed);\n    if (result && result.family_key) await this.select(result.family_key);\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -111964,7 +111970,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function () {\n    const f = this.family();\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');\n    if (result && result.family_key) await this.select(result.family_key);\n  }"
+          "async function () {\n    const f = this.family();\n    const typed = {kind: 'family', id: f ? f.family_key : '', values: {\n      title: inpFamilyTitle.text, short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue, attributes: inpFamilyAttributes.text}};\n    const result = await this.send(qCatalogFamily, () => ({\n      action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,\n      short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,\n      catalog_visibility: selFamilyVisibility.selectedOptionValue,\n      attributes: this.parseAttributes(inpFamilyAttributes.text),\n      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.', typed);\n    if (result && result.family_key) await this.select(result.family_key);\n  }"
         ],
         "messages": [],
         "name": "saveFamily",
@@ -112252,7 +112258,7 @@
       "pluginType": "JS",
       "publishedAction": {
         "actionConfiguration": {
-          "body": "async function () {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  }",
+          "body": "async function () {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    const typed = {kind: 'spec', id: String(m.ecommerce_id), values: {\n      syringe_ml: inpLcSyringe.text, loss_ml: inpLcLoss.text, residual_ml: inpLcResidual.text,\n      reserve_ml: inpLcReserve.text, shelf_life_days: inpLcShelf.text, flask_stages: inpLcStages.text,\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text}};\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved', typed);\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -112280,7 +112286,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function () {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  }"
+          "async function () {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    const typed = {kind: 'spec', id: String(m.ecommerce_id), values: {\n      syringe_ml: inpLcSyringe.text, loss_ml: inpLcLoss.text, residual_ml: inpLcResidual.text,\n      reserve_ml: inpLcReserve.text, shelf_life_days: inpLcShelf.text, flask_stages: inpLcStages.text,\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text}};\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved', typed);\n  }"
         ],
         "messages": [],
         "name": "saveSpec",
@@ -112292,7 +112298,7 @@
       },
       "unpublishedAction": {
         "actionConfiguration": {
-          "body": "async function () {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  }",
+          "body": "async function () {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    const typed = {kind: 'spec', id: String(m.ecommerce_id), values: {\n      syringe_ml: inpLcSyringe.text, loss_ml: inpLcLoss.text, residual_ml: inpLcResidual.text,\n      reserve_ml: inpLcReserve.text, shelf_life_days: inpLcShelf.text, flask_stages: inpLcStages.text,\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text}};\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved', typed);\n  }",
           "encodeParamsToggle": true,
           "jsArguments": [],
           "paginationType": "NONE",
@@ -112320,7 +112326,7 @@
         "invalids": [],
         "isValid": true,
         "jsonPathKeys": [
-          "async function () {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');\n  }"
+          "async function () {\n    const m = this.mapping();\n    if (!m) return showAlert('Select a saved product', 'warning');\n    const s = this.spec();\n    const typed = {kind: 'spec', id: String(m.ecommerce_id), values: {\n      syringe_ml: inpLcSyringe.text, loss_ml: inpLcLoss.text, residual_ml: inpLcResidual.text,\n      reserve_ml: inpLcReserve.text, shelf_life_days: inpLcShelf.text, flask_stages: inpLcStages.text,\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text}};\n    return this.send(qCatalogLc, () => ({\n      action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',\n      syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),\n      residual_ml: String(inpLcResidual.text).trim(), reserve_ml: String(inpLcReserve.text).trim(),\n      shelf_life_days: String(inpLcShelf.text).trim(),\n      flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),\n      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,\n      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved', typed);\n  }"
         ],
         "messages": [],
         "name": "saveSpec",
@@ -113926,6 +113932,194 @@
         ],
         "messages": [],
         "name": "loading",
+        "pageId": "Inventory - Commerce Mapping",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "7f537f3d34d8762c831cd711_51a0a2cb-f0b1-5d15-8a7d-d633514586d4",
+      "id": "Inventory - Commerce Mapping_ProductFamilies.draft",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function (kind, id) {\n    const d = appsmith.store.families_draft;\n    return d && d.kind === kind && d.id === String(id) ? d.values : null;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "kind"
+            },
+            {
+              "name": "id"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Inventory - Commerce Mapping_ProductFamilies",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "ProductFamilies.draft",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function (kind, id) {\n    const d = appsmith.store.families_draft;\n    return d && d.kind === kind && d.id === String(id) ? d.values : null;\n  }"
+        ],
+        "messages": [],
+        "name": "draft",
+        "pageId": "Inventory - Commerce Mapping",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function (kind, id) {\n    const d = appsmith.store.families_draft;\n    return d && d.kind === kind && d.id === String(id) ? d.values : null;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "kind"
+            },
+            {
+              "name": "id"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Inventory - Commerce Mapping_ProductFamilies",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "ProductFamilies.draft",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function (kind, id) {\n    const d = appsmith.store.families_draft;\n    return d && d.kind === kind && d.id === String(id) ? d.values : null;\n  }"
+        ],
+        "messages": [],
+        "name": "draft",
+        "pageId": "Inventory - Commerce Mapping",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "64d3aa45894a3a45d587973d_b59502fc-4667-52cb-91be-f05f0256f974",
+      "id": "Inventory - Commerce Mapping_ProductFamilies.familyDraft",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () { const f = this.family(); return this.draft('family', f ? f.family_key : ''); }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Inventory - Commerce Mapping_ProductFamilies",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "ProductFamilies.familyDraft",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () { const f = this.family(); return this.draft('family', f ? f.family_key : ''); }"
+        ],
+        "messages": [],
+        "name": "familyDraft",
+        "pageId": "Inventory - Commerce Mapping",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () { const f = this.family(); return this.draft('family', f ? f.family_key : ''); }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Inventory - Commerce Mapping_ProductFamilies",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "ProductFamilies.familyDraft",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () { const f = this.family(); return this.draft('family', f ? f.family_key : ''); }"
+        ],
+        "messages": [],
+        "name": "familyDraft",
         "pageId": "Inventory - Commerce Mapping",
         "policyMap": {},
         "runBehaviour": "MANUAL",

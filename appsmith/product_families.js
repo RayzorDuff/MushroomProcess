@@ -8,8 +8,22 @@ export default {
     return [{label: 'New product family', value: ''}].concat(
       this.families().map(f => ({label: `${f.title} (${f.state})`, value: f.family_key})));
   },
-  field(name) { const f = this.family(); return f && f[name] ? f[name] : ''; },
+  // What was typed for a request that was refused. Appsmith resets these inputs when page state is
+  // written, so the typed values become their defaults until the request succeeds.
+  draft(kind, id) {
+    const d = appsmith.store.families_draft;
+    return d && d.kind === kind && d.id === String(id) ? d.values : null;
+  },
+  familyDraft() { const f = this.family(); return this.draft('family', f ? f.family_key : ''); },
+  field(name) {
+    const d = this.familyDraft();
+    if (d) return d[name] || '';
+    const f = this.family();
+    return f && f[name] ? f[name] : '';
+  },
   attributeText() {
+    const d = this.familyDraft();
+    if (d) return d.attributes;
     const f = this.family();
     return f ? f.attributes.map(a => a.kind === 'weight' ? `${a.label}:${a.unit}` : a.label).join('; ') : 'Strain';
   },
@@ -75,6 +89,9 @@ export default {
     return m ? (appsmith.store.families_specs || []).find(s => String(s.ecommerce_id) === String(m.ecommerce_id)) || null : null;
   },
   specValue(name) {
+    const m = this.mapping();
+    const d = m ? this.draft('spec', m.ecommerce_id) : null;
+    if (d) return d[name] || '';
     const s = this.spec();
     if (!s || s[name] == null) return '';
     return Array.isArray(s[name]) ? s[name].join(', ') : String(s[name]);
@@ -114,32 +131,48 @@ export default {
     }
   },
   async select(key) { await storeValue('families_key', key || '', false); },
-  async send(query, build, done) {
+  async send(query, build, done, typed) {
     if (appsmith.store.families_busy) return;
+    let payload;
+    try {
+      // Read the inputs before writing any page state.
+      payload = JSON.stringify(build());
+    } catch (error) {
+      showAlert(error.message || String(error), 'error');
+      return;
+    }
     await storeValue('families_busy', true, false);
     try {
-      const result = this.parse(await query.run({payload: JSON.stringify(build())}));
+      const result = this.parse(await query.run({payload}));
       showAlert(done, 'success');
+      await removeValue('families_draft');
       await this.load();
       return result;
     } catch (error) {
       const message = error.message || String(error);
       showAlert(message, 'error');
-      // Reloading replaces the fields, so a refused request keeps what was typed. Only a record that
-      // someone else changed is read again.
-      if (/changed since it was loaded/.test(message)) await this.load();
+      // A record that someone else changed is read again; anything else keeps what was typed.
+      if (/changed since it was loaded/.test(message)) {
+        await removeValue('families_draft');
+        await this.load();
+      } else if (typed) {
+        await storeValue('families_draft', typed, false);
+      }
     } finally {
       await storeValue('families_busy', false, false);
     }
   },
   async saveFamily() {
     const f = this.family();
+    const typed = {kind: 'family', id: f ? f.family_key : '', values: {
+      title: inpFamilyTitle.text, short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,
+      catalog_visibility: selFamilyVisibility.selectedOptionValue, attributes: inpFamilyAttributes.text}};
     const result = await this.send(qCatalogFamily, () => ({
       action: 'save', family_key: f ? f.family_key : '', title: inpFamilyTitle.text,
       short_description: inpFamilyShort.text, full_description: inpFamilyFull.text,
       catalog_visibility: selFamilyVisibility.selectedOptionValue,
       attributes: this.parseAttributes(inpFamilyAttributes.text),
-      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.');
+      expected_revision: f ? String(f.revision) : ''}), 'Family saved. Approve it before adding variations.', typed);
     if (result && result.family_key) await this.select(result.family_key);
   },
   async setState(action) {
@@ -165,6 +198,10 @@ export default {
     const m = this.mapping();
     if (!m) return showAlert('Select a saved product', 'warning');
     const s = this.spec();
+    const typed = {kind: 'spec', id: String(m.ecommerce_id), values: {
+      syringe_ml: inpLcSyringe.text, loss_ml: inpLcLoss.text, residual_ml: inpLcResidual.text,
+      reserve_ml: inpLcReserve.text, shelf_life_days: inpLcShelf.text, flask_stages: inpLcStages.text,
+      eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text}};
     return this.send(qCatalogLc, () => ({
       action: 'save', ecommerce_id: String(m.ecommerce_id), expected_revision: s ? String(s.revision) : '',
       syringe_ml: String(inpLcSyringe.text).trim(), loss_ml: String(inpLcLoss.text).trim(),
@@ -172,7 +209,7 @@ export default {
       shelf_life_days: String(inpLcShelf.text).trim(),
       flask_stages: String(inpLcStages.text).split(',').map(x => x.trim()).filter(Boolean),
       eligibility_category: selLcCategory.selectedOptionValue || '', eligibility_note: inpLcNote.text,
-      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved');
+      eligibility_confirmed: String(chkLcEligibility.isChecked === true)}), 'Specification saved', typed);
   },
   async disableSpec() {
     const s = this.spec();
