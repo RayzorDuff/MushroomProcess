@@ -248,7 +248,7 @@
   ],
   "artifact": {
     "path": "appsmith/MushroomProcess.json",
-    "sha256": "ba1d721ba9578211edbcd66a9c60deb92291d506d5c249d8aa41a0f015ab9d2f",
+    "sha256": "ea191fa5a38d507a1e41e924616f07a669961d701b03a798b1031954ed4d6009",
     "source_revision": "e9899e6142bfe1aee47d239de2e3881e4cbfe6d4",
     "release_metadata_note": "2026.12 repairs Products published/unpublished navigation dynamic registration only; accepted runtime source remains source_revision. Targeted import/navigation acceptance required before optional runtime adoption."
   }

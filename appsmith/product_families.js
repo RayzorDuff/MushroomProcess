@@ -125,6 +125,7 @@ export default {
   async reload() {
     try {
       const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));
+      await CatalogMapping.keepForm();
       await storeValue('families_list', families.families || [], false);
     } catch (_) {
       /* a database without product families keeps the form working for standalone products */

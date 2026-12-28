@@ -264,6 +264,8 @@ export default {
       const rows = await qCatalogList.run();
       if (appsmith.store.catalog_list_loading?.token !== token) return this.data();
       const parsed = this.parse(rows);
+      // New lists re-evaluate the form's dropdowns: keep what was chosen while the query ran.
+      await this.keepForm();
       await storeValue('catalog_list_snapshot', parsed, false);
       await removeValue('catalog_list_error');
       await this.loadVisibility(token);
@@ -1221,6 +1223,7 @@ export default {
     await storeValue('catalog_item_groups_loading', true, false);
     try {
       const state = this.parse(await qCatalogAction.run({payload: JSON.stringify({action: 'item_groups', ecommerce_id: id})}));
+      await this.keepForm();
       await storeValue('catalog_item_groups', {...state, ecommerce_id: id, loaded_at: new Date().toISOString()}, false);
       await removeValue('catalog_item_groups_error');
       return state;
@@ -1638,7 +1641,9 @@ export default {
   },
   async loadTaxOptions() {
     try {
-      await storeValue('catalog_tax_options', this.parse(await qCatalogAction.run({payload: JSON.stringify({action: 'tax_options'})})), false);
+      const lists = this.parse(await qCatalogAction.run({payload: JSON.stringify({action: 'tax_options'})}));
+      await this.keepForm();
+      await storeValue('catalog_tax_options', lists, false);
       await removeValue('catalog_tax_options_error');
     } catch (error) {
       await storeValue('catalog_tax_options_error', 'The tax classifications could not be loaded: ' + (error?.message || String(error)), false);
@@ -1647,7 +1652,9 @@ export default {
   // WooCommerce's own category list. Without migration 106 the form works as before, without categories.
   async loadCategories() {
     try {
-      await storeValue('catalog_categories', this.parse(await qCatalogAction.run({payload: JSON.stringify({action: 'storefront_categories'})})), false);
+      const lists = this.parse(await qCatalogAction.run({payload: JSON.stringify({action: 'storefront_categories'})}));
+      await this.keepForm();
+      await storeValue('catalog_categories', lists, false);
     } catch (_) {
       await removeValue('catalog_categories');
     }
