@@ -64,6 +64,11 @@ def provision(database):
         psql(database, file=ROOT / f'schema/pgsql/operations/{name}.sql')
 
 
+def portable(sql):
+    """A newer pg_dump/pg_restore client emits a setting an older server rejects."""
+    return '\n'.join(line for line in sql.splitlines() if not line.startswith('SET transaction_timeout')) + '\n'
+
+
 def create(name):
     run('dropdb', '--if-exists', name)
     run('createdb', name)
@@ -114,7 +119,7 @@ def normalized_schema(database):
     create('mp_accept_normal')
     psql('mp_accept_normal', 'DROP SCHEMA public CASCADE;')
     dumped = run('pg_dump', '--schema-only', '--schema=public', '-d', database).stdout
-    psql('mp_accept_normal', dumped)
+    psql('mp_accept_normal', portable(dumped))
     text = run('pg_dump', '--schema-only', '--schema=public', '-d', 'mp_accept_normal').stdout
     return sorted(line.rstrip(',') for line in text.splitlines()
                   if line and not line.startswith(('\\', '--')))
@@ -203,7 +208,7 @@ def main():
               str((sorted(set(upgraded) - set(clean)), sorted(set(clean) - set(upgraded)))))
 
         create('mp_accept_restored')
-        run('pg_restore', '--exit-on-error', '-d', 'mp_accept_restored', backup)
+        psql('mp_accept_restored', portable(run('pg_restore', '-f', '-', backup).stdout))
         check('the backup restores the pre-upgrade data', rows('mp_accept_restored', shape) == before)
 
         base = ROOT / 'schema/pgsql/base/001_schema.sql'
