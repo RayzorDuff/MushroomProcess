@@ -37449,7 +37449,6 @@ REVOKE ALL ON FUNCTION public.mp_catalog_open_order_count(p_ec bigint) FROM PUBL
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_operator(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_catalog_operator(p jsonb) TO mp_catalog_operator;
 
 
 --
@@ -37646,7 +37645,6 @@ REVOKE ALL ON FUNCTION public.mp_catalog_tax_projection(p jsonb) FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_tax_status(p_ecommerce_id bigint) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_catalog_tax_status(p_ecommerce_id bigint) TO mp_catalog_operator;
 
 
 --
@@ -37661,7 +37659,6 @@ REVOKE ALL ON FUNCTION public.mp_catalog_tax_wording(p_ready jsonb, p_cls jsonb)
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_tax_worker(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_catalog_tax_worker(p jsonb) TO mp_catalog_worker;
 
 
 --
@@ -37669,7 +37666,6 @@ GRANT ALL ON FUNCTION public.mp_catalog_tax_worker(p jsonb) TO mp_catalog_worker
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_visibility(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_catalog_visibility(p jsonb) TO mp_catalog_operator;
 
 
 --
@@ -37705,7 +37701,6 @@ REVOKE ALL ON FUNCTION public.mp_catalog_visibility_state(p_ec bigint) FROM PUBL
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_visibility_worker(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_catalog_visibility_worker(p jsonb) TO mp_catalog_worker;
 
 
 --
@@ -37713,7 +37708,6 @@ GRANT ALL ON FUNCTION public.mp_catalog_visibility_worker(p jsonb) TO mp_catalog
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_worker(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_catalog_worker(p jsonb) TO mp_catalog_worker;
 
 
 --
@@ -38106,7 +38100,6 @@ REVOKE ALL ON FUNCTION public.mp_generated_business_id(p_table regclass, p_colum
 --
 
 REVOKE ALL ON FUNCTION public.mp_lc_admin(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_lc_admin(p jsonb) TO mp_catalog_operator;
 
 
 --
@@ -38205,7 +38198,6 @@ REVOKE ALL ON FUNCTION public.mp_pickup_worker(p jsonb) FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION public.mp_product_family(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_product_family(p jsonb) TO mp_catalog_operator;
 
 
 --

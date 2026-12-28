@@ -1,6 +1,6 @@
 {
   "scope": "review inventory; not an executable migration selection or deployed-state assertion",
-  "source_revision": "a914b993861b073e5f39e88c9dc6d92ea31af90e",
+  "source_revision": "e9899e6142bfe1aee47d239de2e3881e4cbfe6d4",
   "production_discovered": false,
   "migrations": [
     {
@@ -248,8 +248,8 @@
   ],
   "artifact": {
     "path": "appsmith/MushroomProcess.json",
-    "sha256": "5bc4cb777869158de04f20b3c2c249512d3b15a898895ff6d4ab441ec3a9c47d",
-    "source_revision": "a914b993861b073e5f39e88c9dc6d92ea31af90e",
+    "sha256": "0ab072e16bab53790c282b075f46ed400e503591d7c8e73f62e1b8e909daf4e6",
+    "source_revision": "e9899e6142bfe1aee47d239de2e3881e4cbfe6d4",
     "release_metadata_note": "2026.12 repairs Products published/unpublished navigation dynamic registration only; accepted runtime source remains source_revision. Targeted import/navigation acceptance required before optional runtime adoption."
   }
 }
