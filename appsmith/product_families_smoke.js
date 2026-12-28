@@ -81,6 +81,19 @@ const pf = load('product_families.js', context);
   selected = null;
   assert.match(pf.memberText(), /Select a saved product/);
 
+  // The catalog's automatic refresh would reset these inputs, so it waits while the section is open.
+  let refreshed = 0;
+  const catalog = load('catalog_mapping.js', { ...common, clearInterval: () => {} });
+  catalog.refresh = async () => { refreshed += 1; };
+  catalog.outstandingRequests = () => [1];
+  Object.assign(store, { catalog_auto_refresh: { running: true, until: Date.now() + 60000 },
+    catalog_admin_view: true, families_open: true });
+  await catalog.autoRefreshTick();
+  assert.strictEqual(refreshed, 0);
+  store.families_open = false;
+  await catalog.autoRefreshTick();
+  assert.strictEqual(refreshed, 1);
+
   // Preparation: one request identity per run, kept when the outcome is unknown.
   let fail = true;
   const prepared = [];

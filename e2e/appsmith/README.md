@@ -53,6 +53,7 @@ Each of these produced a false failure or hid a result. Keep them when adapting 
 | Behaviour | What the helper does |
 | --- | --- |
 | Clicks made while a page is loading are dropped, and an input is reset when the data behind it is read again. | `settle` waits for the page's queries to finish before a fill or a row selection. |
+| An automatic refresh resets inputs while they are being typed in. | The application pauses it while the family section is open; a journey that fails only on a later pass may be seeing this. |
 | A second click on the selected table row clears the selection. | `row` clicks only until the table marks the row. |
 | A button's action is attached to the element around the button. | `click` clicks that element. |
 | The network never goes idle. | Wait for a named widget, value or query, not for `networkidle`. |
