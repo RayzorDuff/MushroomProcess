@@ -871,7 +871,10 @@ that matched; *Latest check* is what WooCommerce showed most recently, with the 
 
 *Needs attention* with *WooCommerce content differs* means that a stock run saw texts other than the verified
 ones. It names the fields, for example *parent title* or *variation description*. Correct them in WooCommerce,
-or publish again from ERPNext; the next stock run clears the notice when the texts match.
+or publish again from ERPNext; the next stock run clears the notice when the texts match. The texts compared
+against are the ones read by the last successful **Publish** or **Check Editorial Content**. A product verified
+before migration 117 records them on its first stock run instead, so run **Check Editorial Content** on each
+such family variation after the upgrade: it compares the parent and variation with ERPNext.
 
 WooCommerce removes some markup from descriptions when it saves them. The page reports this and treats
 the content as equal when the text, links, images and formatting are the same.

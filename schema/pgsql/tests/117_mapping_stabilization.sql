@@ -66,7 +66,7 @@ BEGIN
       'product_type', 'variation', 'status', 'draft', 'parent_status', 'draft', 'attributes_complete', true, 'purchasable', true))));
   RETURN c;
 END $$;
-CREATE FUNCTION pg_temp.settle(p_ec bigint, p_kind text, p_var text) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.settle(p_ec bigint, p_kind text, p_var text, p_fields jsonb DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE c jsonb; pub boolean := p_kind = 'publish_product'; st text;
 BEGIN
   c := pg_temp.wk('{"action":"claim_publication"}');
@@ -75,7 +75,7 @@ BEGIN
   END IF;
   st := CASE WHEN pub THEN 'publish' ELSE 'draft' END;
   PERFORM pg_temp.wk(jsonb_build_object('action', 'complete_publication', 'request_id', c->>'request_id', 'claim_token', c->>'claim_token',
-    'result', jsonb_build_object('external_product_id', '7000', 'sku', c->>'sku', 'erp_publication_status', CASE WHEN pub THEN 'Published' ELSE 'Draft' END,
+    'result', jsonb_strip_nulls(jsonb_build_object('woo_fields', p_fields)) || jsonb_build_object('external_product_id', '7000', 'sku', c->>'sku', 'erp_publication_status', CASE WHEN pub THEN 'Published' ELSE 'Draft' END,
       'erp_public_title', 'Synthetic culture', 'erp_editorial_hash', pg_temp.h('erp-' || p_var), 'woo_title', 'Synthetic cultures',
       'woo_status', st, 'woo_editorial_hash', pg_temp.h('variation-' || p_var),
       'editorial_drift_status', CASE WHEN pub THEN 'in_sync' ELSE 'pending_projection' END, 'catalog_visibility', 'visible',
@@ -182,15 +182,18 @@ BEGIN
   PERFORM pg_temp.advance();
   PERFORM pg_temp.settle(b, 'editorial_check', '7002');
   PERFORM pg_temp.advance();
-  PERFORM pg_temp.settle(b, 'publish_product', '7002');
+  PERFORM pg_temp.settle(b, 'publish_product', '7002', pg_temp.fields('7002'));
   PERFORM pg_temp.advance();
   PERFORM pg_temp.expect('parents', (SELECT count(DISTINCT external_product_id) FROM public.ecommerce WHERE nocopk IN (a, b)), 1::bigint);
   PERFORM pg_temp.expect('variations', (SELECT count(DISTINCT external_variation_id) FROM public.ecommerce WHERE nocopk IN (a, b)), 2::bigint);
   PERFORM pg_temp.expect('skus', (SELECT count(DISTINCT external_sku) FROM public.ecommerce WHERE nocopk IN (a, b)), 2::bigint);
   PERFORM pg_temp.expect('items', (SELECT count(DISTINCT erp_item_code) FROM public.ecommerce WHERE nocopk IN (a, b)), 2::bigint);
+  -- The verification itself recorded the baseline: an edit before the first stock run is not accepted.
+  PERFORM pg_temp.sync(b, 3, pg_temp.h('variation-7002'), pg_temp.fields('7002', 'edited before any stock run'));
+  PERFORM pg_temp.expect('early edit', pg_temp.drift(b), 'drift_detected | WooCommerce changed since it was last verified: parent title');
   PERFORM pg_temp.sync(b, 3, pg_temp.h('variation-7002'), pg_temp.fields('7002'));
   PERFORM pg_temp.expect('second in sync', pg_temp.drift(b), 'in_sync');
-  -- Publishing the sibling rewrote the shared parent; the next stock run records it again for the first.
+  -- The first variation keeps its own description hash and takes the parent hashes its sibling just verified.
   PERFORM pg_temp.sync(a, 0, pg_temp.h('variation-7001'), pg_temp.fields('7001'));
   PERFORM pg_temp.expect('stock is separate', (SELECT string_agg(last_verified_stock::text, ',' ORDER BY ecommerce_id)
                                                FROM public.mp_catalog_mappings WHERE ecommerce_id IN (a, b)), '0,3');

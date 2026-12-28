@@ -1,9 +1,10 @@
 -- #198: stabilize product-family publication and simplify Inventory & Commerce Mapping.
 --
 -- Additive and forward-only. No mapping, identity or synchronization state is rewritten here.
---  * The stock publication also reports one hash per WooCommerce editorial field. The first readback of a
---    verified product records them; a later difference is reported by field name, and clears itself when
---    WooCommerce matches again. For a family variation this covers its parent's texts and its own description.
+--  * One hash per WooCommerce editorial field is recorded from the readback that verified a publication or
+--    content check, and the stock publication compares it. A difference is reported by field name and clears
+--    itself when WooCommerce matches again. For a family variation this covers its parent's texts and its own
+--    description. A product verified before this file records them on its first stock readback instead.
 --  * A stopped verification says what did not hold instead of assuming the storefront was edited.
 --  * Stock that WooCommerce confirmed as zero is "out of stock", not "never verified".
 --  * Publish & Activate can add the new product to an approved family in the same transaction.
@@ -26,7 +27,7 @@ $$;
 
 ALTER TABLE public.mp_catalog_mappings ADD COLUMN editorial_verified_fields jsonb;
 COMMENT ON COLUMN public.mp_catalog_mappings.editorial_verified_fields IS
-  'Hashes of the WooCommerce editorial fields as the stock publication first read them after verification.';
+  'Hashes of the WooCommerce editorial fields last verified against ERPNext.';
 
 -- Compare what WooCommerce shows now with what was verified. Hashes only; no content is stored.
 CREATE FUNCTION public.mp_catalog_editorial_fields(p_ec bigint, p_fields jsonb) RETURNS void
@@ -58,9 +59,14 @@ BEGIN
     UPDATE public.mp_catalog_mappings
     SET editorial_drift_status = 'drift_detected', editorial_drift_detail = prefix || ': ' || changed
     WHERE ecommerce_id = p_ec;
-  ELSIF m.editorial_drift_detail LIKE prefix || '%' THEN
+  ELSE
+    -- A sibling's publication records only the parent texts; this variation's own are added here.
     UPDATE public.mp_catalog_mappings
-    SET editorial_drift_status = 'in_sync', editorial_drift_detail = NULL
+    SET editorial_verified_fields = seen || editorial_verified_fields,
+        editorial_drift_status = CASE WHEN editorial_drift_detail LIKE prefix || '%' THEN 'in_sync'
+                                      ELSE editorial_drift_status END,
+        editorial_drift_detail = CASE WHEN editorial_drift_detail LIKE prefix || '%' THEN NULL
+                                      ELSE editorial_drift_detail END
     WHERE ecommerce_id = p_ec;
   END IF;
 END;
@@ -149,22 +155,29 @@ BEGIN
  RAISE EXCEPTION 'Unsupported stock publisher action';
 END $$;
 
--- A verified publication or content check replaces what the next readback is compared with. Publishing one
--- variation also writes the parent texts its siblings share.
+-- A verified publication or content check replaces what later readbacks are compared with, using what it read
+-- itself: an edit made before the next stock run is still found. Publishing one variation also writes and
+-- verifies the parent texts its siblings share; their own descriptions are kept. A completion without field
+-- hashes (an older RootedOps worker) replaces nothing, so a change is reported rather than accepted.
 CREATE FUNCTION public.mp_catalog_editorial_rebaseline() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE seen jsonb;
 BEGIN
-  UPDATE public.mp_catalog_mappings m
-  SET editorial_verified_fields = NULL,
-      editorial_drift_status = CASE WHEN m.editorial_drift_detail LIKE 'WooCommerce changed since it was last verified%'
-                                    THEN 'in_sync' ELSE m.editorial_drift_status END,
-      editorial_drift_detail = CASE WHEN m.editorial_drift_detail LIKE 'WooCommerce changed since it was last verified%'
-                                    THEN NULL ELSE m.editorial_drift_detail END
-  WHERE m.ecommerce_id = NEW.ecommerce_id OR m.ecommerce_id IN (
-    SELECT other.nocopk FROM public.ecommerce one
-    JOIN public.ecommerce other ON other.external_product_id = one.external_product_id
-      AND lower(other.provider) = lower(one.provider) AND other.site_key IS NOT DISTINCT FROM one.site_key
-    WHERE one.nocopk = NEW.ecommerce_id AND coalesce(one.external_product_id, '') <> '');
+  IF jsonb_typeof(NEW.result->'woo_fields') IS DISTINCT FROM 'object' THEN RETURN NEW; END IF;
+  SELECT jsonb_object_agg(x.key, x.value) INTO seen FROM jsonb_each_text(NEW.result->'woo_fields') x
+  WHERE x.key IN ('title', 'short_description', 'full_description', 'seo_title', 'seo_description',
+                  'variation_description') AND x.value ~ '^[0-9a-f]{64}$';
+  IF seen IS NULL THEN RETURN NEW; END IF;
+  UPDATE public.mp_catalog_mappings SET editorial_verified_fields = seen WHERE ecommerce_id = NEW.ecommerce_id;
+  IF seen ? 'variation_description' THEN
+    UPDATE public.mp_catalog_mappings m
+    SET editorial_verified_fields = coalesce(m.editorial_verified_fields, '{}'::jsonb) || (seen - 'variation_description')
+    WHERE m.ecommerce_id <> NEW.ecommerce_id AND m.ecommerce_id IN (
+      SELECT other.nocopk FROM public.ecommerce one
+      JOIN public.ecommerce other ON other.external_product_id = one.external_product_id
+        AND lower(other.provider) = lower(one.provider) AND other.site_key IS NOT DISTINCT FROM one.site_key
+      WHERE one.nocopk = NEW.ecommerce_id AND coalesce(one.external_product_id, '') <> '');
+  END IF;
   RETURN NEW;
 END;
 $$;
