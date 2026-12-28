@@ -77,16 +77,10 @@ class App:
     def click(self, name):
         button = self.w(name).locator('button').first
         expect(button).to_be_enabled(timeout=TIMEOUT)
-        try:
-            button.click(timeout=TIMEOUT)
-        except Exception as error:
-            # Name what is on top of the button: Playwright's own message shows only a generated class.
-            hit = button.evaluate('''b => { const r = b.getBoundingClientRect();
-                const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-                return {button: b.outerHTML.slice(0, 300), pointerEvents: getComputedStyle(b).pointerEvents,
-                        rect: [r.x, r.y, r.width, r.height], top: top && top.outerHTML.slice(0, 300),
-                        widget: top && top.closest('[data-widgetname-cy]')?.dataset.widgetnameCy}; }''')
-            raise AssertionError(f'{name} could not be clicked: {hit}') from error
+        # Appsmith attaches the action to the element around the button, and hit-testing lands there on
+        # some rows. Click that element: it is what an operator's pointer reaches, and Playwright still
+        # refuses the click if anything else covers it.
+        button.locator('xpath=..').click()
 
     def fill(self, name, value):
         field = self.w(name).locator('input, textarea').first
@@ -166,8 +160,8 @@ def navigation(ctx):
     expect(app.w('chkShowFamilies')).to_have_count(0, timeout=TIMEOUT)
     nav = app.w('navMainNavigation')
     expect(nav).to_be_visible()
-    nav.get_by_text(re.compile('Fulfillment', re.I)).first.click()
-    app.page.get_by_text('Culture Preparation', exact=False).first.click()
+    nav.get_by_text('Inventory', exact=True).first.click()
+    app.page.get_by_text('Culture Preparation', exact=True).first.click()
     expect(app.w('txtLcTitle')).to_be_visible(timeout=TIMEOUT)
     app.shot('lc-page')
 
