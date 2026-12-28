@@ -95,6 +95,12 @@ class App:
             self.w(name).locator('label').first.click()
         expect(box).to_be_checked(checked=on, timeout=TIMEOUT)
 
+    def open_families(self):
+        """Show the families section and wait until its saved records have arrived."""
+        self.check('chkShowFamilies')
+        expect(self.w('txtFamilyStatus')).not_to_contain_text('Loading', timeout=TIMEOUT)
+        expect(self.w('btnFamilySave').locator('button')).to_be_enabled(timeout=TIMEOUT)
+
     def choose(self, name, label):
         self.w(name).locator('.bp3-button, .rc-select-selector, [role="combobox"]').first.click()
         menu = self.page.locator('.select-popover-wrapper, .rc-select-dropdown, .bp3-popover-content').last
@@ -172,9 +178,11 @@ def families(ctx):
     app = ctx.app('manager')
     app.open(PAGE_MAPPING)
     app.check('chkCatAdminView')
-    app.check('chkShowFamilies')
+    app.open_families()
     for title, attributes, count in (('E2E Grow Bags', 'Strain; Weight:lb', 2), ('E2E Gourmet LC', 'Strain', 1)):
         app.choose('selFamily', 'New product family')
+        # The fields switch to the chosen family a moment after the choice; typing earlier would be replaced.
+        expect(app.w('inpFamilyTitle').locator('input, textarea').first).to_have_value('')
         app.fill('inpFamilyTitle', title)
         app.fill('inpFamilyAttributes', attributes)
         app.fill('inpFamilyShort', f'{title} for the browser check')
@@ -221,8 +229,9 @@ def specification(ctx):
     app = ctx.app('manager')
     app.open(PAGE_MAPPING)
     app.check('chkCatAdminView')
-    app.check('chkShowFamilies')
+    app.open_families()
     app.row('tblCatalogMappings', 'Oyster')
+    app.text('txtFamilyMember', 'E2E LC syringe')
     app.text('txtLcStatus', 'Package-to-order is off')
     ec = db.one("SELECT nocopk FROM public.ecommerce WHERE external_sku='E2E-LC-OY'")
     specs = 'SELECT count(*) FROM public.mp_lc_specs WHERE ecommerce_id=%s'
@@ -254,7 +263,7 @@ def restricted(ctx):
     app = ctx.app('operator')
     app.open(PAGE_MAPPING)
     app.check('chkCatAdminView')
-    app.check('chkShowFamilies')
+    app.open_families()
     app.choose('selFamily', 'E2E Grow Bags')
     app.text('txtFamilyStatus', 'approved')
     app.fill('inpFamilyShort', 'Changed by an ordinary operator')
@@ -348,7 +357,7 @@ def restored(ctx):
     app = ctx.app('manager')
     app.open(PAGE_MAPPING)
     app.check('chkCatAdminView')
-    app.check('chkShowFamilies')
+    app.open_families()
     app.choose('selFamily', 'E2E Grow Bags')
     app.text('txtFamilyStatus', 'approved')
     app.text('txtFamilyStatus', 'E2E-RE-25')
