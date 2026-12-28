@@ -127,7 +127,8 @@ while IFS='|' read -r stem rel kind requires; do
   REQUIRES[$stem]="$requires"
   reviewed_file "$SCHEMA_DIR/$rel"
   reviewed_file "$CHECK_DIR/$stem.sql"
-  if [[ "$kind" == migration && -e "$SCHEMA_DIR/tests/$stem.sql" ]]; then
+  # Isolated regressions run after the upgrade; files up to 086 predate that contract.
+  if [[ "$kind" == migration && "${stem:0:3}" > 086 ]]; then
     reviewed_file "$SCHEMA_DIR/tests/$stem.sql"
     TESTS+=("schema/pgsql/tests/$stem.sql")
   fi

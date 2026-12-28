@@ -4,7 +4,7 @@ CREATE ROLE mp_109_worker; CREATE ROLE mp_109_page; CREATE ROLE mp_109_other;
 GRANT EXECUTE ON FUNCTION public.mp_commerce_ingest(jsonb) TO mp_109_worker;
 GRANT EXECUTE ON FUNCTION public.mp_commerce_assign_inventory(jsonb) TO mp_109_page;
 -- Installing the migration again grants the roles that exist now, and is otherwise harmless.
-\ir ../109_cash_orders.sql
+\ir ../migrations/109_cash_orders.sql
 DO $$ BEGIN
  IF NOT has_function_privilege('mp_109_worker','public.mp_commerce_defer_cash(jsonb)','EXECUTE')
     OR NOT has_function_privilege('mp_109_worker','public.mp_commerce_cash_progress(jsonb)','EXECUTE')

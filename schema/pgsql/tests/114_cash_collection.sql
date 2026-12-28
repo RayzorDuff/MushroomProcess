@@ -5,7 +5,7 @@ GRANT EXECUTE ON FUNCTION public.mp_commerce_ingest(jsonb) TO mp_114_worker;
 GRANT EXECUTE ON FUNCTION public.mp_commerce_assign_inventory(jsonb) TO mp_114_page;
 GRANT EXECUTE ON FUNCTION public.mp_shipping_action(jsonb) TO mp_114_shipping;
 -- Installing the migration again grants the roles that exist now, and is otherwise harmless.
-\ir ../114_cash_collection.sql
+\ir ../migrations/114_cash_collection.sql
 DO $$ BEGIN
  IF NOT has_function_privilege('mp_114_shipping','public.mp_commerce_collect_cash(jsonb)','EXECUTE')
     OR NOT has_function_privilege('mp_114_shipping','public.mp_commerce_cash_state(text,text)','EXECUTE')

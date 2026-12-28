@@ -260,7 +260,8 @@ def compare_base(base, head):
     base_entries = base['entries']
     head_entries = head['entries']
     head_by_id = {e['id']: e for e in head_entries}
-    base_ordered = [e['id'] for e in base_entries if e['kind'] in ORDERED]
+    # Format 1 called every pre-086 file `baseline`; those keep their order too.
+    base_ordered = [e['id'] for e in base_entries if e['kind'] in (*ORDERED, 'baseline')]
     head_ordered = [e['id'] for e in head_entries if e['kind'] in ORDERED]
     if head_ordered[:len(base_ordered)] != base_ordered:
         errors.append('entries already on the base branch must keep their order; append new migrations')
