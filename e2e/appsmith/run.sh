@@ -30,7 +30,7 @@ trap cleanup EXIT
 E2E_CATALOG_PASSWORD="$(openssl rand -hex 18)"
 export E2E_CATALOG_PASSWORD
 docker run -d --name "$name" -p 127.0.0.1:8200:80 --add-host host.docker.internal:host-gateway \
-  -e APPSMITH_DISABLE_TELEMETRY=true -e APPSMITH_MAIL_ENABLED=false \
+  -e APPSMITH_DISABLE_TELEMETRY=true -e APPSMITH_MAIL_ENABLED=false -e APPSMITH_BASE_URL=http://127.0.0.1:8200 \
   -e APPSMITH_ENCRYPTION_PASSWORD="$(openssl rand -hex 16)" -e APPSMITH_ENCRYPTION_SALT="$(openssl rand -hex 16)" \
   "$appsmith_image" >/dev/null
 
