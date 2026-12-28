@@ -184,6 +184,7 @@ def families(ctx):
         app.text('txtFamilyStatus', title)
         app.click('btnFamilyApprove')
         db.wait('SELECT state FROM public.mp_product_families WHERE title=%s', title, want='approved')
+        app.text('txtFamilyStatus', f'{title}: approved')
     app.shot('approved')
 
     enrolled = 'SELECT count(*) FROM public.mp_product_family_variations v JOIN public.ecommerce e ' \
@@ -230,8 +231,10 @@ def specification(ctx):
         app.fill(name, value)
     app.choose('selLcCategory', 'Gourmet')
     app.click('btnLcSave')
-    app.message(re.compile('confirm', re.I))
+    app.message(re.compile('Confirm that this is a lawful'))
     assert db.one(specs, ec) == 0, 'saved without the eligibility confirmation'
+    expect(app.w('btnLcSave').locator('button')).to_be_enabled(timeout=TIMEOUT)
+    expect(app.w('inpLcSyringe').locator('input, textarea').first).to_have_value('10')  # a refusal keeps the input
     app.shot('confirmation-required')
     app.check('chkLcEligibility')
     app.click('btnLcSave')
@@ -309,7 +312,7 @@ def preparation(ctx):
         app.confirm_dialog()
 
     prepare('1')
-    app.message(re.compile('confirm', re.I))
+    app.message(re.compile('Only a confirmed, unrefunded'))
     expect(app.w('btnLcPrepare').locator('button')).to_be_enabled(timeout=TIMEOUT)
     assert db.one(products) == start and db.one(prepared) == 0, 'prepared before confirmation'
     app.shot('refused')

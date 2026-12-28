@@ -120,11 +120,15 @@ export default {
     try {
       const result = this.parse(await query.run({payload: JSON.stringify(build())}));
       showAlert(done, 'success');
+      await this.load();
       return result;
     } catch (error) {
-      showAlert(error.message || String(error), 'error');
+      const message = error.message || String(error);
+      showAlert(message, 'error');
+      // Reloading replaces the fields, so a refused request keeps what was typed. Only a record that
+      // someone else changed is read again.
+      if (/changed since it was loaded/.test(message)) await this.load();
     } finally {
-      await this.load();
       await storeValue('families_busy', false, false);
     }
   },
