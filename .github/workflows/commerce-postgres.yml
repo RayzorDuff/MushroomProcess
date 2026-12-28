@@ -97,6 +97,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/112_product_families.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/113_lc_package_to_order.sql
           for m in 112_product_families 113_lc_package_to_order; do test "$(psql -X -At -v ON_ERROR_STOP=1 -f "schema/pgsql/operations/upgrade_checks/$m.sql")" = "applied"; done
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/114_cash_collection.sql
+          python3 schema/pgsql/tests/114_cash_collection_concurrency.py
       - name: Validate #208 prepared lifecycle state reconciliation SQL queries
         run: |
           python3 - <<'PYSQL'

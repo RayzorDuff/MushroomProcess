@@ -69,7 +69,15 @@ async function main() {
   }};
 
   await shipping.loadPreparation();
+  // A row that is chosen while the list refreshes is selected; while a change runs it is not.
+  appsmith.store.shipping_busy = true;
   await shipping.selectBox(box, 'preparation');
+  assert.equal(shipping.selectedBoxId(), '');
+  delete appsmith.store.shipping_busy;
+  appsmith.store.shipping_preparation_loading = {scope: shipping.scope(), token: 'refresh'};
+  await shipping.selectBox(box, 'preparation');
+  assert.equal(shipping.selectedBoxId(), box.id);
+  delete appsmith.store.shipping_preparation_loading;
   assert.equal(shipping.assignments()[0].item_name, 'Synthetic item');
   assert.match(shipping.summary(), /Standard[\s\S]*7.50/);
   assert.match(shipping.issue('quote', 'preparation'), /disabled/);
@@ -321,6 +329,9 @@ async function main() {
   qShippingAction.run = origActionRun;
 
   // Delivery & Completion retains facility scope and distinguishes carrier event time vs recorded-at time
+  global.CashDesk = load('cash_desk.js');
+  global.chkWooCashEarlier = {isChecked: false};
+  global.inpWooCashDay = {text: ''};
   const deliveryOps = load('shipping_delivery_ops.js');
   global.ShippingOps = deliveryOps;
   // Completion status is read-only administrator information. A missing function never stops shipping.
@@ -337,7 +348,23 @@ async function main() {
     ['44', 'Waiting', 'Waiting for every unit to be delivered or collected.'], ['45', 'Needs review', 'A new reason']]);
   assert.match(deliveryOps.scopeSummary(), /Facility queue \(all orders/);
   assert.equal(deliveryOps.boxes('delivery').some(b => b.id === 'box-order-2'), true);
+  appsmith.store.shipping_preparation_loading = {scope: deliveryOps.scope(), token: 'refresh'};
   await deliveryOps.selectBox(boxOrder2, 'delivery');
+  delete appsmith.store.shipping_preparation_loading;
+  assert.equal(deliveryOps.box().id, boxOrder2.id);
+  // The same while the operator's own refresh or facility queue is still loading its last part.
+  for (const action of ['refresh', 'facility']) {
+    const load = deliveryOps.loadCompletions;
+    let chosen;
+    deliveryOps.loadCompletions = async () => {
+      delete appsmith.store.shipping_selected_box;
+      await deliveryOps.selectBox(boxOrder2, 'delivery');
+      chosen = deliveryOps.box().id;
+    };
+    await deliveryOps.run(action, 'delivery');
+    deliveryOps.loadCompletions = load;
+    assert.equal(chosen, boxOrder2.id, action);
+  }
   assert.match(deliveryOps.summary(), /Handed over \(carrier event\):.*America\/Denver/);
   assert.match(deliveryOps.summary(), /Custody recorded in MushroomProcess:/);
   assert.equal(deliveryOps.trackingUrl(boxOrder2), 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400SYNTHETIC242');

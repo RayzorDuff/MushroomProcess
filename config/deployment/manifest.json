@@ -194,7 +194,7 @@
   "workflows": [
     {
       "path": "n8n/workflows/MushroomProcess - Woo Pack and Dispatch - PGSQL.json",
-      "sha256": "34a369403c5ea2d4378a7f574e500ed155bdab16718d096d199397a2563cedf1",
+      "sha256": "e904d9ef22113b5144c579aefecf0a327687fd6199f07ae056e171be6f5c4079",
       "repository_id": "jWEBkgUXZbvp5GGf",
       "repository_active": true,
       "webhook_paths": [
@@ -233,7 +233,7 @@
     },
     {
       "path": "n8n/workflows/MushroomProcess - Cash Receipts - PGSQL.json",
-      "sha256": "a7f1a681cdb5df25db394a09dec6b6dd5091b564191471a7f73d7324d537a90f",
+      "sha256": "84f69694601115de2742541e4c2b01a55e9a7cdb12ba1b39331603405cd79b81",
       "repository_id": null,
       "repository_active": false,
       "webhook_paths": [
@@ -248,7 +248,7 @@
   ],
   "artifact": {
     "path": "appsmith/MushroomProcess.json",
-    "sha256": "e07e31412b2311f312e0ed71bfa01684fe54a1150706c1ec5929363388737fe5",
+    "sha256": "6f674d47909e676fd462c2ceafa82503d387e1279d14648b9808e8068e4fe975",
     "source_revision": "a914b993861b073e5f39e88c9dc6d92ea31af90e",
     "release_metadata_note": "2026.12 repairs Products published/unpublished navigation dynamic registration only; accepted runtime source remains source_revision. Targeted import/navigation acceptance required before optional runtime adoption."
   }

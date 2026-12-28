@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upgrade a populated pre-112 database to 113, interrupt it, back it up, restore it and roll it back.
+"""Upgrade a populated database without 112 and 113, interrupt it, back it up, restore it and roll it back.
 
 Creates and drops its own databases through the libpq environment (PGHOST/PGUSER/PGPASSWORD of a disposable
 cluster whose role may create databases). Refuses anything but the disposable databases it names itself.
@@ -138,7 +138,9 @@ def check(label, condition):
 def main():
     migrations = plan()
     baseline = [path for path in migrations if path.stem not in NEW]
-    check('the manifest ends with the two new migrations', [p.stem for p in migrations[-2:]] == list(NEW))
+    # Later migrations (114 onwards) may already be installed, so the baseline is everything else.
+    check('the manifest lists the two new migrations', [p.stem for p in migrations if p.stem in NEW] == list(NEW))
+    baseline = [path for path in migrations if path.stem not in NEW]
     for name in (SOURCE, RESTORED):
         run(['dropdb', '--if-exists', name], 'postgres')
     run(['createdb', SOURCE], 'postgres')
