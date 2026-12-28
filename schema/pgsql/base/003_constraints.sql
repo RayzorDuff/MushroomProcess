@@ -3253,6 +3253,20 @@ CREATE TRIGGER mp_catalog_invalidate_tax_readback AFTER UPDATE ON public.ecommer
 
 
 --
+-- Name: mp_catalog_mappings mp_catalog_pool_handoff_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_catalog_pool_handoff_insert AFTER INSERT ON public.mp_catalog_mappings FOR EACH ROW WHEN ((new.lifecycle_state = 'active'::text)) EXECUTE FUNCTION public.mp_catalog_pool_handoff();
+
+
+--
+-- Name: mp_catalog_mappings mp_catalog_pool_handoff_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_catalog_pool_handoff_update AFTER UPDATE OF lifecycle_state ON public.mp_catalog_mappings FOR EACH ROW WHEN (((new.lifecycle_state = 'active'::text) AND (old.lifecycle_state IS DISTINCT FROM 'active'::text))) EXECUTE FUNCTION public.mp_catalog_pool_handoff();
+
+
+--
 -- Name: mp_catalog_mappings mp_catalog_tax_activation_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
