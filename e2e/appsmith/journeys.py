@@ -377,9 +377,6 @@ class Context:
 
     def app(self, role):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 1000})
-        # Only the disposable application is reachable from the browser.
-        context.route('**/*', lambda route: route.continue_()
-                      if route.request.url.startswith((self.origin, 'data:', 'blob:')) else route.abort())
         page = context.new_page()
         page.set_default_timeout(TIMEOUT)
         errors = []
@@ -433,7 +430,10 @@ def main():
     state = json.loads(args.state.read_text())
     report = {'database': state['database'], 'datasources_rebound': state['rebound'], 'journeys': {}}
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+        # Only the disposable application is reachable. The browser itself refuses other host names: request
+        # interception would hold each request until this thread next called Playwright, so an operator's
+        # save would wait while the journey polled the database.
+        browser = playwright.chromium.launch(args=['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])
         report['browser'] = browser.version
         ctx = Context(browser, state, args.origin, args.out)
         ctx.baseline_variations = ctx.db.one('SELECT count(*) FROM public.mp_product_family_variations')
