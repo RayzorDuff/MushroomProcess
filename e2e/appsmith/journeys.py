@@ -115,6 +115,7 @@ class App:
 
     def open_families(self):
         """Show the families section and wait until its saved records have arrived."""
+        self.settle()
         self.check('chkShowFamilies')
         expect(self.w('txtFamilyStatus')).not_to_contain_text('Loading', timeout=TIMEOUT)
         expect(self.w('btnFamilySave').locator('button')).to_be_enabled(timeout=TIMEOUT)
@@ -265,7 +266,6 @@ def specification(ctx):
     db = ctx.db
     app = ctx.app('manager')
     app.open(PAGE_MAPPING)
-    app.check('chkCatAdminView')
     app.open_families()
     app.row('tblCatalogMappings', 'Oyster')
     app.text('txtFamilyMember', 'E2E LC syringe')
@@ -299,7 +299,6 @@ def restricted(ctx):
     before = db.one(changes)
     app = ctx.app('operator')
     app.open(PAGE_MAPPING)
-    app.check('chkCatAdminView')
     app.open_families()
     app.choose('selFamily', 'E2E Grow Bags')
     app.text('txtFamilyStatus', 'approved')
@@ -393,7 +392,6 @@ def restored(ctx):
     db = ctx.db
     app = ctx.app('manager')
     app.open(PAGE_MAPPING)
-    app.check('chkCatAdminView')
     app.open_families()
     app.choose('selFamily', 'E2E Grow Bags')
     app.text('txtFamilyStatus', 'approved')
