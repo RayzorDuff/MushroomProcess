@@ -1769,9 +1769,7 @@ export default {
     return f && f.id === this.formId() ? f.values : {};
   },
   formWidgets() {
-    return {item: () => selPubItem.selectedOptionValue, strain: () => selPubStrain.selectedOptionValue,
-      status: () => selPubStatus.selectedOptionValue, recipe: () => selPubRecipe.selectedOptionValue,
-      title: () => inpPubTitle.text, item_group: () => selPubItemGroup.selectedOptionValue, weight_oz: () => inpPubWeight.text,
+    return {title: () => inpPubTitle.text, item_group: () => selPubItemGroup.selectedOptionValue, weight_oz: () => inpPubWeight.text,
       short_description: () => inpPubShort.text, full_description: () => inpPubFull.text,
       categories: () => selPubCategories.selectedOptionValues, seo_title: () => inpPubSeoTitle.text,
       seo_description: () => inpPubSeoDescription.text, price: () => inpPubPrice.text,
@@ -1801,10 +1799,6 @@ export default {
     const d = this.publishState()?.defaults || {};
     const prefill = appsmith.store.catalog_draft_prefill;
     const m = this.selectedMapping();
-    if (key === 'item') return String(prefill?.item_id || m?.item_id || '');
-    if (key === 'strain') return String(prefill?.strain_id || m?.strain_id || '');
-    if (key === 'status') return prefill?.choose_status ? 'CHOOSE' : prefill?.status || m?.lot_status || '';
-    if (key === 'recipe') return String(m?.recipe_id || '');
     if (key === 'title') {
       if (m) return d.title || this.suggestedTitle();
       return prefill?.name || '';

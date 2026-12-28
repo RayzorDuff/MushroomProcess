@@ -193,6 +193,10 @@ def navigation(ctx):
     app.settle()
     app.shot('unmapped')
     app.click('btnViewMappings')
+    # The view switch moves the controls: tick only once the table is back and the page is idle.
+    expect(app.w('tblCatalogMappings')).to_be_visible(timeout=TIMEOUT)
+    expect(app.w('tblUnmappedSpecs')).to_be_hidden(timeout=TIMEOUT)
+    app.settle()
     app.check('chkCatAdminView')
     expect(app.w('txtAdvancedTitle')).to_be_visible(timeout=TIMEOUT)
     app.shot('advanced')
