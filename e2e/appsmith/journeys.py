@@ -52,6 +52,23 @@ class App:
     def __init__(self, page, state, origin, out, journey):
         self.page, self.state, self.origin, self.out, self.journey = page, state, origin, out, journey
         self.step = 0
+        self.running = set()
+        page.on('request', lambda r: self.running.add(r) if '/api/v1/actions/execute' in r.url else None)
+        page.on('requestfinished', self.running.discard)
+        page.on('requestfailed', self.running.discard)
+
+    def settle(self):
+        """Wait until the page's queries have finished and stayed quiet.
+
+        Appsmith resets an input when the data behind it is read again, and drops some clicks while loading, so
+        an operator's next action comes after the page has finished.
+        """
+        quiet, deadline = 0, time.monotonic() + TIMEOUT / 1000
+        while quiet < 4:
+            self.page.wait_for_timeout(500)
+            quiet = 0 if self.running else quiet + 1
+            if time.monotonic() > deadline:
+                raise AssertionError('the page kept running queries')
 
     def open(self, name):
         self.page.goto(f'{self.origin}/applications/{self.state["application"]}/pages/{self.state["pages"][name]}')
@@ -85,6 +102,7 @@ class App:
     def fill(self, name, value):
         field = self.w(name).locator('input, textarea').first
         expect(field).to_be_visible(timeout=TIMEOUT)
+        self.settle()
         field.fill(value)
         field.press('Tab')
         expect(field).to_have_value(value)
@@ -113,7 +131,13 @@ class App:
         for part in contains:
             rows = rows.filter(has_text=part)
         expect(rows.first).to_be_visible(timeout=TIMEOUT)
-        rows.first.click()
+        self.settle()
+        # A second click on the selected row clears it, so click only until the table marks the row.
+        selected = re.compile(r'(^| )selected-row( |$)')
+        if not selected.search(rows.first.get_attribute('class') or ''):
+            rows.first.click()
+        expect(rows.first).to_have_class(selected, timeout=TIMEOUT)
+        self.settle()
 
     def message(self, pattern, timeout=TIMEOUT):
         expect(self.page.get_by_text(pattern).first).to_be_visible(timeout=timeout)
