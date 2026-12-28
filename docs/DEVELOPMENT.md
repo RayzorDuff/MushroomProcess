@@ -28,6 +28,8 @@ Use additive exact-named changes with rollback/forward-correction scope and test
 
 ### Allocating a PostgreSQL migration
 
+`schema/pgsql/` is bounded by release: `base/` is the generated current schema for new installations, the top level holds only the migrations since the previously published release (`published_release` in the registry), `migrations/archive/v<release>/` holds earlier batches by destination release, and `history/` keeps the original bootstrap. Released files never change. After adding a migration, regenerate the base with `python3 scripts/generate_base_schema.py` (it needs a disposable PostgreSQL 16 server) and commit the result; CI runs it with `--check`. See [upgrading](UPGRADING.md).
+
 Every numbered file in `schema/pgsql/` and every operations upgrade belongs in the ordered registry `schema/pgsql/migrations.json`. Its list order is execution order; never infer the next number from the largest filename.
 
 1. Start from current `main` and run `python3 scripts/migration_manifest.py next-id`. It skips allocated, loader, backfill and reserved numbers. Record the number in the issue or draft PR so concurrent work can see it.
