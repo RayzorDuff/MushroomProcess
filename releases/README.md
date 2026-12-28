@@ -2,6 +2,7 @@
 
 | Records | Purpose |
 | --- | --- |
+| [v1.5.0](v1.5.0/RELEASE_NOTES.md) | Commerce operations and liquid culture. Prepared; not tagged or published. |
 | [v1.4.0](v1.4.0/RELEASE_NOTES.md) | Documentation and Usability; coordinated release 2026.12.1. |
 | [v1.2.0](v1.2.0/RELEASE_NOTES.md) | Formal published PostgreSQL/Appsmith milestone beyond the final Airtable baseline. |
 | [1.2.x archive](archive/1.2.x/README.md) | Nine untagged working phase records, v1.2.1–v1.2.9, preserved byte-for-byte. |
