@@ -50,9 +50,13 @@ def wait(origin, seconds=420):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         try:
-            with build_opener().open(origin + '/api/v1/health', timeout=5) as reply:
-                if reply.status == 200:
-                    return
+            # Health answers before the API can; also wait for an ordinary request to be served.
+            for path in ('/api/v1/health', '/api/v1/users/me'):
+                with build_opener().open(origin + path, timeout=5) as reply:
+                    if reply.status != 200:
+                        break
+            else:
+                return
         except (URLError, OSError):
             pass
         time.sleep(3)
