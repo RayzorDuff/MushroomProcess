@@ -5,8 +5,8 @@ disposable PostgreSQL 16 built from the migration manifest, and drives it with a
 with #109. It runs only on GitHub-hosted runners; `run.sh` and `provision.py` refuse other environments.
 
 `run.sh` creates each database, applies `fixtures.sql` (synthetic lawful culinary data) and `roles.sql`,
-imports the export through Appsmith's own API, rebinds the three PostgreSQL datasources, invites one
-operator and creates one uninvited user, then runs `journeys.py`. The two REST datasources keep their
+imports the export through Appsmith's own API, rebinds the three PostgreSQL datasources, invites an
+ordinary operator and a manager (who holds `settings.write`), creates one uninvited user, then runs `journeys.py`. The two REST datasources keep their
 unresolvable placeholder addresses, and the browser may reach only the disposable application.
 
 Artifacts: `identity.txt` (revisions, export hash, image identities), one directory per database with
@@ -18,10 +18,30 @@ Artifacts: `identity.txt` (revisions, export hash, image identities), one direct
 | `navigation` | menu navigation; Basic and Advanced Administration |
 | `families` | create and approve families; enrol one- and two-attribute variations, including one without stock |
 | `specification` | eligibility confirmation is required; capacity comes from the recorded flask |
+| `restricted` | an ordinary operator is refused family and specification changes and nothing changes |
 | `publish_errors` | Publish & Activate names what is missing and submits nothing |
 | `restored` | after dump and restore, a fresh import and rebinding show the same families, specification and order |
 | `preparation` | order identity, refusal before confirmation or beyond the order, one preparation, no repeats |
 
 The publish-to-store journey needs a real catalog worker and store; RootedOps runs it through `E2E_EXTRA`
-in its native WooCommerce and ERPNext job. Advanced Administration is a view setting, not a permission:
-anyone who can use the application can turn it on.
+in its native WooCommerce and ERPNext job.
+
+Advanced Administration is a view setting. The permission is enforced by the database: changing families or
+culture specifications needs `settings.write` (`public.mp_setting_administrators`).
+
+## Reusing the harness
+
+Other Appsmith applications (SignatureGate, later MushroomProcess pages) can use the same structure. The parts
+differ in how much of them is specific to this application:
+
+| Part | Reusable as it is | Replace per application |
+| --- | --- | --- |
+| `run.sh` | pinned images, loopback Appsmith, readiness wait, one database per pass, restore pass, identity and log redaction | export path, database build, datasource names |
+| `provision.py` | sign-up, workspace, import, datasource rebinding, publish, invitations | `EXPORT`, `POSTGRES`, user roles |
+| `journeys.py` | `DB`, `App` and `Context` (browser isolation, widget helpers, screenshots, traces, report) | the journey functions and fixtures |
+
+Rules that keep it safe: run only on disposable hosted runners, block every browser request outside the local
+application, leave external datasources unresolvable, use synthetic lawful data, verify each action in the
+database or store rather than by its message, and start traces after sign-in. Add an application-specific
+journey module with `E2E_EXTRA` instead of copying the runner. Extract a shared package only when a second
+application actually adopts it.

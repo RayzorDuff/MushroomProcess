@@ -102,7 +102,7 @@ def main():
         state = previous
     else:
         state = {role: {'email': f'e2e-{role}@example.com', 'password': secrets.token_urlsafe(18)}
-                 for role in ('admin', 'operator', 'outsider')}
+                 for role in ('admin', 'operator', 'manager', 'outsider')}
         admin = signup(args.origin, '/api/v1/users/super', state['admin']['email'], state['admin']['password'],
                        'E2E Admin')
     workspace = admin.call('POST', '/api/v1/workspaces', body={'name': f'e2e-{args.database}'})['id']
@@ -135,10 +135,10 @@ def main():
     else:
         groups = admin.call('GET', f'/api/v1/workspaces/{workspace}/permissionGroups')
     viewer = next(g['id'] for g in groups if g['name'].startswith('App Viewer'))
-    admin.call('POST', '/api/v1/users/invite', body={'usernames': [state['operator']['email']],
+    admin.call('POST', '/api/v1/users/invite', body={'usernames': [state['operator']['email'], state['manager']['email']],
                                                      'permissionGroupId': viewer})
     if not previous:
-        for role in ('operator', 'outsider'):
+        for role in ('operator', 'manager', 'outsider'):
             signup(args.origin, '/api/v1/users', state[role]['email'], state[role]['password'], f'E2E {role}')
     state.update(application=application, workspace=workspace, database=args.database,
                  pages={p['name']: p['id'] for p in pages}, rebound=sorted(POSTGRES))

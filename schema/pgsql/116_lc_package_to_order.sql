@@ -260,6 +260,9 @@ BEGIN
     LEFT JOIN public.strains st ON st.nocopk = sp.strain_id) x), '[]'::jsonb));
  END IF;
  IF who = '' THEN RAISE EXCEPTION 'An identified operator is required'; END IF;
+ IF NOT public.mp_setting_has_permission(who, 'settings.write') THEN
+  RAISE EXCEPTION 'Only an administrator can change culture specifications. Ask an administrator for the settings.write permission.';
+ END IF;
  PERFORM pg_advisory_xact_lock(520052);
  SELECT * INTO s FROM public.mp_lc_specs WHERE ecommerce_id = ec FOR UPDATE;
  IF act IN ('save', 'disable') AND s.ecommerce_id IS NOT NULL

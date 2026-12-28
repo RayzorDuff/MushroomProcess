@@ -15,7 +15,7 @@ CREATE FUNCTION pg_temp.op(p jsonb) RETURNS jsonb LANGUAGE sql AS $$
 CREATE FUNCTION pg_temp.lc(p jsonb) RETURNS jsonb LANGUAGE sql AS $$
  SELECT public.mp_lc_admin(p || '{"operator":"lc-op"}'::jsonb) $$;
 CREATE FUNCTION pg_temp.ff(p jsonb) RETURNS jsonb LANGUAGE sql AS $$
- SELECT public.mp_lc_fulfillment(p || '{"operator":"lc-op","site_key":"danks.store"}'::jsonb) $$;
+ SELECT public.mp_lc_fulfillment(p || '{"operator":"lc-packer","site_key":"danks.store"}'::jsonb) $$;
 CREATE FUNCTION pg_temp.available(p_ec bigint) RETURNS bigint LANGUAGE sql AS $$
  SELECT available_quantity FROM public.mp_commerce_inventory() WHERE ecommerce_id = p_ec $$;
 CREATE FUNCTION pg_temp.held(p_order text) RETURNS bigint LANGUAGE sql AS $$
@@ -32,6 +32,12 @@ BEGIN
  END;
  RAISE EXCEPTION 'Not refused: %', q;
 END $$;
+-- Specifications need the existing administrator permission. Packaging (as lc-packer below) does not.
+SELECT pg_temp.refused($q$SELECT pg_temp.lc('{"action":"save","ecommerce_id":"1"}')$q$, 'Only an administrator%');
+SELECT pg_temp.refused($q$SELECT pg_temp.lc('{"action":"disable","ecommerce_id":"1"}')$q$, 'Only an administrator%');
+SELECT pg_temp.expect('list without permission',
+ (public.mp_lc_admin('{"action":"list","operator":"lc-packer"}')->>'ok'), 'true');
+SELECT public.mp_setting_grant_admin('lc-op', 'synthetic-test');
 -- Intake as it happens in production: the deferred holds are placed when the transaction ends.
 CREATE FUNCTION pg_temp.ingest(p_order text, p_ec bigint, p_qty integer, p_status text, p_rev integer) RETURNS text
 LANGUAGE plpgsql AS $$

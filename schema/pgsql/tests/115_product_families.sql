@@ -36,6 +36,12 @@ CREATE FUNCTION pg_temp.draft(p_name text, p_item text, p_strain text, p_sku tex
   'status', 'Fully Colonized', 'provider', 'woocommerce', 'site_key', 'danks.store',
   'external_sku', p_sku))->>'ecommerce_id')::bigint $$;
 
+-- Changing families needs the existing administrator permission; reading does not.
+SELECT pg_temp.refused($q$SELECT pg_temp.fam('{"action":"save","title":"Refused"}')$q$, 'Only an administrator%');
+SELECT pg_temp.expect('list without permission',
+ (public.mp_product_family('{"action":"list","operator":"pf-op"}')->>'ok'), 'true');
+SELECT public.mp_setting_grant_admin('pf-op', 'synthetic-test');
+
 DO $$
 DECLARE
  fam jsonb; r jsonb; a bigint; b bigint; c bigint; dup bigint; reishi bigint; turkey bigint; req jsonb; q jsonb;

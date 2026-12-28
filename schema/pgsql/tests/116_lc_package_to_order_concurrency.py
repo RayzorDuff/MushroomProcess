@@ -64,6 +64,7 @@ def main():
             SELECT %s, nocopk, %s, 'lc_flask', 'Fridge', %s, 33, 33, CURRENT_DATE+40, 1, now()
             FROM public.items WHERE item_id='LC-FLASK' RETURNING nocopk""", 'CONC113-' + tag, strain, location)
         sku = 'CONC113-' + tag
+        one("SELECT public.mp_setting_grant_admin('conc', 'synthetic-test')")
         created = one("SELECT public.mp_catalog_operator(%s::jsonb)", json.dumps({
             'action': 'create_draft', 'operator': 'conc', 'reason': 'Synthetic', 'name': sku, 'item_id': syringe,
             'strain_id': strain, 'status': '', 'provider': 'woocommerce', 'site_key': SITE, 'external_sku': sku,

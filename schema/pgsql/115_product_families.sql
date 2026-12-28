@@ -8,6 +8,9 @@ DO $$ BEGIN
     OR to_regclass('public.mp_catalog_publication_requests') IS NULL THEN
   RAISE EXCEPTION 'Install migrations through 106 before 115';
  END IF;
+ IF to_regprocedure('public.mp_setting_has_permission(text,text)') IS NULL THEN
+  RAISE EXCEPTION 'Install migration 108 before 115';
+ END IF;
 END $$;
 
 CREATE TABLE public.mp_product_families (
@@ -205,6 +208,9 @@ BEGIN
     FROM public.mp_product_families pf WHERE pf.site_key = site) x), '[]'::jsonb));
  END IF;
  IF who = '' THEN RAISE EXCEPTION 'An identified operator is required'; END IF;
+ IF NOT public.mp_setting_has_permission(who, 'settings.write') THEN
+  RAISE EXCEPTION 'Only an administrator can change product families. Ask an administrator for the settings.write permission.';
+ END IF;
  PERFORM pg_advisory_xact_lock(520052);
  IF act = 'save' THEN
   new_key := public.mp_product_family_slug(coalesce(nullif(p->>'family_key', ''), p->>'title'));

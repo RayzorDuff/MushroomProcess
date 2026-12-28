@@ -393,6 +393,10 @@ no family, specification, Product or quantity, and change no existing mapping, p
 
 1. Back up, then pause catalog processing, order intake and the stock publisher.
 2. Apply 115, then 116 (`scripts/deploy_latest_migrations.sh` discovers both).
+   Changing product families or culture specifications needs the `settings.write` permission. A database owner
+   grants it per operator with `SELECT public.mp_setting_grant_admin('<Appsmith user email>');` (revoke with
+   `mp_setting_revoke_admin`). Until one operator holds it, nobody can change them. Packaging and fulfillment
+   do not need it.
 3. Re-run the role files with the installed role names: `schema/pgsql/operations/074_catalog_provision.sql`
    and `schema/pgsql/ops/commerce_role_grants.sql`.
 4. Install the matching RootedOps release (worker, ERPNext commerce app and WordPress plugin).

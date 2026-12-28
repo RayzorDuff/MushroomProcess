@@ -25,6 +25,9 @@ INSERT INTO public.lots(lot_id, item_id, strain_id, item_category_mat, status, l
  FROM public.items i, public.strains s, public.locations l
  WHERE i.item_id = 'E2E-FLASK' AND s.strain_id = 'E2E-OYSTER' AND l.name = 'E2E-STORE';
 
+-- The manager holds the existing administrator permission; the ordinary operator does not.
+SELECT public.mp_setting_grant_admin('e2e-manager@example.com', 'e2e-fixture');
+
 -- Three already linked store listings, as an operator would have them before grouping them.
 DO $$
 DECLARE r record;

@@ -118,7 +118,8 @@ def populate(database):
 def use_features(database):
     """A family with a simple listing as a variation, a culture specification and a held order."""
     listing(database, 'Culture', 'UP-SYRINGE', 'UP-OYSTER', 'UP-CULTURE', '')  # not yet in the store
-    psql(database, """SELECT public.mp_product_family(jsonb_build_object('action','save','operator','up',
+    psql(database, """SELECT public.mp_setting_grant_admin('up', 'synthetic-test');
+      SELECT public.mp_product_family(jsonb_build_object('action','save','operator','up',
         'family_key','up-culture','title','Synthetic culture','site_key','danks.store',
         'catalog_visibility','hidden','attributes','[{"label":"Strain"}]'::jsonb,
         'short_description','x','full_description','y'));

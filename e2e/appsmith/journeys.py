@@ -157,7 +157,7 @@ def navigation(ctx):
 def families(ctx):
     """Create and approve a multiple-attribute and a single-attribute family; enrol variations."""
     db = ctx.db
-    app = ctx.app('operator')
+    app = ctx.app('manager')
     app.open(PAGE_MAPPING)
     app.check('chkCatAdminView')
     app.check('chkShowFamilies')
@@ -205,7 +205,7 @@ def families(ctx):
 def specification(ctx):
     """A culture specification needs the eligibility confirmation, then shows capacity from the flask."""
     db = ctx.db
-    app = ctx.app('operator')
+    app = ctx.app('manager')
     app.open(PAGE_MAPPING)
     app.check('chkCatAdminView')
     app.check('chkShowFamilies')
@@ -226,8 +226,35 @@ def specification(ctx):
     db.wait(specs, ec, want=1)
     assert db.one('SELECT public.mp_lc_capacity(%s)', ec) == 4
     app.text('txtLcStatus', 'Can package 4')
-    assert db.one('SELECT reviewed_by FROM public.mp_lc_specs WHERE ecommerce_id=%s', ec) == ctx.state['operator']['email']
+    assert db.one('SELECT reviewed_by FROM public.mp_lc_specs WHERE ecommerce_id=%s', ec) == ctx.state['manager']['email']
     app.shot('saved')
+
+
+def restricted(ctx):
+    """An ordinary operator sees families and specifications but the database refuses their changes."""
+    db = ctx.db
+    changes = 'SELECT (SELECT sum(revision) FROM public.mp_product_families)::text || \'/\' || ' \
+              '(SELECT sum(revision) FROM public.mp_lc_specs)::text'
+    before = db.one(changes)
+    app = ctx.app('operator')
+    app.open(PAGE_MAPPING)
+    app.check('chkCatAdminView')
+    app.check('chkShowFamilies')
+    app.choose('selFamily', 'E2E Grow Bags')
+    app.text('txtFamilyStatus', 'approved')
+    app.fill('inpFamilyShort', 'Changed by an ordinary operator')
+    app.click('btnFamilySave')
+    app.message(re.compile('Only an administrator can change product families'))
+    app.shot('family-refused')
+    app.row('tblCatalogMappings', 'Oyster')
+    app.text('txtLcStatus', 'Package-to-order is on')
+    app.click('btnLcDisable')
+    if app.page.get_by_role('button', name=re.compile('^(yes|confirm)$', re.I)).count():
+        app.confirm_dialog()
+    app.message(re.compile('Only an administrator can change culture specifications'))
+    app.shot('specification-refused')
+    assert db.one(changes) == before, 'an ordinary operator changed administration records'
+    assert db.one('SELECT count(*) FROM public.mp_lc_specs WHERE enabled') == 1
 
 
 def publish_errors(ctx):
@@ -304,7 +331,7 @@ def preparation(ctx):
 def restored(ctx):
     """After a dump and restore, a freshly imported and rebound application shows the same records."""
     db = ctx.db
-    app = ctx.app('operator')
+    app = ctx.app('manager')
     app.open(PAGE_MAPPING)
     app.check('chkCatAdminView')
     app.check('chkShowFamilies')
@@ -321,8 +348,8 @@ def restored(ctx):
     assert db.one("SELECT count(*) FROM public.mp_lc_preparations WHERE external_order_id='880001'") == 2
 
 
-JOURNEYS = {f.__name__: f for f in (authorization, navigation, families, specification, publish_errors, preparation,
-                                    restored)}
+JOURNEYS = {f.__name__: f for f in (authorization, navigation, families, specification, restricted, publish_errors,
+                                    preparation, restored)}
 # Run only when named: it needs the records an earlier run left in a restored database.
 ON_REQUEST = {'restored'}
 
