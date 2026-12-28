@@ -54,8 +54,8 @@ class App:
         self.step = 0
         self.running = set()
         page.on('request', lambda r: self.running.add(r) if '/api/v1/actions/execute' in r.url else None)
-        page.on('requestfinished', self.running.discard)
-        page.on('requestfailed', self.running.discard)
+        page.on('requestfinished', lambda r: self.running.discard(r))
+        page.on('requestfailed', lambda r: self.running.discard(r))
 
     def settle(self):
         """Wait until the page's queries have finished and stayed quiet.

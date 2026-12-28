@@ -45,3 +45,17 @@ application, leave external datasources unresolvable, use synthetic lawful data,
 database or store rather than by its message, and start traces after sign-in. Add an application-specific
 journey module with `E2E_EXTRA` instead of copying the runner. Extract a shared package only when a second
 application actually adopts it.
+
+## Appsmith behaviour the helpers account for
+
+Each of these produced a false failure or hid a result. Keep them when adapting `App`.
+
+| Behaviour | What the helper does |
+| --- | --- |
+| Clicks made while a page is loading are dropped, and an input is reset when the data behind it is read again. | `settle` waits for the page's queries to finish before a fill or a row selection. |
+| A second click on the selected table row clears the selection. | `row` clicks only until the table marks the row. |
+| A button's action is attached to the element around the button. | `click` clicks that element. |
+| The network never goes idle. | Wait for a named widget, value or query, not for `networkidle`. |
+| Playwright request interception runs only while the journey is calling Playwright. | External hosts are blocked with a browser resolver rule, so a save is not held while the database is polled. |
+
+A helper that reads a message must match wording that no label on the page also contains.
