@@ -175,6 +175,11 @@ BEGIN
   PERFORM pg_temp.expect('stock only', pg_temp.drift(a), 'in_sync');
 
   -- 5. The second strain reuses the family: one parent, two variations, separate identities.
+  -- A retired Ecwid listing of the same strain still owns its inventory pool.
+  INSERT INTO public.ecommerce(name, item_id, strain_id, status, provider, site_key, external_sku, sync_enabled,
+                               is_primary_public_listing)
+  VALUES ('Retired Ecwid lions mane', item, s2, '', 'ecwid', 'dank_mushrooms', 'MS-OLD-ECWID', true, true)
+  RETURNING nocopk INTO n;
   r := pg_temp.op(base || jsonb_build_object('request_key', 'ms-b', 'specification',
          jsonb_build_object('item_id', item, 'strain_id', s2, 'status', '')));
   b := (r->>'ecommerce_id')::bigint;
@@ -184,6 +189,13 @@ BEGIN
   PERFORM pg_temp.advance();
   PERFORM pg_temp.settle(b, 'publish_product', '7002', pg_temp.fields('7002'));
   PERFORM pg_temp.advance();
+  PERFORM pg_temp.expect('pool handed over', (SELECT string_agg(ecommerce_id::text, ',' ORDER BY ecommerce_id)
+                           FROM public.mp_inventory_specs() WHERE ecommerce_id IN (n, b) AND is_owner), b::text);
+  PERFORM pg_temp.expect('receipt', (SELECT count(*) FROM public.mp_commerce_pool_owner_changes WHERE new_owner = b), 1::bigint);
+  PERFORM pg_temp.expect('history kept', (SELECT external_sku FROM public.ecommerce WHERE nocopk = n), 'MS-OLD-ECWID');
+  PERFORM public.mp_commerce_restore_inventory_owner((SELECT token FROM public.mp_commerce_pool_owner_changes WHERE new_owner = b));
+  PERFORM pg_temp.expect('reversible', (SELECT is_owner FROM public.mp_inventory_specs() WHERE ecommerce_id = n), true);
+  PERFORM public.mp_commerce_select_woo_inventory_owner(b, n);
   PERFORM pg_temp.expect('parents', (SELECT count(DISTINCT external_product_id) FROM public.ecommerce WHERE nocopk IN (a, b)), 1::bigint);
   PERFORM pg_temp.expect('variations', (SELECT count(DISTINCT external_variation_id) FROM public.ecommerce WHERE nocopk IN (a, b)), 2::bigint);
   PERFORM pg_temp.expect('skus', (SELECT count(DISTINCT external_sku) FROM public.ecommerce WHERE nocopk IN (a, b)), 2::bigint);

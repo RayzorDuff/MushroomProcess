@@ -3047,6 +3047,41 @@ $_$;
 --
 
 CREATE FUNCTION public.mp_catalog_operator_099(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  res jsonb := public.mp_catalog_operator_099_pool(p);
+  ec bigint;
+  previous bigint;
+BEGIN
+  IF p->>'action' NOT IN ('activate', 'reenable') THEN RETURN res; END IF;
+  ec := (p->>'ecommerce_id')::bigint;
+  SELECT o.ecommerce_id INTO previous
+  FROM public.mp_inventory_specs() mine
+  JOIN public.mp_inventory_specs() o ON o.pool_key = mine.pool_key AND o.is_owner AND o.ecommerce_id <> mine.ecommerce_id
+  JOIN public.ecommerce target ON target.nocopk = mine.ecommerce_id
+  JOIN public.ecommerce owner ON owner.nocopk = o.ecommerce_id
+  WHERE mine.ecommerce_id = ec AND target.provider = 'woocommerce' AND target.site_key = 'danks.store'
+    AND NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(public.mp_setting_get_json('commerce.active_channels',
+             '{"channels":[{"provider":"woocommerce","site_key":"danks.store"}]}'::jsonb)->'channels') c
+      WHERE lower(c->>'provider') = lower(coalesce(nullif(btrim(owner.provider), ''), 'ecwid'))
+        AND c->>'site_key' = coalesce(nullif(btrim(owner.site_key), ''), 'dank_mushrooms'));
+  IF previous IS NOT NULL THEN
+    -- Writes a receipt that mp_commerce_restore_inventory_owner reverses.
+    PERFORM public.mp_commerce_select_woo_inventory_owner(ec, previous);
+  END IF;
+  RETURN res;
+END;
+$$;
+
+
+--
+-- Name: mp_catalog_operator_099_pool(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_catalog_operator_099_pool(p jsonb) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     SET jit TO 'off'
@@ -37484,6 +37519,13 @@ REVOKE ALL ON FUNCTION public.mp_catalog_operator_098(p jsonb) FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_operator_099(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_catalog_operator_099_pool(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_catalog_operator_099_pool(p jsonb) FROM PUBLIC;
 
 
 --

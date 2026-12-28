@@ -1228,7 +1228,7 @@
       "id": "117_mapping_stabilization",
       "kind": "migration",
       "path": "schema/pgsql/migrations/117_mapping_stabilization.sql",
-      "sha256": "1d659084a63e2c1e0ebd2f28188ab4e28c9e7fce968fc879b5dcaaf94e37e8d4",
+      "sha256": "ec603588c3ae085b318b0030e1d213950900fdf42e45d071da2d53599432d9f6",
       "released": false,
       "requires": [
         "115_product_families",

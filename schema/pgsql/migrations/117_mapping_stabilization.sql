@@ -9,6 +9,8 @@
 --  * Stock that WooCommerce confirmed as zero is "out of stock", not "never verified".
 --  * Publish & Activate can add the new product to an approved family in the same transaction.
 --  * The channels shown by default come from an application setting.
+--  * Activating a product hands it the inventory pool when the pool's owner sells through an inactive channel,
+--    using the existing reversible handoff. Installing this file moves no ownership by itself.
 BEGIN;
 SET LOCAL lock_timeout = '10s';
 SELECT pg_advisory_xact_lock(520052);
@@ -16,7 +18,8 @@ SELECT pg_advisory_xact_lock(520052);
 DO $$
 BEGIN
   IF to_regclass('public.mp_product_families') IS NULL OR to_regprocedure('public.mp_stock_publisher(jsonb)') IS NULL
-     OR to_regprocedure('public.mp_setting_get_json(text,jsonb)') IS NULL THEN
+     OR to_regprocedure('public.mp_setting_get_json(text,jsonb)') IS NULL
+     OR to_regprocedure('public.mp_commerce_select_woo_inventory_owner(bigint,bigint)') IS NULL THEN
     RAISE EXCEPTION '117 requires migrations 104, 108 and 115';
   END IF;
   IF to_regprocedure('public.mp_catalog_operator_106(jsonb)') IS NOT NULL THEN
@@ -358,5 +361,39 @@ BEGIN
     GRANT EXECUTE ON FUNCTION public.mp_catalog_operator(jsonb) TO mp_catalog_operator;
   END IF;
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- A listing of an inactive channel (retired Ecwid) must not keep the pool of a product being activated: the new
+-- product would stay an alias with no stock. Reservations and legacy holds are counted per pool, so they follow.
+ALTER FUNCTION public.mp_catalog_operator_099(jsonb) RENAME TO mp_catalog_operator_099_pool;
+REVOKE ALL ON FUNCTION public.mp_catalog_operator_099_pool(jsonb) FROM PUBLIC;
+CREATE FUNCTION public.mp_catalog_operator_099(p jsonb) RETURNS jsonb
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  res jsonb := public.mp_catalog_operator_099_pool(p);
+  ec bigint;
+  previous bigint;
+BEGIN
+  IF p->>'action' NOT IN ('activate', 'reenable') THEN RETURN res; END IF;
+  ec := (p->>'ecommerce_id')::bigint;
+  SELECT o.ecommerce_id INTO previous
+  FROM public.mp_inventory_specs() mine
+  JOIN public.mp_inventory_specs() o ON o.pool_key = mine.pool_key AND o.is_owner AND o.ecommerce_id <> mine.ecommerce_id
+  JOIN public.ecommerce target ON target.nocopk = mine.ecommerce_id
+  JOIN public.ecommerce owner ON owner.nocopk = o.ecommerce_id
+  WHERE mine.ecommerce_id = ec AND target.provider = 'woocommerce' AND target.site_key = 'danks.store'
+    AND NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(public.mp_setting_get_json('commerce.active_channels',
+             '{"channels":[{"provider":"woocommerce","site_key":"danks.store"}]}'::jsonb)->'channels') c
+      WHERE lower(c->>'provider') = lower(coalesce(nullif(btrim(owner.provider), ''), 'ecwid'))
+        AND c->>'site_key' = coalesce(nullif(btrim(owner.site_key), ''), 'dank_mushrooms'));
+  IF previous IS NOT NULL THEN
+    -- Writes a receipt that mp_commerce_restore_inventory_owner reverses.
+    PERFORM public.mp_commerce_select_woo_inventory_owner(ec, previous);
+  END IF;
+  RETURN res;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.mp_catalog_operator_099(jsonb) FROM PUBLIC;
 
 COMMIT;
