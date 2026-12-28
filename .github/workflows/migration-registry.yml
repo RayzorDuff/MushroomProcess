@@ -3,10 +3,11 @@ on:
   pull_request:
     paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'scripts/deploy_latest_migrations.sh',
             'scripts/tests/test_migration_manifest.py', 'scripts/tests/test_deploy_latest_migrations.py',
-            '.github/workflows/migration-registry.yml']
+            'scripts/generate_base_schema.py', '.github/workflows/migration-registry.yml']
   push:
-    branches: [main]
-    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', '.github/workflows/migration-registry.yml']
+    branches: [main, 'release/**']
+    paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'scripts/generate_base_schema.py',
+            'scripts/deploy_latest_migrations.sh', '.github/workflows/migration-registry.yml']
 permissions:
   contents: read
 jobs:
@@ -28,9 +29,34 @@ jobs:
           set -euo pipefail
           if [[ -n "$BASE_REF" ]]; then
             base="origin/$BASE_REF"
+          elif [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            base=origin/main
           elif [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
             base="$BEFORE"
           else
             base="HEAD^1"
           fi
           python3 scripts/migration_manifest.py check --base "$base"
+  base-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Current base equals the replayed history
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          python3 scripts/generate_base_schema.py --check
+      - name: Every upgrade check at every point of the upgrade path
+        run: python3 schema/pgsql/tests/release_state_matrix.py

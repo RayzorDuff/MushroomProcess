@@ -68,13 +68,13 @@ treatment, and the current Woo order revision. The regular assignment search
 uses the same confirmed reservation state as a paid order. Partial assignment,
 box preparation and physical handover continue through their existing actions.
 
-For isolated installation, apply `schema/pgsql/071_woo_zero_balance.sql` after
+For isolated installation, apply `schema/pgsql/migrations/071_woo_zero_balance.sql` after
 the existing commerce and inventory assignment migrations. As the schema owner,
 run the following against the same isolated MP database. Supply the existing
 reviewed RootedOps commerce worker role as `WORKER_ROLE`.
 
 ```bash
-psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/071_woo_zero_balance.sql
+psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/071_woo_zero_balance.sql
 psql -X -v ON_ERROR_STOP=1 -v worker_role="$WORKER_ROLE" -f schema/pgsql/operations/071_zero_balance_grants.sql
 ```
 
@@ -235,7 +235,7 @@ Back up its DB, Appsmith export, n8n workflow and daemon env first. Keep carrier
 printing and dispatch workers disabled until the independent gates below pass.
 
 ```sh
-psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/066_shipment_preparation.sql
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/066_shipment_preparation.sql
 psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -v operator_role=STAGING_APPSMITH_ROLE -v worker_role=STAGING_SHIPPING_WORKER_ROLE \
   -v daemon_role=STAGING_PRINT_ROLE -f schema/pgsql/operations/066_shipping_grants.sql
@@ -309,7 +309,7 @@ backup="mushroomprocess-before-068-$(date -u +%Y%m%dT%H%M%SZ).dump"
 umask 077
 docker exec mushroomprocess-bridge-postgres pg_dump -Fc -U mushroomprocess_bridge -d mushroomprocess_bridge > "$backup"
 docker exec -i mushroomprocess-bridge-postgres pg_restore --list < "$backup" >/dev/null
-docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/068_shipment_operations.sql
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/migrations/068_shipment_operations.sql
 docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < "$ops/066_shipping_verify.sql"
 ```
 
@@ -335,7 +335,7 @@ umask 077
 backup="mushroomprocess-before-069-$(date -u +%Y%m%dT%H%M%SZ).dump"
 docker exec mushroomprocess-bridge-postgres pg_dump -Fc -U mushroomprocess_bridge -d mushroomprocess_bridge > "$backup"
 docker exec -i mushroomprocess-bridge-postgres pg_restore --list < "$backup" >/dev/null
-docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/069_shipping_zip_and_print_target.sql
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/migrations/069_shipping_zip_and_print_target.sql
 docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/operations/066_shipping_verify_roles.sql
 docker exec mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge -c "SELECT print_target, count(*) FROM public.vc_print_queue WHERE source_kind = 'shipping' GROUP BY print_target"
 ```
@@ -625,7 +625,7 @@ USPS approved Shipping Suite 0 on December 9 with a quota of 100 label API calls
 After installing migrations 066–068, apply migration 072 in isolated staging and enable the TEM capability as the database owner:
 
 ```sh
-psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/072_usps_carrier_provenance.sql
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/072_usps_carrier_provenance.sql
 psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "INSERT INTO public.mp_shipping_carrier_config (singleton,enabled,environment) VALUES (true,true,'tem') ON CONFLICT (singleton) DO UPDATE SET enabled=true,environment='tem',heartbeat_at=NULL,production_box_id=NULL"
 python3 -m pip install 'psycopg[binary]>=3.2,<4'
 # Inject MP_SHIPPING_DATABASE_URL for the restricted worker role, and a private
@@ -733,7 +733,7 @@ available date. Cancellation and changes use a fresh inquiry ETag as `If-Match`.
 
 1. Use an isolated, disposable commerce database with external dispatch,
    accounting, and print writers disabled. Apply the accepted 066, 067, 068 and 072 carrier provenance
-   migrations, then `schema/pgsql/073_usps_pickups.sql`. Apply
+   migrations, then `schema/pgsql/migrations/073_usps_pickups.sql`. Apply
    `schema/pgsql/operations/073_pickup_provision.sql` after the existing shipping
    roles are provisioned. Bind a restricted operator login to the Appsmith
    shipping datasource and a separate restricted worker login to

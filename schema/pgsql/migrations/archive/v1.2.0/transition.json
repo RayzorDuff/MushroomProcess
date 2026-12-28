@@ -1,0 +1,71 @@
+{
+  "from": "1.1.0",
+  "to": "1.2.0",
+  "runnable": false,
+  "migrations": [
+    {
+      "id": "024_inventory_reconciliation",
+      "sha256": "9942542d1482f6d06fabee1621ba3bae69db63a627eba76d9de67c659809a645"
+    },
+    {
+      "id": "025_inventory_reconciliation_lots",
+      "sha256": "0a6b2b7b783308c0e544777ee5f67717b7ae5341d89968785158f13f8eee5307"
+    },
+    {
+      "id": "026_ecommerce_provider_neutral",
+      "sha256": "a684cb274191603b30bce5cf247b85f094d0fcd31836bd66a00282254cd3949a"
+    },
+    {
+      "id": "027_ecommerce_ecwid_catalog_sync",
+      "sha256": "20d28e0053961e3905d21e3ebfaf4f3b1deadd6f573357f14835ea4eddceef4b"
+    },
+    {
+      "id": "028_qr_resolver",
+      "sha256": "7fb1ce88d59c1a7b0e287f26999dce9721708aac0bf9299ab8a3d986697c898e"
+    },
+    {
+      "id": "029_qr_product_routing",
+      "sha256": "cef5aacdd7b6c72e64bda4b6e6ac27fef1b38ea40e5a1ddcbb9c2ca9f5d17958"
+    },
+    {
+      "id": "030_qr_scan_log",
+      "sha256": "1dcc97e1149034334a51163203ad02815efee3fa2c1c016f9c1334109c43a04e"
+    },
+    {
+      "id": "031_remove_legacy_public_links",
+      "sha256": "72d41adb6fa3853187506f080424e8e0f7c3d009b484f80189a2a8b01abba83d"
+    },
+    {
+      "id": "032_recipe_management",
+      "sha256": "fadc827d0ef70e5c4f45a6cbb066d2b414a9c1275aa4e340001562640ecd1421"
+    },
+    {
+      "id": "033_recipe_document_model",
+      "sha256": "dd1070777ec4a47e603cbe703cef8861a50a0b0ae2de3edb185c3c71b0b7e203"
+    },
+    {
+      "id": "034_recipe_admin_document_wiring",
+      "sha256": "394b50fe6892ff4bb7eb4c4acce33590a571cda979f04b399db2863d45887de3"
+    },
+    {
+      "id": "035_native_postgres_views",
+      "sha256": "3d6b049ee295b783c8c64e2c455a8304e6d883819dc6eaaf161e67f4ca1375c7"
+    },
+    {
+      "id": "036_reporting_lifecycle",
+      "sha256": "3aa48ec90abd261ced112a7453babdf28fb356177f0d52eef9086d2269cc21dd"
+    },
+    {
+      "id": "037_reporting_lineage",
+      "sha256": "bfb3086dbb774554104ab0541bbb9d84f98b970a7fa2f5ca312f4992735a1b03"
+    },
+    {
+      "id": "038_reporting_cohort",
+      "sha256": "9523c9b59842ae3f13c33547e19550091aac1060f83bf0b631627ed8b2e70d0f"
+    },
+    {
+      "id": "039_reporting_inventory",
+      "sha256": "ecdbe29f23f211e8fa3138c9c547718338badb00ec3845e731c84ebe33ebf937"
+    }
+  ]
+}

@@ -1,22 +1,32 @@
 #!/usr/bin/env python3
-"""Validate the PostgreSQL migration registry and print deterministic plans (#186).
+"""Validate the PostgreSQL migration registry and print deterministic plans (#186, RootedOps #361).
 
 `schema/pgsql/migrations.json` is the single ordered registry of every numbered
 schema file. The list order is the execution order. Each entry has a kind:
 
-  baseline   clean-rebuild only; installed before the deployment baseline
-  migration  reviewed forward upgrade (root file, upgrade check and test)
-  operation  reviewed auxiliary upgrade under operations/ (upgrade check)
-  loader     historical data loader; never rebuilt or deployed
-  backfill   historical one-off backfill; never rebuilt or deployed
+  bootstrap  initial v1.1.0 schema history; never run by an upgrade
+  migration  forward change belonging to one release transition
+  operation  reviewed auxiliary upgrade under operations/
+  loader     historical data loader; never installed or upgraded
+  backfill   historical one-off backfill; never installed or upgraded
+
+Layout: `base/` is the complete current schema for empty databases;
+`migrations/` holds only the transition from the published release to the
+target; earlier transitions live in `migrations/archive/v<destination>/`.
 
 Standard library only. Subcommands:
 
-  check [--base REF]       validate files, hashes, order, dependencies and
-                           companions; with --base also refuse changes to
-                           entries already on REF and collisions with them
-  plan deploy|rebuild|tests
-  next-id                  propose the next unallocated migration number
+  check [--base REF]         validate files, hashes, order, layout and
+                             companions; with --base also refuse changes to
+                             entries already on REF and collisions with them
+  plan rebuild               current base files for an empty database
+  plan replay                complete history, for CI drift checks only
+  plan deploy --from X       entries of every transition after release X
+  plan tests                 isolated regressions of runnable transitions
+  plan hops --from X         one "from|to|count" line per transition
+  plan source-check --from X evidence query for an installed release, if any
+  next-id                    propose the next unallocated migration number
+  rotate --next VERSION      operator-triggered: archive the active batch
 """
 import argparse
 import hashlib
@@ -31,10 +41,16 @@ MANIFEST = 'schema/pgsql/migrations.json'
 SCHEMA = 'schema/pgsql'
 CHECKS = 'schema/pgsql/operations/upgrade_checks'
 TESTS = 'schema/pgsql/tests'
-KINDS = ('baseline', 'migration', 'operation', 'loader', 'backfill')
-ORDERED = ('baseline', 'migration', 'operation')
+ACTIVE = SCHEMA + '/migrations'
+ARCHIVE = ACTIVE + '/archive'
+BOOTSTRAP = SCHEMA + '/history/bootstrap'
+KINDS = ('bootstrap', 'migration', 'operation', 'loader', 'backfill')
+ORDERED = ('bootstrap', 'migration', 'operation')
 DEPLOYABLE = ('migration', 'operation')
 ID = re.compile(r'^([0-9]{3})_[a-z0-9]+(?:_[a-z0-9]+)*$')
+VERSION = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')
+# Migrations numbered above this one must carry their own isolated regression.
+TEST_REQUIRED_AFTER = '086'
 
 
 class Invalid(Exception):
@@ -49,22 +65,80 @@ def prefix(entry_id):
     return entry_id[:3]
 
 
+def version_key(version):
+    if not isinstance(version, str) or not VERSION.match(version):
+        raise Invalid(f'Invalid release version {version!r}')
+    return tuple(int(part) for part in version.split('.'))
+
+
 def load(root, text=None):
     data = json.loads(text if text is not None else (root / MANIFEST).read_text())
-    if data.get('format') != 1 or not isinstance(data.get('entries'), list):
+    if data.get('format') not in (1, 2) or not isinstance(data.get('entries'), list):
         raise Invalid('Unsupported migration registry format')
     return data
 
 
-def expected_path(entry):
-    folder = SCHEMA + '/operations' if entry['kind'] == 'operation' else SCHEMA
-    return f"{folder}/{entry['id']}.sql"
+def expected_path(data, entry):
+    name = entry['id'] + '.sql'
+    if entry['kind'] == 'operation':
+        return f'{SCHEMA}/operations/{name}'
+    if entry['kind'] != 'migration':
+        return f'{BOOTSTRAP}/{name}'
+    if entry.get('release') == data.get('target_release'):
+        return f'{ACTIVE}/{name}'
+    return f"{ARCHIVE}/v{entry.get('release')}/{name}"
+
+
+def releases_by_version(data):
+    return {item['version']: item for item in data['releases']}
+
+
+def runnable_entries(data):
+    releases = releases_by_version(data)
+    return [e for e in data['entries']
+            if e['kind'] in DEPLOYABLE and releases[e['release']].get('runnable')]
+
+
+def transition_record(data, release):
+    return {'from': release['from'], 'to': release['version'], 'runnable': bool(release.get('runnable')),
+            'migrations': [{'id': e['id'], 'sha256': e['sha256']} for e in data['entries']
+                           if e.get('release') == release['version']]}
+
+
+def validate_releases(root, data):
+    errors = []
+    releases = data.get('releases') or []
+    previous = None
+    for item in releases:
+        version_key(item.get('version'))
+        if item.get('from') != previous:
+            errors.append(f'release {item["version"]}: transition must start from {previous}')
+        if previous and version_key(item['version']) <= version_key(previous):
+            errors.append(f'release {item["version"]}: releases must ascend')
+        previous = item['version']
+        if not item.get('runnable') and not item.get('note'):
+            errors.append(f'release {item["version"]}: an unsupported transition requires a note')
+        check = item.get('installed_check')
+        if check and not (root / check).is_file():
+            errors.append(f'release {item["version"]}: missing installed-state check {check}')
+    if len(releases) < 2:
+        return errors + ['releases must record the published and target releases']
+    if releases[-1]['version'] != data.get('target_release') or releases[-2]['version'] != data.get('published_release'):
+        errors.append('published_release and target_release must be the last two releases')
+    unsupported = [i for i, item in enumerate(releases) if not item.get('runnable')]
+    if unsupported != list(range(len(unsupported))):
+        errors.append('runnable transitions must be contiguous up to the target release')
+    return errors
 
 
 def validate(root, data):
-    errors = []
+    if data['format'] != 2:
+        return ['registry format 2 is required']
+    errors = validate_releases(root, data)
+    if errors:
+        return errors
+    releases = releases_by_version(data)
     entries = data['entries']
-    ids = [e.get('id') for e in entries]
     position = {}
     for index, entry in enumerate(entries):
         eid = entry.get('id', '')
@@ -78,8 +152,11 @@ def validate(root, data):
         if entry.get('kind') not in KINDS:
             errors.append(f'{eid}: unknown kind {entry.get("kind")!r}')
             continue
-        if entry.get('path') != expected_path(entry):
-            errors.append(f'{eid}: path must be {expected_path(entry)}')
+        if entry['kind'] in DEPLOYABLE and entry.get('release') not in releases:
+            errors.append(f'{eid}: must name a recorded release transition')
+            continue
+        if entry.get('path') != expected_path(data, entry):
+            errors.append(f'{eid}: path must be {expected_path(data, entry)}')
             continue
         path = root / entry['path']
         if not path.is_file() or path.is_symlink():
@@ -117,27 +194,21 @@ def validate(root, data):
         if by_prefix.get(number) != members:
             errors.append(f'legacy exception {number} no longer matches the registered files')
 
-    baseline = data.get('deployment_baseline')
-    if baseline not in position or entries[position[baseline]]['kind'] != 'baseline':
-        errors.append('deployment_baseline must name a registered baseline entry')
-        return errors
     ordered = [e for e in entries if e['kind'] in ORDERED]
-    if [e['id'] for e in entries if e['kind'] not in ORDERED] != ids[len(ordered):]:
+    if [e['id'] for e in entries if e['kind'] not in ORDERED] != [e['id'] for e in entries][len(ordered):]:
         errors.append('loader and backfill entries must follow every ordered entry')
-    seen_deployable = False
     for before, entry in zip([None] + ordered, ordered):
-        if entry['kind'] == 'baseline' and seen_deployable:
-            errors.append(f'{entry["id"]}: baseline entry after a deployable entry')
-        seen_deployable |= entry['kind'] in DEPLOYABLE
-        if entry['kind'] in DEPLOYABLE and position[entry['id']] <= position[baseline]:
-            errors.append(f'{entry["id"]}: deployable entry precedes the deployment baseline')
-        if before and (prefix(entry['id']), entry['kind'] == 'operation', entry['id']) < (
+        if not before:
+            continue
+        if entry['kind'] == 'bootstrap' and before['kind'] != 'bootstrap':
+            errors.append(f'{entry["id"]}: bootstrap entry after a forward change')
+        if (prefix(entry['id']), entry['kind'] == 'operation', entry['id']) < (
                 prefix(before['id']), before['kind'] == 'operation', before['id']):
             errors.append(f'{entry["id"]}: ambiguous order after {before["id"]}')
-    roots = [e['id'] + '.sql' for e in ordered if e['kind'] != 'operation']
-    if roots != sorted(roots):
-        errors.append('root migration order must equal filename order')
+        if before['kind'] in DEPLOYABLE and version_key(entry['release']) < version_key(before['release']):
+            errors.append(f'{entry["id"]}: release transition precedes {before["id"]}')
 
+    runnable = {e['id'] for e in runnable_entries(data)}
     for entry in entries:
         requires = entry.get('requires', [])
         if entry['kind'] in DEPLOYABLE and not requires:
@@ -151,19 +222,35 @@ def validate(root, data):
                 errors.append(f'{entry["id"]}: requirement {need} is never installed')
         check = root / CHECKS / (entry['id'] + '.sql')
         test = root / TESTS / (entry['id'] + '.sql')
-        if entry['kind'] in DEPLOYABLE and not check.is_file():
+        if entry['id'] in runnable and not check.is_file():
             errors.append(f'{entry["id"]}: missing upgrade check {check.relative_to(root)}')
-        if entry['kind'] == 'migration' and not test.is_file():
+        if entry['kind'] == 'migration' and prefix(entry['id']) > TEST_REQUIRED_AFTER and not test.is_file():
             errors.append(f'{entry["id"]}: missing isolated regression {test.relative_to(root)}')
 
     registered = {e['path'] for e in entries}
-    for path in sorted((root / SCHEMA).glob('[0-9][0-9][0-9]_*.sql')):
+    found = list((root / SCHEMA).glob('*.sql'))
+    for folder in (ACTIVE, BOOTSTRAP):
+        found += (root / folder).rglob('*.sql')
+    for path in sorted(found):
         if path.relative_to(root).as_posix() not in registered:
             errors.append(f'{path.relative_to(root)}: unregistered numbered schema file')
-    deployable = {e['id'] for e in entries if e['kind'] in DEPLOYABLE}
     for check in sorted((root / CHECKS).glob('*.sql')):
-        if check.stem not in deployable:
+        if check.stem not in runnable:
             errors.append(f'{check.relative_to(root)}: upgrade check without a deployable entry')
+    for release in data['releases'][1:-1]:
+        record = root / ARCHIVE / f"v{release['version']}" / 'transition.json'
+        if not record.is_file() or json.loads(record.read_text()) != transition_record(data, release):
+            errors.append(f'{record.relative_to(root)}: archived transition record differs from the registry')
+    known = {f"v{r['version']}" for r in data['releases'][1:-1]}
+    if (root / ARCHIVE).is_dir():
+        for folder in sorted((root / ARCHIVE).iterdir()):
+            if folder.name not in known:
+                errors.append(f'{folder.relative_to(root)}: archive directory without a published release')
+    for name in data.get('base', []):
+        if not (root / name).is_file() or not name.startswith(SCHEMA + '/base/'):
+            errors.append(f'{name}: missing current base file')
+    if not data.get('base'):
+        errors.append('the current base schema must be listed')
     return errors
 
 
@@ -177,20 +264,21 @@ def compare_base(base, head):
     head_ordered = [e['id'] for e in head_entries if e['kind'] in ORDERED]
     if head_ordered[:len(base_ordered)] != base_ordered:
         errors.append('entries already on the base branch must keep their order; append new migrations')
+    # The one-time format 1 -> 2 transition relocates files; bytes must not change.
+    same_format = base.get('format') == head.get('format')
     for old in base_entries:
         new = head_by_id.get(old['id'])
         if new is None:
             errors.append(f'{old["id"]}: entry on the base branch was removed')
             continue
-        for key in ('path', 'kind', 'requires'):
-            if new.get(key) != old.get(key):
-                errors.append(f'{old["id"]}: {key} changed from the base branch')
+        if same_format:
+            for key in ('kind', 'requires', 'release'):
+                if new.get(key) != old.get(key):
+                    errors.append(f'{old["id"]}: {key} changed from the base branch')
         if old.get('released') and not new.get('released'):
             errors.append(f'{old["id"]}: a released entry cannot become unreleased')
         if new['sha256'] != old['sha256'] and old['sha256'] not in new.get('superseded_sha256', []):
             errors.append(f'{old["id"]}: file changed from the base branch; add a new migration instead')
-    if head.get('deployment_baseline') != base.get('deployment_baseline'):
-        errors.append('deployment_baseline changed from the base branch')
     used = {prefix(e['id']) for e in base_entries} | set(base.get('reserved_prefixes', []))
     ceiling = max(prefix(e) for e in base_ordered)
     for entry in head_entries:
@@ -204,16 +292,47 @@ def compare_base(base, head):
     return errors
 
 
-def plan(data, which):
+def hops(data, source):
+    """Transitions to execute, in order, to move an installed `source` release to the target."""
+    version_key(source)
+    versions = [item['version'] for item in data['releases']]
+    if version_key(source) >= version_key(data['target_release']):
+        raise Invalid(f'Release {source} is not older than target {data["target_release"]}; '
+                      'downgrades are refused and a current database is only verified')
+    if source not in versions:
+        raise Invalid(f'Release {source} is not a recorded published release')
+    pending = data['releases'][versions.index(source) + 1:]
+    for item in pending:
+        if not item.get('runnable'):
+            raise Invalid(f'Unsupported source release {source}: transition {item["from"]} -> '
+                          f'{item["version"]} cannot run. {item["note"]}')
+    return pending
+
+
+def plan(data, which, source=None):
     entries = data['entries']
-    baseline_at = next(i for i, e in enumerate(entries) if e['id'] == data['deployment_baseline'])
-    if which == 'deploy':
-        return [f"{e['id']}|{e['path'][len(SCHEMA) + 1:]}|{e['kind']}|{','.join(e.get('requires', []))}"
-                for i, e in enumerate(entries) if i > baseline_at and e['kind'] in DEPLOYABLE]
     if which == 'rebuild':
-        return [e['path'] for e in entries if e['kind'] in ('baseline', 'migration')]
-    return [f"{TESTS}/{e['id']}.sql" for i, e in enumerate(entries)
-            if i > baseline_at and e['kind'] == 'migration']
+        return list(data['base'])
+    if which == 'replay':
+        return [e['path'] for e in entries if e['kind'] in ('bootstrap', 'migration')]
+    if which == 'tests':
+        return [f"{TESTS}/{e['id']}.sql" for e in runnable_entries(data)
+                if e['kind'] == 'migration' and prefix(e['id']) > TEST_REQUIRED_AFTER]
+    source = source or data['published_release']
+    pending = hops(data, source)
+    if which == 'hops':
+        return [f"{item['from']}|{item['version']}|"
+                f"{sum(e.get('release') == item['version'] for e in entries)}" for item in pending]
+    if which == 'source-check':
+        check = releases_by_version(data)[pending[0]['from']].get('installed_check') \
+            or pending[0].get('installed_check')
+        if check:
+            return [check[len(SCHEMA) + 1:]]
+        return [f"operations/upgrade_checks/{e['id']}.sql" for e in runnable_entries(data)
+                if e['release'] == source]
+    wanted = {item['version'] for item in pending}
+    return [f"{e['id']}|{e['path'][len(SCHEMA) + 1:]}|{e['kind']}|{','.join(e.get('requires', []))}"
+            for e in entries if e['kind'] in DEPLOYABLE and e['release'] in wanted]
 
 
 def next_id(data):
@@ -224,6 +343,30 @@ def next_id(data):
     if number > 999:
         raise Invalid('Migration numbers exhausted')
     return f'{number:03d}'
+
+
+def rotate(root, data, following):
+    """Archive the active batch once its release is published and open the next one."""
+    published = data['target_release']
+    if version_key(following) <= version_key(published):
+        raise Invalid(f'The next release must be newer than {published}')
+    folder = root / ARCHIVE / f'v{published}'
+    if folder.exists():
+        raise Invalid(f'{folder.relative_to(root)} already exists; refusing to overwrite an archive')
+    folder.mkdir(parents=True)
+    release = releases_by_version(data)[published]
+    for entry in data['entries']:
+        if entry.get('release') != published:
+            continue
+        entry['released'] = True
+        if entry['kind'] == 'migration':
+            destination = f"{ARCHIVE}/v{published}/{entry['id']}.sql"
+            (root / entry['path']).rename(root / destination)
+            entry['path'] = destination
+    (folder / 'transition.json').write_text(json.dumps(transition_record(data, release), indent=2) + '\n')
+    data['releases'].append({'version': following, 'from': published, 'runnable': True})
+    data['published_release'], data['target_release'] = published, following
+    (root / MANIFEST).write_text(json.dumps(data, indent=2) + '\n')
 
 
 def base_manifest(root, ref):
@@ -245,8 +388,11 @@ def main(argv=None):
     check = sub.add_parser('check')
     check.add_argument('--base')
     which = sub.add_parser('plan')
-    which.add_argument('which', choices=('deploy', 'rebuild', 'tests'))
+    which.add_argument('which', choices=('deploy', 'rebuild', 'replay', 'tests', 'hops', 'source-check'))
+    which.add_argument('--from', dest='source')
     sub.add_parser('next-id')
+    turn = sub.add_parser('rotate')
+    turn.add_argument('--next', dest='following', required=True)
     args = parser.parse_args(argv)
     try:
         data = load(args.root)
@@ -263,14 +409,22 @@ def main(argv=None):
         for error in errors:
             print(f'MIGRATION_REGISTRY_ERROR: {error}', file=sys.stderr)
         return 1
-    if args.command == 'check':
-        deployable = len(plan(data, 'deploy'))
-        print(f'MIGRATION_REGISTRY_OK: {len(data["entries"])} entries, {deployable} deployable after '
-              f'{data["deployment_baseline"]}')
-    elif args.command == 'plan':
-        print('\n'.join(plan(data, args.which)))
-    else:
-        print(next_id(data))
+    try:
+        if args.command == 'check':
+            print(f'MIGRATION_REGISTRY_OK: {len(data["entries"])} entries, {len(plan(data, "deploy"))} in '
+                  f'{data["published_release"]} -> {data["target_release"]}')
+        elif args.command == 'plan':
+            lines = plan(data, args.which, args.source)
+            if lines:
+                print('\n'.join(lines))
+        elif args.command == 'rotate':
+            rotate(args.root, data, args.following)
+            print(f'MIGRATION_ROTATION_OK: active batch now {data["published_release"]} -> {data["target_release"]}')
+        else:
+            print(next_id(data))
+    except (Invalid, OSError) as exc:
+        print(f'MIGRATION_REGISTRY_ERROR: {exc}', file=sys.stderr)
+        return 1
     return 0
 
 

@@ -44,7 +44,7 @@ for (const entry of app.actionList || []) {
 }
 if (eligibleActions !== 6) throw new Error(`Expected 6 qEligible actions, found ${eligibleActions}`);
 
-const migration = fs.readFileSync('schema/pgsql/046_expired_product_cultivation_opt_in.sql', 'utf8');
+const migration = fs.readFileSync('schema/pgsql/migrations/archive/v1.3.0/046_expired_product_cultivation_opt_in.sql', 'utf8');
 if (!migration.includes('AS is_expired')) throw new Error('046 migration does not expose is_expired');
 if (migration.includes("c.use_by IS NOT NULL AND c.use_by <")) throw new Error('046 still rejects Product solely for expiration date');
 if (migration.includes("'shipped','consumed','expired','retired'")) throw new Error('046 still treats Expired location as terminal');

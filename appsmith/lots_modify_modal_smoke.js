@@ -3,7 +3,7 @@
 // that public.mp_lots_modify recognizes (#76).
 const fs=require('fs'),assert=require('assert');
 const app=JSON.parse(fs.readFileSync('appsmith/MushroomProcess.json','utf8'));
-const sql=fs.readFileSync('schema/pgsql/008_lot_actions.sql','utf8');
+const sql=fs.readFileSync('schema/pgsql/history/bootstrap/008_lot_actions.sql','utf8');
 const fn=sql.slice(sql.indexOf('FUNCTION public.mp_lots_modify('));
 const known=[...fn.slice(0,fn.indexOf('ELSE v_action')).matchAll(/WHEN '(\w+)' THEN '\w+'/g)].map(m=>m[1]);
 assert(known.includes('ApplyCasing'),'action list not found in mp_lots_modify');

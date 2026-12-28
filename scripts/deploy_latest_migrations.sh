@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Discover reviewed forward upgrades and their state checks; never replay a baseline.
+# Plan, apply and verify the release-bounded upgrade path. Never replay history or
+# run the current base over existing data.
 set -euo pipefail
 export LC_ALL=C
 
@@ -12,6 +13,10 @@ DRY_RUN=0
 SKIP_VERIFY=0
 TEST_PLAN=0
 REVIEWED_DIRECT_LOGIN="on"
+FROM_RELEASE=""
+VERIFY_ONLY=0
+BACKUP_EVIDENCE=""
+MAINTENANCE_REFERENCE=""
 
 usage() {
   cat <<'EOF' >&2
@@ -22,8 +27,12 @@ Options:
   --database NAME               Target database name (default: mushroomprocess_bridge)
   --user NAME                   PostgreSQL superuser/owner (default: container $POSTGRES_USER or postgres)
   --reviewed-direct-login MODE  Value for 066_shipping_verify_roles.sql (on|off, default: on)
+  --from VERSION                Installed published release (default: the previous release)
+  --dry-run                     Plan: read-only source evidence, hops, digests and pending state
+  --verify                      Read-only: require every transition applied and roles verified
+  --backup-evidence FILE        Required to apply: the verified database backup for this run
+  --maintenance-reference TEXT  Required to apply: the approved maintenance window or run record
   --skip-verify                 Skip 066/074 role verification scripts
-  --dry-run                     Inspect applied state and print pending migrations without executing
   --test-plan                   List matching isolated regression tests (no database access)
 EOF
   exit 2
@@ -38,10 +47,15 @@ while [[ $# -gt 0 ]]; do
     --skip-verify) SKIP_VERIFY=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --test-plan) TEST_PLAN=1; shift ;;
+    --from) FROM_RELEASE="$2"; shift 2 ;;
+    --verify) VERIFY_ONLY=1; shift ;;
+    --backup-evidence) BACKUP_EVIDENCE="$2"; shift 2 ;;
+    --maintenance-reference) MAINTENANCE_REFERENCE="$2"; shift 2 ;;
     -h|--help) usage ;;
     *) echo "Unknown option: $1" >&2; usage ;;
   esac
 done
+if (( DRY_RUN && VERIFY_ONLY )); then echo "Choose --dry-run or --verify" >&2; usage; fi
 
 DOCKER=(sudo docker)
 if [[ "${MP_DOCKER_DIRECT:-0}" == "1" ]]; then
@@ -97,7 +111,13 @@ reviewed_file "$VALIDATOR"
 python3 "$VALIDATOR" --root "$ROOT" check >/dev/null || {
   echo "Migration registry validation failed; see errors above." >&2; exit 1;
 }
-plan="$(python3 "$VALIDATOR" --root "$ROOT" plan deploy)" || exit 1
+manifest_value() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$REGISTRY" "$1"; }
+TARGET_RELEASE="$(manifest_value target_release)"
+FROM_RELEASE="${FROM_RELEASE:-$(manifest_value published_release)}"
+# Unsupported, unknown, newer and equal source releases are refused here.
+plan="$(python3 "$VALIDATOR" --root "$ROOT" plan deploy --from "$FROM_RELEASE")" || exit 1
+hops="$(python3 "$VALIDATOR" --root "$ROOT" plan hops --from "$FROM_RELEASE")" || exit 1
+source_checks="$(python3 "$VALIDATOR" --root "$ROOT" plan source-check --from "$FROM_RELEASE")" || exit 1
 while IFS='|' read -r stem rel kind requires; do
   [[ -n "$stem" ]] || continue
   if [[ -n "${SEEN[$stem]:-}" ]]; then
@@ -107,7 +127,7 @@ while IFS='|' read -r stem rel kind requires; do
   REQUIRES[$stem]="$requires"
   reviewed_file "$SCHEMA_DIR/$rel"
   reviewed_file "$CHECK_DIR/$stem.sql"
-  if [[ "$kind" == migration ]]; then
+  if [[ "$kind" == migration && -e "$SCHEMA_DIR/tests/$stem.sql" ]]; then
     reviewed_file "$SCHEMA_DIR/tests/$stem.sql"
     TESTS+=("schema/pgsql/tests/$stem.sql")
   fi
@@ -125,29 +145,16 @@ lock_dir="$(git -C "$ROOT" rev-parse --absolute-git-dir)"
 exec 9>"$lock_dir/mp-upgrade.lock"
 flock -n 9 || { echo "Another migration deployment is running" >&2; exit 1; }
 
-echo "==> [1/4] Verifying PostgreSQL container and Release B baseline (086)"
+echo "==> [1/4] Verifying PostgreSQL container, database identity and installed release"
 if ! "${DOCKER[@]}" inspect --format '{{.State.Running}}' "$CONTAINER" | grep -qx true; then
   echo "PostgreSQL container is not running: $CONTAINER" >&2
   exit 1
 fi
-baseline_ok="$(psql_query "SELECT (to_regclass('public.mp_carrier_pickups') IS NOT NULL AND to_regprocedure('public.mp_shipping_carrier_policy(jsonb)') IS NOT NULL)::text;")"
-if [[ "$baseline_ok" != "true" ]]; then
-  echo "Database $DATABASE is missing required 086 baseline (mp_carrier_pickups / mp_shipping_carrier_policy). Apply baseline migrations before running this helper." >&2
+connected="$(psql_query "SELECT current_database();")"
+if [[ "$connected" != "$DATABASE" ]]; then
+  echo "Wrong database: connected to '$connected', expected '$DATABASE'" >&2
   exit 1
 fi
-echo "  BASELINE_086_OK: container=$CONTAINER database=$DATABASE"
-
-
-echo "==> [2/4] Reviewing discovered migrations and isolated regression tests"
-for entry in "${MIGRATIONS[@]}"; do
-  rel="${entry#*|}"
-  path="$SCHEMA_DIR/$rel"
-  digest="$(sha256sum "$path" | awk '{print $1}')"
-  echo "  FILE_OK: $rel (sha256:${digest:0:12})"
-done
-for test in "${TESTS[@]}"; do
-  echo "  ISOLATED_TEST: $test (not executed on deployment target)"
-done
 
 state() {
   local path="$1"
@@ -160,6 +167,52 @@ state() {
     *) echo "Invalid migration state output: $path" >&2; return 1 ;;
   esac
 }
+
+# Concurrency: hold one database advisory lock for the whole apply run.
+if (( ! DRY_RUN && ! VERIFY_ONLY )); then
+  lock_sql="SELECT pg_try_advisory_lock(hashtext('mushroomprocess-schema-upgrade'));"
+  if [[ -n "$PG_USER" ]]; then
+    coproc LOCK_SESSION { "${DOCKER[@]}" exec -i "$CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$DATABASE"; }
+  else
+    coproc LOCK_SESSION { "${DOCKER[@]}" exec -i "$CONTAINER" sh -c 'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "$1"' _ "$DATABASE"; }
+  fi
+  printf '%s\n' "$lock_sql" >&"${LOCK_SESSION[1]}"
+  locked=""
+  read -r -t 60 locked <&"${LOCK_SESSION[0]}" || true
+  if [[ "$locked" != t ]]; then
+    echo "Another schema upgrade holds the database lock" >&2
+    exit 1
+  fi
+fi
+
+# A version claim is not evidence: the installed release must be observable.
+while IFS= read -r rel; do
+  [[ -n "$rel" ]] || continue
+  reviewed_file "$SCHEMA_DIR/$rel"
+  observed="$(state "$SCHEMA_DIR/$rel")"
+  if [[ "$observed" != applied ]]; then
+    echo "SOURCE RELEASE NOT PROVEN: release $FROM_RELEASE check $rel reports $observed for database $DATABASE." >&2
+    echo "Do not install the base over data. Reconcile on a protected restored copy (docs/UPGRADING.md)." >&2
+    exit 1
+  fi
+done <<< "$source_checks"
+echo "  SOURCE_RELEASE_OK: release=$FROM_RELEASE target=$TARGET_RELEASE container=$CONTAINER database=$DATABASE"
+while IFS='|' read -r hop_from hop_to hop_count; do
+  echo "  TRANSITION: $hop_from -> $hop_to ($hop_count entries)"
+done <<< "$hops"
+echo "  AFFECTED_WRITERS: MushroomProcess Appsmith, n8n workflows, print daemon, shipping workers, RootedOps commerce services"
+
+
+echo "==> [2/4] Reviewing discovered migrations and isolated regression tests"
+for entry in "${MIGRATIONS[@]}"; do
+  rel="${entry#*|}"
+  path="$SCHEMA_DIR/$rel"
+  digest="$(sha256sum "$path" | awk '{print $1}')"
+  echo "  FILE_OK: $rel (sha256:${digest:0:12})"
+done
+for test in "${TESTS[@]}"; do
+  echo "  ISOLATED_TEST: $test (not executed on deployment target)"
+done
 
 # Read-only pre-pass: an applied upgrade whose declared requirement is still
 # pending means the installed state was produced out of order. Refuse it rather
@@ -186,6 +239,17 @@ echo "==> [3/4] Checking and applying reviewed forward migrations"
 applied_count=0
 skipped_count=0
 pending_count=0
+authorized=0
+authorize_apply() {
+  (( authorized )) && return 0
+  [[ -n "$BACKUP_EVIDENCE" && -f "$BACKUP_EVIDENCE" && -s "$BACKUP_EVIDENCE" && ! -L "$BACKUP_EVIDENCE" ]] || {
+    echo "Applying requires --backup-evidence naming this run's verified, non-empty backup" >&2; exit 1; }
+  [[ -n "$MAINTENANCE_REFERENCE" ]] || {
+    echo "Applying requires --maintenance-reference for the approved window" >&2; exit 1; }
+  echo "  BACKUP_EVIDENCE: sha256:$(sha256sum "$BACKUP_EVIDENCE" | awk '{print $1}')"
+  echo "  MAINTENANCE_REFERENCE: $MAINTENANCE_REFERENCE"
+  authorized=1
+}
 for entry in "${MIGRATIONS[@]}"; do
   stem="${entry%%|*}"
   rel="${entry#*|}"
@@ -211,6 +275,11 @@ for entry in "${MIGRATIONS[@]}"; do
     pending_count=$((pending_count + 1))
     continue
   fi
+  if (( VERIFY_ONLY )); then
+    echo "VERIFY FAILED: $rel is pending" >&2
+    exit 1
+  fi
+  authorize_apply
   echo "  APPLYING: $rel"
   psql_file "$path"
   post="$(state "$check")"
@@ -264,6 +333,11 @@ fi
 
 if (( DRY_RUN )); then
   echo "DEPLOY_LATEST_MIGRATIONS_PLAN_OK: pending_first=$pending_count (no database writes)"
+  exit 0
+fi
+
+if (( VERIFY_ONLY )); then
+  echo "DEPLOY_LATEST_MIGRATIONS_VERIFY_OK: database=$DATABASE release=$TARGET_RELEASE verified=$skipped_count (no database writes)"
   exit 0
 fi
 
