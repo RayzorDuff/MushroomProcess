@@ -134,9 +134,10 @@ while IFS='|' read -r stem rel kind requires; do
   fi
   MIGRATIONS+=("$stem|$rel")
 done <<< "$plan"
-(( ${#MIGRATIONS[@]} > 0 )) || { echo "No reviewed upgrades found" >&2; exit 1; }
+# An empty batch (a release without schema changes, or just after rotation) is a
+# verified no-op: source evidence and role verification still run.
 if (( TEST_PLAN )); then
-  printf '%s\n' "${TESTS[@]}"
+  (( ${#TESTS[@]} == 0 )) || printf '%s\n' "${TESTS[@]}"
   exit 0
 fi
 

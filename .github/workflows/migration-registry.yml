@@ -53,6 +53,8 @@ jobs:
       PGPASSWORD: ci-only
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Current base equals the replayed history
         run: |
           set -euo pipefail
@@ -60,3 +62,10 @@ jobs:
           python3 scripts/generate_base_schema.py --check
       - name: Every upgrade check at every point of the upgrade path
         run: python3 schema/pgsql/tests/release_state_matrix.py
+      - name: Upgrade a populated published 1.4.0 database with the installer
+        env:
+          MP_ACCEPT_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          python3 -B schema/pgsql/tests/release_upgrade_acceptance.py
