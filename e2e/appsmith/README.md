@@ -23,8 +23,18 @@ Artifacts: `identity.txt` (revisions, export hash, image identities), one direct
 | `restored` | after dump and restore, a fresh import and rebinding show the same families, specification and order |
 | `preparation` | order identity, refusal before confirmation or beyond the order, one preparation, no repeats |
 
-The publish-to-store journey needs a real catalog worker and store; RootedOps runs it through `E2E_EXTRA`
-in its native WooCommerce and ERPNext job.
+The publish-to-store journey needs a real catalog worker and store. RootedOps runs it in its native
+WooCommerce and ERPNext job (`appsmith-publish`), on two separate runners, with its own journey file
+(`scripts/commerce_appsmith_publish/`) and the variables below. It checks a new simple product with stock and
+an enrolled variation without stock, then reads both back from the store and ERPNext.
+
+```sh
+E2E_DATABASES=e2e_publish E2E_JOURNEYS=publish_to_store E2E_OUT="$out" \
+  E2E_EXTRA=/path/to/journeys.py E2E_BEFORE='psql -f /path/to/fixtures.sql' e2e/appsmith/run.sh
+```
+
+A journey file defines `JOURNEYS`, a dictionary of functions that take the same context as the built-in ones.
+`E2E_BEFORE` can also wait for a worker that runs beside the browser.
 
 Advanced Administration is a view setting. The permission is enforced by the database: changing families or
 culture specifications needs `settings.write` (`public.mp_setting_administrators`).
@@ -45,6 +55,12 @@ application, leave external datasources unresolvable, use synthetic lawful data,
 database or store rather than by its message, and start traces after sign-in. Add an application-specific
 journey module with `E2E_EXTRA` instead of copying the runner. Extract a shared package only when a second
 application actually adopts it.
+
+To adopt it elsewhere (SignatureGate #58): check out this directory at a pinned revision in the other
+repository's workflow, as RootedOps does, and replace the parts in the third column. `provision.py` and
+`run.sh` still name this application's export and datasources, so a second adopter should first turn those
+into variables here instead of copying the files. Database reset is by creating a new database per pass;
+an application with a guarded reset of its own (SignatureGate's harness has one) keeps it in `E2E_BEFORE`.
 
 ## Appsmith behaviour the helpers account for
 

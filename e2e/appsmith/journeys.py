@@ -451,7 +451,7 @@ def main():
     parser.add_argument('--origin', required=True)
     parser.add_argument('--state', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--only', nargs='*', choices=sorted(JOURNEYS))
+    parser.add_argument('--only', nargs='*', help='journey names, including those of --extra')
     parser.add_argument('--extra', type=Path, help='additional journeys module defining JOURNEYS')
     args = parser.parse_args()
     if not args.origin.startswith('http://127.0.0.1:'):
@@ -462,6 +462,9 @@ def main():
         exec(compile(args.extra.read_text(), str(args.extra), 'exec'), namespace)
         journeys.update(namespace['JOURNEYS'])
     selected = args.only or [name for name in journeys if name not in ON_REQUEST]
+    unknown = sorted(set(selected) - set(journeys))
+    if unknown:
+        parser.error(f'unknown journeys: {unknown}; known: {sorted(journeys)}')
     args.out.mkdir(parents=True, exist_ok=True)
     state = json.loads(args.state.read_text())
     report = {'database': state['database'], 'datasources_rebound': state['rebound'], 'journeys': {}}
