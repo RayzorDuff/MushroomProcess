@@ -70,6 +70,9 @@ for database in ${E2E_DATABASES:?}; do
   while IFS= read -r rel; do
     PGDATABASE="$database" psql -X -q -v ON_ERROR_STOP=1 -f "$root/$rel" >/dev/null
   done < <(python3 "$root/scripts/migration_manifest.py" plan rebuild)
+  # Roles are cluster-wide. Provisioning refuses an operator role with members, so the login an earlier
+  # repetition granted is removed first; roles.sql grants it again.
+  psql -X -q -v ON_ERROR_STOP=1 -d postgres -c 'DROP ROLE IF EXISTS mp_e2e_catalog'
   PGDATABASE="$database" psql -X -q -v ON_ERROR_STOP=1 -f "$root/schema/pgsql/operations/074_catalog_provision.sql" >/dev/null
   PGDATABASE="$database" psql -X -q -v ON_ERROR_STOP=1 -v password="$E2E_CATALOG_PASSWORD" -f "$root/e2e/appsmith/roles.sql" >/dev/null
   PGDATABASE="$database" psql -X -q -v ON_ERROR_STOP=1 -f "$root/e2e/appsmith/fixtures.sql" >/dev/null
