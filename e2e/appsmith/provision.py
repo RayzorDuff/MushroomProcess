@@ -41,7 +41,7 @@ class Client:
         except HTTPError as error:
             # Appsmith errors carry no secret of ours; keep them short.
             raise SystemExit(f'{method} {path} -> {error.code}: {error.read()[:600]!r}') from None
-        if raw:
+        if raw or not payload:
             return None
         return json.loads(payload)['data']
 
@@ -121,7 +121,14 @@ def main():
         credentials = restricted if name == 'mushroomprocess-catalog' else owner
         draft = storage(found[name], workspace, postgres(args, *credentials))
         # Save first: an imported datasource has a record without a configuration, which the test refuses.
-        saved = admin.call('PUT', '/api/v1/datasources/datasource-storages', body=draft)
+        # Appsmith now and then answers a save just after an import with an empty 200; ask again.
+        for attempt in range(5):
+            saved = admin.call('PUT', '/api/v1/datasources/datasource-storages', body=draft)
+            if saved is not None:
+                break
+            time.sleep(3)
+        if saved is None:
+            raise SystemExit(f'Datasource {name} was not saved: Appsmith returned no record')
         if saved.get('invalids'):
             raise SystemExit(f'Datasource {name} is invalid: {saved["invalids"]}')
         result = admin.call('POST', '/api/v1/datasources/test', body=draft)
