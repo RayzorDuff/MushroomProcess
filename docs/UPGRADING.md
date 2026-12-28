@@ -36,12 +36,20 @@ args=(--container mushroomprocess-bridge-postgres --database mushroomprocess_bri
 bash scripts/deploy_latest_migrations.sh "${args[@]}" --dry-run
 
 # 2. Pause affected writers, take and verify a custom-format backup, then apply.
-bash scripts/deploy_latest_migrations.sh "${args[@]}" \
+#    Use --skip-verify when the restricted roles are not provisioned yet (every 1.4.0 source).
+bash scripts/deploy_latest_migrations.sh "${args[@]}" --skip-verify \
   --backup-evidence /secure/backups/mushroomprocess.dump --maintenance-reference "<approved window>"
 
-# 3. Verify (read-only): every transition applied and restricted roles verified.
+# 3. Provision the restricted roles and their routine grants, in this order, as the owner:
+#    066_shipping_provision, 073_pickup_provision, 074_catalog_provision, 089_shipping_tracking_grants
+#    (all under schema/pgsql/operations/; run from a checkout with psql -v ON_ERROR_STOP=1 -f).
+#    066 returns the shipping worker to NOLOGIN: restore its reviewed login afterwards.
+
+# 4. Verify (read-only): every transition applied and restricted roles verified.
 bash scripts/deploy_latest_migrations.sh "${args[@]}" --verify
 ```
+
+Some migrations grant a restricted role only when it already exists, so step 3 is required whenever the roles are created after the upgrade or a clean install. RootedOps deployments run these steps through its commerce release tool.
 
 The helper refuses the wrong database, an unproven source release, a downgrade, a second concurrent upgrade (database advisory lock), changed or unregistered files, and conflicting or unknown installed state. After an interruption, rerun the same command: each migration is transactional and state queries skip what is already installed. Never erase data or reinstall the base to retry; use the backup or a reviewed forward correction.
 
