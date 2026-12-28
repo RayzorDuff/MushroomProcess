@@ -965,6 +965,15 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
             widget['rootedopsSpacer'] = True
             return widget
         row += anchor_hidden_bands(widgets, spacer)
+        # A list refresh in flight re-evaluates the form's dropdowns. Keeping each choice as it is made stops
+        # the refresh from putting back the value from before it (inputs are not affected by new list data).
+        kept = {'selPubFamily', 'selPubItem', 'selPubStrain', 'selPubStatus', 'selPubRecipe', 'selPubItemGroup',
+                'selPubCategories', 'selPubVisibility', 'selPubTax'}
+        for widget in widgets:
+            if widget['widgetName'] in kept:
+                bind_js(widget, 'onOptionChange', 'CatalogMapping.keepForm()', 'dynamicTriggerPathList')
+        missing = kept - {w['widgetName'] for w in widgets}
+        assert not missing, missing
         for widget in widgets:
             widget.pop('rootedopsSpacer', None)
         root['children'] = widgets

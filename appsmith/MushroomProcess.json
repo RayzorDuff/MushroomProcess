@@ -315891,7 +315891,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -315913,7 +315917,7 @@
                   "mobileRightColumn": 24,
                   "mobileTopRow": 163,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 169,
@@ -316099,7 +316103,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -316121,7 +316129,7 @@
                   "mobileRightColumn": 16,
                   "mobileTopRow": 178,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 184,
@@ -316174,7 +316182,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -316196,7 +316208,7 @@
                   "mobileRightColumn": 32,
                   "mobileTopRow": 178,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 184,
@@ -316243,7 +316255,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -316265,7 +316281,7 @@
                   "mobileRightColumn": 48,
                   "mobileTopRow": 178,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 184,
@@ -316318,7 +316334,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -316340,7 +316360,7 @@
                   "mobileRightColumn": 64,
                   "mobileTopRow": 178,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 184,
@@ -316465,7 +316485,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -316487,7 +316511,7 @@
                   "mobileRightColumn": 50,
                   "mobileTopRow": 186,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 192,
@@ -316794,8 +316818,12 @@
                   "version": 1,
                   "widgetId": "1beaef9a37",
                   "widgetName": "selPubCategories",
-                  "onOptionChange": "",
-                  "dynamicTriggerPathList": []
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ]
                 },
                 {
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
@@ -317097,7 +317125,11 @@
                       "key": "isDisabled"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": "{{ !!CatalogMapping.sharedVisibility() }}",
                   "isFilterable": true,
                   "isLoading": false,
@@ -317119,7 +317151,7 @@
                   "mobileRightColumn": 28,
                   "mobileTopRow": 220,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 226,
@@ -317169,7 +317201,11 @@
                       "key": "sourceData"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -317191,7 +317227,7 @@
                   "mobileRightColumn": 44,
                   "mobileTopRow": 220,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 226,
@@ -333756,7 +333792,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -333778,7 +333818,7 @@
                   "mobileRightColumn": 24,
                   "mobileTopRow": 163,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 169,
@@ -333964,7 +334004,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -333986,7 +334030,7 @@
                   "mobileRightColumn": 16,
                   "mobileTopRow": 178,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 184,
@@ -334039,7 +334083,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -334061,7 +334109,7 @@
                   "mobileRightColumn": 32,
                   "mobileTopRow": 178,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 184,
@@ -334108,7 +334156,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -334130,7 +334182,7 @@
                   "mobileRightColumn": 48,
                   "mobileTopRow": 178,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 184,
@@ -334183,7 +334235,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -334205,7 +334261,7 @@
                   "mobileRightColumn": 64,
                   "mobileTopRow": 178,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 184,
@@ -334330,7 +334386,11 @@
                       "key": "isVisible"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -334352,7 +334412,7 @@
                   "mobileRightColumn": 50,
                   "mobileTopRow": 186,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 192,
@@ -334659,8 +334719,12 @@
                   "version": 1,
                   "widgetId": "1beaef9a37",
                   "widgetName": "selPubCategories",
-                  "onOptionChange": "",
-                  "dynamicTriggerPathList": []
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ]
                 },
                 {
                   "accentColor": "{{appsmith.theme.colors.primaryColor}}",
@@ -334962,7 +335026,11 @@
                       "key": "isDisabled"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": "{{ !!CatalogMapping.sharedVisibility() }}",
                   "isFilterable": true,
                   "isLoading": false,
@@ -334984,7 +335052,7 @@
                   "mobileRightColumn": 28,
                   "mobileTopRow": 220,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 226,
@@ -335034,7 +335102,11 @@
                       "key": "sourceData"
                     }
                   ],
-                  "dynamicTriggerPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onOptionChange"
+                    }
+                  ],
                   "isDisabled": false,
                   "isFilterable": true,
                   "isLoading": false,
@@ -335056,7 +335128,7 @@
                   "mobileRightColumn": 44,
                   "mobileTopRow": 220,
                   "needsErrorInfo": false,
-                  "onOptionChange": "",
+                  "onOptionChange": "{{ CatalogMapping.keepForm() }}",
                   "optionLabel": "label",
                   "optionValue": "value",
                   "originalBottomRow": 226,
