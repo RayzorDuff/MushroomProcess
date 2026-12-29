@@ -2620,11 +2620,23 @@ WITH relations(name) AS (VALUES
   ('public.sync_products_strain_id_to__m2m_products_strains_strain_id()'),
   ('public.sync_sterilization_runs_planned_item_id_to__m2m_ster_09d9f7cb26()'),
   ('public.sync_sterilization_runs_planned_recipe_id_to__m2m_st_429e59e812()')
+), frozen(view_name, source) AS (
+  -- These views were created as SELECT t.*, which fixes their columns at creation time. An installation
+  -- that added a table column later never gained it in the view. Only that case is accepted: the view
+  -- exists and its table has the column. Every table column is still required by the list above.
+  VALUES ('v_ecommerce', 'ecommerce'), ('vc_ecommerce', 'ecommerce'),
+    ('v_ecommerce_orders', 'ecommerce_orders'), ('vc_ecommerce_orders', 'ecommerce_orders'), ('v_lots', 'lots'),
+    ('v_sterilization_runs', 'sterilization_runs'), ('vc_sterilization_runs', 'sterilization_runs')
+), absent(relation, name) AS (
+  SELECT c.relation, c.name FROM columns c WHERE NOT EXISTS (SELECT FROM pg_attribute a
+      WHERE a.attrelid = to_regclass('public.' || quote_ident(c.relation)) AND a.attname = c.name AND NOT a.attisdropped)
+    AND NOT EXISTS (SELECT FROM frozen f JOIN pg_attribute a ON a.attrelid = to_regclass('public.' || f.source)
+      AND a.attname = c.name AND NOT a.attisdropped
+      WHERE f.view_name = c.relation AND to_regclass('public.' || f.view_name) IS NOT NULL)
 ), missing AS (
   SELECT count(*) AS n FROM (
     SELECT 1 FROM relations WHERE to_regclass('public.' || quote_ident(name)) IS NULL
-    UNION ALL SELECT 1 FROM columns c WHERE NOT EXISTS (SELECT FROM pg_attribute a
-      WHERE a.attrelid = to_regclass('public.' || quote_ident(c.relation)) AND a.attname = c.name AND NOT a.attisdropped)
+    UNION ALL SELECT 1 FROM absent
     UNION ALL SELECT 1 FROM functions WHERE to_regprocedure(signature) IS NULL) gaps
 )
 SELECT CASE WHEN n = 0 THEN 'applied' WHEN to_regclass('public.lots') IS NULL THEN 'pending' ELSE 'unknown' END FROM missing;

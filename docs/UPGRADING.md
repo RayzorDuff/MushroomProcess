@@ -51,6 +51,10 @@ bash scripts/deploy_latest_migrations.sh "${args[@]}" --verify
 
 Some migrations grant a restricted role only when it already exists, so step 3 is required whenever the roles are created after the upgrade or a clean install. RootedOps deployments run these steps through its commerce release tool.
 
+When the source release is not proven, the plan lists each missing table, view, column and function as a `MISSING:` line. Keep that output with the refusal: it is what a reviewed forward correction is built from. It contains object names only and the listing reads in a read-only transaction.
+
+One difference of a long-lived installation is accepted. Seven compatibility views (`v_ecommerce`, `v_ecommerce_orders`, `v_lots`, `v_sterilization_runs` and the `vc_` views of ecommerce, orders and sterilizer runs) were created as `SELECT t.*`, so a column added to the table afterwards is absent from the view. The source check accepts such a column when the view exists and its table has it. No migration, Appsmith page or print daemon reads those columns. The upgrade does not rebuild the views; an integration that needs one of the columns from a view needs a separate reviewed change. Any other missing object still refuses.
+
 The helper refuses the wrong database, an unproven source release, a downgrade, a second concurrent upgrade (database advisory lock), changed or unregistered files, and conflicting or unknown installed state. After an interruption, rerun the same command: each migration is transactional and state queries skip what is already installed. Never erase data or reinstall the base to retry; use the backup or a reviewed forward correction.
 
 The ordered registry `schema/pgsql/migrations.json` is the only source of

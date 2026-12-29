@@ -194,6 +194,12 @@ while IFS= read -r rel; do
   observed="$(state "$SCHEMA_DIR/$rel")"
   if [[ "$observed" != applied ]]; then
     echo "SOURCE RELEASE NOT PROVEN: release $FROM_RELEASE check $rel reports $observed for database $DATABASE." >&2
+    gaps="$(python3 "$VALIDATOR" --root "$ROOT" explain "$rel")" || gaps=""
+    if [[ -n "$gaps" ]]; then
+      echo "Objects of release $FROM_RELEASE missing from $DATABASE (read-only; names only):" >&2
+      psql_file <(printf 'BEGIN READ ONLY;\n%s\nROLLBACK;\n' "$gaps") -qAt | sed '/^BEGIN$/d; /^ROLLBACK$/d; s/^/  MISSING: /' >&2 ||
+        echo "  The missing objects could not be listed." >&2
+    fi
     echo "Do not install the base over data. Reconcile on a protected restored copy (docs/UPGRADING.md)." >&2
     exit 1
   fi
