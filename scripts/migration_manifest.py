@@ -348,8 +348,7 @@ def gaps_query(check_sql):
         return ''
     return check_sql[:check_sql.index(GAPS_MARK)] + """)
 SELECT 'relation public.' || name FROM relations WHERE to_regclass('public.' || quote_ident(name)) IS NULL
-UNION ALL SELECT 'column public.' || c.relation || '.' || c.name FROM columns c WHERE NOT EXISTS (SELECT FROM pg_attribute a
-  WHERE a.attrelid = to_regclass('public.' || quote_ident(c.relation)) AND a.attname = c.name AND NOT a.attisdropped)
+UNION ALL SELECT 'column public.' || relation || '.' || name FROM absent
 UNION ALL SELECT 'function ' || signature FROM functions WHERE to_regprocedure(signature) IS NULL
 ORDER BY 1;
 """
