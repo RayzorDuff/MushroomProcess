@@ -51,6 +51,10 @@ bash scripts/deploy_latest_migrations.sh "${args[@]}" --verify
 
 Some migrations grant a restricted role only when it already exists, so step 3 is required whenever the roles are created after the upgrade or a clean install. RootedOps deployments run these steps through its commerce release tool.
 
+When the source release is not proven, the plan lists each missing table, view, column and function as a `MISSING:` line. Keep that output with the refusal: it is what a reviewed forward correction is built from. It contains object names only and the listing reads in a read-only transaction.
+
+A database first built from a release before 1.3.0 can show such gaps, because 1.3.0 also edited the base files `001`, `004`, `007`, `008` and `010` in place, and those edits reached only databases that ran the files again. Do not assume that a gap is one of these: compare the list on a protected restored copy.
+
 The helper refuses the wrong database, an unproven source release, a downgrade, a second concurrent upgrade (database advisory lock), changed or unregistered files, and conflicting or unknown installed state. After an interruption, rerun the same command: each migration is transactional and state queries skip what is already installed. Never erase data or reinstall the base to retry; use the backup or a reviewed forward correction.
 
 The ordered registry `schema/pgsql/migrations.json` is the only source of

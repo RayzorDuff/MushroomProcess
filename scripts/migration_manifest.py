@@ -336,6 +336,25 @@ def plan(data, which, source=None):
             for e in entries if e['kind'] in DEPLOYABLE and e['release'] in wanted]
 
 
+GAPS_MARK = '), missing AS ('
+
+
+def gaps_query(check_sql):
+    """A release check's own object lists, turned into a list of what is absent.
+
+    Empty when the check is not of that shape; the check itself stays the verdict.
+    """
+    if GAPS_MARK not in check_sql:
+        return ''
+    return check_sql[:check_sql.index(GAPS_MARK)] + """)
+SELECT 'relation public.' || name FROM relations WHERE to_regclass('public.' || quote_ident(name)) IS NULL
+UNION ALL SELECT 'column public.' || c.relation || '.' || c.name FROM columns c WHERE NOT EXISTS (SELECT FROM pg_attribute a
+  WHERE a.attrelid = to_regclass('public.' || quote_ident(c.relation)) AND a.attname = c.name AND NOT a.attisdropped)
+UNION ALL SELECT 'function ' || signature FROM functions WHERE to_regprocedure(signature) IS NULL
+ORDER BY 1;
+"""
+
+
 def next_id(data):
     used = {prefix(e['id']) for e in data['entries']} | set(data.get('reserved_prefixes', []))
     number = int(max(prefix(e['id']) for e in data['entries'] if e['kind'] in ORDERED)) + 1
@@ -392,6 +411,7 @@ def main(argv=None):
     which.add_argument('which', choices=('deploy', 'rebuild', 'replay', 'tests', 'hops', 'source-check'))
     which.add_argument('--from', dest='source')
     sub.add_parser('next-id')
+    sub.add_parser('explain', help='query listing what a release check finds missing').add_argument('check')
     turn = sub.add_parser('rotate')
     turn.add_argument('--next', dest='following', required=True)
     args = parser.parse_args(argv)
@@ -414,6 +434,8 @@ def main(argv=None):
         if args.command == 'check':
             print(f'MIGRATION_REGISTRY_OK: {len(data["entries"])} entries, {len(plan(data, "deploy"))} in '
                   f'{data["published_release"]} -> {data["target_release"]}')
+        elif args.command == 'explain':
+            print(gaps_query((args.root / SCHEMA / args.check).read_text()), end='')
         elif args.command == 'plan':
             lines = plan(data, args.which, args.source)
             if lines:

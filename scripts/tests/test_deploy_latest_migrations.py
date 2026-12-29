@@ -49,7 +49,9 @@ elif '-qAt' in args and 'BEGIN' not in (first := sys.stdin.readline()):
     sys.stdin.read()
 else:
     sql = locals().get('first', '') + sys.stdin.read()
-    if 'BEGIN READ ONLY;' in sql:
+    if 'UNION ALL SELECT' in sql and 'ORDER BY 1;' in sql:
+        print('BEGIN\ncolumn public.lots.gone\nROLLBACK')
+    elif 'BEGIN READ ONLY;' in sql:
         name = re.search(r'probe (\w+)', sql).group(1)
         if name == 'source_release':
             print(os.environ.get('SOURCE', 'applied'))
@@ -155,6 +157,16 @@ else:
     def test_apply_requires_backup_maintenance_and_lock(self):
         self.refused('--backup-evidence', NO_GATES='1')
         self.refused('holds the database lock', LOCKED='1')
+
+    def test_refused_source_release_names_what_is_missing(self):
+        self.put('schema/pgsql/operations/release_checks/1.4.0.sql',
+                 "probe source_release;\nWITH relations(name) AS (VALUES ('lots')\n), missing AS (\n")
+        self.commit()
+        ans = self.invoke(SOURCE='unknown')
+        self.assertNotEqual(ans.returncode, 0)
+        self.assertIn('  MISSING: column public.lots.gone\n', ans.stderr)
+        self.assertNotIn('BEGIN', ans.stderr)
+        self.assertFalse((self.root/'writes').exists())
 
     def test_source_target_and_release_are_proven(self):
         self.refused('SOURCE RELEASE NOT PROVEN', SOURCE='pending')
