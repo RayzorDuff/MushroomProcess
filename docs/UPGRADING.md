@@ -373,6 +373,51 @@ payment state could not be loaded.
 
 To roll back, restore the previous Appsmith export and workflow. Keep the migration and its records.
 
+### Mapping stabilization (117)
+
+`117_mapping_stabilization.sql` requires 115 and 116. It adds `mp_catalog_mappings.editorial_verified_fields`,
+replaces `mp_stock_publisher`, adds the `commerce.active_channels` setting and lets Publish & Activate add a family
+variation in one step. It rewrites no mapping, identity or synchronization state.
+
+Install it **before** you import the new Appsmith export: an older database ignores the chosen family and would
+create a standalone product. Use it with the matching RootedOps release. Steps, from the RootedOps checkout:
+
+1. Stop the stock publisher timer, update both checkouts, then run `commerce_release.py` `plan`, `apply` and
+   `verify` as in the RootedOps *Install or upgrade* procedure, and start the timer again.
+2. Restart a running catalog endpoint: `sudo systemctl try-restart 'rootedops-catalog-*.service'`.
+3. Import the Appsmith export, check the datasource bindings and publish it.
+
+To roll back, restore the previous export and RootedOps revision. Keep the migration; older code ignores what it adds.
+
+#### Check a variation that reported drift after activation
+
+Before this release the stock publisher hashed the family page when it checked a variation, so every verified
+variation became `drift_detected` within a minute, with no detail, and its publication stopped with *The storefront
+changed after it was published*. With both parts installed the next stock run compares the variation itself and the
+state clears by itself. Nothing has to be set by hand, and nothing is republished.
+
+Run these read-only statements (replace 93 with the mapping ID), once before the upgrade and again after two stock runs:
+
+```sql
+BEGIN READ ONLY;
+SELECT m.lifecycle_state, m.editorial_drift_status, m.editorial_drift_detail, m.woo_status,
+       m.last_verified_stock, m.last_synced_at, m.last_sync_error,
+       m.woo_editorial_hash = m.editorial_verified_woo_hash AS woo_matches_verified,
+       m.erp_editorial_hash = m.editorial_verified_erp_hash AS erp_matches_verified,
+       m.editorial_verified_fields IS NOT NULL AS fields_recorded,
+       e.external_product_id, e.external_variation_id, e.external_sku, e.erp_item_code
+FROM public.mp_catalog_mappings m JOIN public.ecommerce e ON e.nocopk = m.ecommerce_id
+WHERE m.ecommerce_id = 93;
+COMMIT;
+```
+
+Expected afterwards: `in_sync`, no detail, both matches true, `fields_recorded` true, a newer `last_synced_at`, and
+unchanged identities. Before the upgrade `fields_recorded` does not exist; leave that line out. If the state is
+still `drift_detected`, the page names the differing fields, or WooCommerce really holds other text: compare it
+there, then use **Check Editorial Content** under Advanced Administration, which only reads. In WooCommerce, also
+open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
+created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

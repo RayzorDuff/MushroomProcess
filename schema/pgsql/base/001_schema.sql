@@ -466,6 +466,55 @@ $$;
 
 
 --
+-- Name: mp_catalog_editorial_fields(bigint, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_catalog_editorial_fields(p_ec bigint, p_fields jsonb) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE
+  prefix constant text := 'WooCommerce changed since it was last verified';
+  m public.mp_catalog_mappings%ROWTYPE;
+  seen jsonb;
+  changed text;
+BEGIN
+  SELECT jsonb_object_agg(x.key, x.value) INTO seen FROM jsonb_each_text(p_fields) x
+  WHERE x.key IN ('title', 'short_description', 'full_description', 'seo_title', 'seo_description',
+                  'variation_description') AND x.value ~ '^[0-9a-f]{64}$';
+  SELECT * INTO m FROM public.mp_catalog_mappings WHERE ecommerce_id = p_ec FOR UPDATE;
+  IF seen IS NULL OR m.ecommerce_id IS NULL OR m.lifecycle_state <> 'active' THEN RETURN; END IF;
+  IF m.editorial_verified_fields IS NULL THEN
+    IF m.editorial_drift_status = 'in_sync' THEN
+      UPDATE public.mp_catalog_mappings SET editorial_verified_fields = seen WHERE ecommerce_id = p_ec;
+    END IF;
+    RETURN;
+  END IF;
+  SELECT string_agg(CASE
+           WHEN k.key = 'variation_description' THEN 'variation description'
+           ELSE CASE WHEN seen ? 'variation_description' THEN 'parent ' ELSE '' END || replace(k.key, '_', ' ')
+         END, ', ' ORDER BY k.key) INTO changed
+  FROM jsonb_each_text(seen) k
+  WHERE m.editorial_verified_fields ? k.key AND m.editorial_verified_fields->>k.key IS DISTINCT FROM k.value;
+  IF changed IS NOT NULL THEN
+    UPDATE public.mp_catalog_mappings
+    SET editorial_drift_status = 'drift_detected', editorial_drift_detail = prefix || ': ' || changed
+    WHERE ecommerce_id = p_ec;
+  ELSE
+    -- A sibling's publication records only the parent texts; this variation's own are added here.
+    UPDATE public.mp_catalog_mappings
+    SET editorial_verified_fields = seen || editorial_verified_fields,
+        editorial_drift_status = CASE WHEN editorial_drift_detail LIKE prefix || '%' THEN 'in_sync'
+                                      ELSE editorial_drift_status END,
+        editorial_drift_detail = CASE WHEN editorial_drift_detail LIKE prefix || '%' THEN NULL
+                                      ELSE editorial_drift_detail END
+    WHERE ecommerce_id = p_ec;
+  END IF;
+END;
+$_$;
+
+
+--
 -- Name: mp_catalog_editorial_observation(bigint); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -479,6 +528,36 @@ CREATE FUNCTION public.mp_catalog_editorial_observation(p_ec bigint) RETURNS jso
   WHERE q.ecommerce_id = p_ec AND q.status = 'completed' AND q.result IS NOT NULL
   ORDER BY q.completed_at DESC, q.created_at DESC LIMIT 1;
 $$;
+
+
+--
+-- Name: mp_catalog_editorial_rebaseline(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_catalog_editorial_rebaseline() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE seen jsonb;
+BEGIN
+  IF jsonb_typeof(NEW.result->'woo_fields') IS DISTINCT FROM 'object' THEN RETURN NEW; END IF;
+  SELECT jsonb_object_agg(x.key, x.value) INTO seen FROM jsonb_each_text(NEW.result->'woo_fields') x
+  WHERE x.key IN ('title', 'short_description', 'full_description', 'seo_title', 'seo_description',
+                  'variation_description') AND x.value ~ '^[0-9a-f]{64}$';
+  IF seen IS NULL THEN RETURN NEW; END IF;
+  UPDATE public.mp_catalog_mappings SET editorial_verified_fields = seen WHERE ecommerce_id = NEW.ecommerce_id;
+  IF seen ? 'variation_description' THEN
+    UPDATE public.mp_catalog_mappings m
+    SET editorial_verified_fields = coalesce(m.editorial_verified_fields, '{}'::jsonb) || (seen - 'variation_description')
+    WHERE m.ecommerce_id <> NEW.ecommerce_id AND m.ecommerce_id IN (
+      SELECT other.nocopk FROM public.ecommerce one
+      JOIN public.ecommerce other ON other.external_product_id = one.external_product_id
+        AND lower(other.provider) = lower(one.provider) AND other.site_key IS NOT DISTINCT FROM one.site_key
+      WHERE one.nocopk = NEW.ecommerce_id AND coalesce(one.external_product_id, '') <> '');
+  END IF;
+  RETURN NEW;
+END;
+$_$;
 
 
 --
@@ -1183,89 +1262,50 @@ CREATE FUNCTION public.mp_catalog_operator(p jsonb) RETURNS jsonb
     AS $_$
 DECLARE
   act text := coalesce(nullif(btrim(p->>'action'), ''), 'list');
-  prod jsonb := CASE WHEN jsonb_typeof(p->'product') = 'object' THEN p->'product' END;
-  wanted jsonb := prod->'woo_category_ids';
-  chosen jsonb;
   res jsonb;
   ec_id bigint;
-  latest jsonb;
-  repeated boolean;
+  zero text;
+  path text[];
 BEGIN
-  IF act = 'storefront_categories' THEN
-    RETURN coalesce((SELECT jsonb_build_object('available', true, 'categories', c.categories, 'observed_at', c.observed_at)
-      FROM public.mp_catalog_storefront_categories c
-      WHERE c.categories IS NOT NULL AND c.provider = lower(coalesce(nullif(btrim(p->>'provider'), ''), 'woocommerce'))
-        AND c.site_key = coalesce(nullif(btrim(p->>'site_key'), ''), 'danks.store')),
-      jsonb_build_object('available', false, 'categories', '[]'::jsonb,
-        'message', 'The WooCommerce categories have not been loaded yet. Choose Refresh Lists.'));
+  IF act = 'publish_and_activate' AND jsonb_typeof(p->'family') = 'object' THEN
+    RETURN public.mp_catalog_publish_family(p);
   END IF;
+  res := public.mp_catalog_operator_106(p - 'family');
 
-  IF act = 'publish_and_activate' AND prod IS NOT NULL THEN
-    IF length(coalesce(prod->>'seo_title', '')) > 140 OR length(coalesce(prod->>'seo_description', '')) > 500 THEN
-      RAISE EXCEPTION 'Use at most 140 characters for the search title and 500 for the search description';
-    END IF;
-    IF coalesce(prod->>'seo_title', '') || coalesce(prod->>'seo_description', '') ~ '[<>]' THEN
-      RAISE EXCEPTION 'The search title and description are plain text; remove < and >';
-    END IF;
-    prod := prod - 'woo_categories' - 'woo_category_ids';
-    IF wanted IS NOT NULL AND wanted <> 'null'::jsonb THEN
-      IF jsonb_typeof(wanted) <> 'array' OR jsonb_array_length(wanted) > 20 THEN
-        RAISE EXCEPTION 'Choose at most 20 WooCommerce categories';
-      END IF;
-      IF EXISTS (SELECT FROM jsonb_array_elements(wanted) w WHERE coalesce(w #>> '{}', '') !~ '^[1-9][0-9]{0,17}$') THEN
-        RAISE EXCEPTION 'WooCommerce category IDs must be positive whole numbers';
-      END IF;
-      -- IDs only: a category that is renamed later must not make a repeated submission look different.
-      SELECT jsonb_agg(jsonb_build_object('id', w.id) ORDER BY w.id) INTO chosen
-      FROM (SELECT DISTINCT x::bigint AS id FROM jsonb_array_elements_text(wanted) x) w;
-      repeated := EXISTS (SELECT FROM public.mp_catalog_publish_authorizations a
-                          WHERE a.request_key = nullif(btrim(coalesce(p->>'request_key', '')), ''));
-      -- An existing mapping keeps its own site. 105 compares a repeated submission with the first one.
-      IF NOT repeated AND EXISTS (SELECT FROM jsonb_array_elements(chosen) w WHERE NOT EXISTS (
-           SELECT FROM public.mp_catalog_storefront_categories c, jsonb_array_elements(c.categories) x
-           WHERE c.provider = 'woocommerce' AND x->'id' = w->'id'
-             AND c.site_key = coalesce((SELECT nullif(btrim(e.site_key), '') FROM public.ecommerce e WHERE e.nocopk::text = p->>'ecommerce_id'),
-                                       nullif(btrim(p->'specification'->>'site_key'), ''), 'danks.store'))) THEN
-        RAISE EXCEPTION 'A chosen category is not in the current WooCommerce list. Choose Refresh Lists and select it again.';
-      END IF;
-      IF chosen IS NOT NULL THEN prod := prod || jsonb_build_object('woo_categories', chosen); END IF;
-    END IF;
-    p := jsonb_set(p, '{product}', prod);
-  END IF;
-
-  res := public.mp_catalog_operator_105(p);
-
-  IF act = 'request_item_group_refresh' AND coalesce((res->>'ok')::boolean, false) THEN
-    -- Kept here as well: 099 answers "already running" when a scheduled refresh is open, and records no operator request.
-    INSERT INTO public.mp_catalog_storefront_categories AS c (provider, site_key, refresh_requested_at)
-    SELECT q.provider, q.site_key, clock_timestamp() FROM public.mp_catalog_metadata_requests q
-    WHERE q.request_id = (res->>'request_id')::uuid
-    ON CONFLICT (provider, site_key) DO UPDATE SET refresh_requested_at = excluded.refresh_requested_at;
-  ELSIF act = 'publish_and_activate' AND prod IS NOT NULL AND res->>'authorization_id' IS NOT NULL THEN
-    -- 105 waits for an earlier creation that is still open. It would create the product with its own inputs.
-    IF NOT coalesce((res->>'duplicate')::boolean, false) AND EXISTS (
-         SELECT FROM public.mp_catalog_publish_authorizations a JOIN public.mp_catalog_requests q ON q.ecommerce_id = a.ecommerce_id
-         WHERE a.authorization_id = (res->>'authorization_id')::uuid AND q.request_kind = 'create_new_product'
-           AND q.status NOT IN ('completed', 'failed', 'cancelled')
-           AND (coalesce((SELECT jsonb_agg(x->'id' ORDER BY (x->>'id')::bigint) FROM jsonb_array_elements(q.payload->'woo_categories') x), '[]'::jsonb)
-                  <> coalesce((SELECT jsonb_agg(x->'id' ORDER BY (x->>'id')::bigint) FROM jsonb_array_elements(chosen) x), '[]'::jsonb)
-             OR coalesce(q.payload->>'seo_title', '') <> btrim(coalesce(prod->>'seo_title', ''))
-             OR coalesce(q.payload->>'seo_description', '') <> btrim(coalesce(prod->>'seo_description', '')))) THEN
-      RAISE EXCEPTION 'An earlier creation of this product is not finished and has other categories or search texts. Enter the same ones, or settle the earlier request under Advanced Administration first.';
-    END IF;
-    -- The approval of a new product covers its search-engine texts.
-    UPDATE public.mp_catalog_publish_authorizations
-    SET approved_content = jsonb_set(approved_content, '{fields}', approved_content->'fields' || jsonb_build_object(
-          'seo_title', btrim(coalesce(prod->>'seo_title', '')), 'seo_description', btrim(coalesce(prod->>'seo_description', ''))))
-    WHERE authorization_id = (res->>'authorization_id')::uuid AND approved_content ? 'fields'
-      AND NOT approved_content->'fields' ? 'seo_title';
-  ELSIF act = 'readiness' AND jsonb_typeof(res->'publish'->'defaults') = 'object' THEN
-    -- What was entered before, so a corrected resubmission does not start from empty fields.
+  IF act = 'list' THEN
+    res := res || jsonb_build_object(
+      'active_channels', coalesce(public.mp_setting_get_json('commerce.active_channels')->'channels', '[]'::jsonb),
+      'publication_requests', coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.created_at DESC) FROM (
+          SELECT r.request_id, r.ecommerce_id, r.request_kind, r.provider, r.site_key, r.status, r.requested_by,
+                 r.reason, r.error, r.created_at, r.completed_at
+          FROM public.mp_catalog_publication_requests r ORDER BY r.created_at DESC LIMIT 100) q), '[]'::jsonb));
+  ELSIF act = 'readiness' THEN
     ec_id := CASE WHEN coalesce(p->>'ecommerce_id', '') ~ '^[1-9][0-9]*$' THEN (p->>'ecommerce_id')::bigint END;
-    SELECT a.product INTO latest FROM public.mp_catalog_publish_authorizations a WHERE a.ecommerce_id = ec_id ORDER BY a.seq DESC LIMIT 1;
-    res := jsonb_set(res, '{publish,defaults}', res->'publish'->'defaults' || jsonb_build_object(
-      'seo_title', latest->>'seo_title', 'seo_description', latest->>'seo_description', 'weight_oz', latest->>'weight_oz',
-      'woo_category_ids', coalesce((SELECT jsonb_agg(x->'id') FROM jsonb_array_elements(latest->'woo_categories') x), '[]'::jsonb)));
+    SELECT 'Out of stock: WooCommerce confirmed zero stock on ' || to_char(m.last_synced_at AT TIME ZONE 'UTC',
+             'YYYY-MM-DD HH24:MI') || ' UTC. It becomes available when stock is added.' INTO zero
+    FROM public.mp_catalog_mappings m
+    WHERE m.ecommerce_id = ec_id AND m.lifecycle_state = 'active' AND m.last_synced_at IS NOT NULL
+      AND m.last_verified_stock = 0 AND m.last_sync_error IS NULL;
+    FOREACH path SLICE 1 IN ARRAY ARRAY[['storefront', 'detail', ''], ['publish', 'availability', 'detail']] LOOP
+      path := array_remove(path, '');
+      IF zero IS NOT NULL AND res #>> path = 'Not purchasable: no stock has been verified on WooCommerce yet.' THEN
+        res := jsonb_set(res, path, to_jsonb(zero));
+      END IF;
+    END LOOP;
+    -- An attempt that stopped and was verified afterwards is history, not a current problem.
+    IF res->'publish'->'authorization'->>'state' = 'failed'
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements(res->'publish'->'steps') s
+                   WHERE s->>'key' = 'publication' AND s->>'state' = 'done')
+       AND EXISTS (SELECT 1 FROM public.mp_catalog_publish_authorizations a
+                   WHERE a.authorization_id = (res->'publish'->'authorization'->>'authorization_id')::uuid
+                     AND a.message LIKE ANY (ARRAY['The storefront changed after it was published.%',
+                                                   'The product was published, but the check afterwards did not hold:%']))
+       AND EXISTS (SELECT 1 FROM public.mp_catalog_mappings m WHERE m.ecommerce_id = ec_id
+                   AND m.lifecycle_state = 'active' AND m.editorial_drift_status = 'in_sync' AND m.woo_status = 'publish') THEN
+      res := jsonb_set(res, '{publish,authorization}', res->'publish'->'authorization' || jsonb_build_object(
+        'state', 'superseded',
+        'message', 'An earlier attempt stopped. The product has since been read back as published with matching content.'));
+    END IF;
   END IF;
   RETURN res;
 END;
@@ -3356,6 +3396,138 @@ $_$;
 
 
 --
+-- Name: mp_catalog_operator_106(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_catalog_operator_106(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET jit TO 'off'
+    AS $_$
+DECLARE
+  act text := coalesce(nullif(btrim(p->>'action'), ''), 'list');
+  prod jsonb := CASE WHEN jsonb_typeof(p->'product') = 'object' THEN p->'product' END;
+  wanted jsonb := prod->'woo_category_ids';
+  chosen jsonb;
+  res jsonb;
+  ec_id bigint;
+  latest jsonb;
+  repeated boolean;
+BEGIN
+  IF act = 'storefront_categories' THEN
+    RETURN coalesce((SELECT jsonb_build_object('available', true, 'categories', c.categories, 'observed_at', c.observed_at)
+      FROM public.mp_catalog_storefront_categories c
+      WHERE c.categories IS NOT NULL AND c.provider = lower(coalesce(nullif(btrim(p->>'provider'), ''), 'woocommerce'))
+        AND c.site_key = coalesce(nullif(btrim(p->>'site_key'), ''), 'danks.store')),
+      jsonb_build_object('available', false, 'categories', '[]'::jsonb,
+        'message', 'The WooCommerce categories have not been loaded yet. Choose Refresh Lists.'));
+  END IF;
+
+  IF act = 'publish_and_activate' AND prod IS NOT NULL THEN
+    IF length(coalesce(prod->>'seo_title', '')) > 140 OR length(coalesce(prod->>'seo_description', '')) > 500 THEN
+      RAISE EXCEPTION 'Use at most 140 characters for the search title and 500 for the search description';
+    END IF;
+    IF coalesce(prod->>'seo_title', '') || coalesce(prod->>'seo_description', '') ~ '[<>]' THEN
+      RAISE EXCEPTION 'The search title and description are plain text; remove < and >';
+    END IF;
+    prod := prod - 'woo_categories' - 'woo_category_ids';
+    IF wanted IS NOT NULL AND wanted <> 'null'::jsonb THEN
+      IF jsonb_typeof(wanted) <> 'array' OR jsonb_array_length(wanted) > 20 THEN
+        RAISE EXCEPTION 'Choose at most 20 WooCommerce categories';
+      END IF;
+      IF EXISTS (SELECT FROM jsonb_array_elements(wanted) w WHERE coalesce(w #>> '{}', '') !~ '^[1-9][0-9]{0,17}$') THEN
+        RAISE EXCEPTION 'WooCommerce category IDs must be positive whole numbers';
+      END IF;
+      -- IDs only: a category that is renamed later must not make a repeated submission look different.
+      SELECT jsonb_agg(jsonb_build_object('id', w.id) ORDER BY w.id) INTO chosen
+      FROM (SELECT DISTINCT x::bigint AS id FROM jsonb_array_elements_text(wanted) x) w;
+      repeated := EXISTS (SELECT FROM public.mp_catalog_publish_authorizations a
+                          WHERE a.request_key = nullif(btrim(coalesce(p->>'request_key', '')), ''));
+      -- An existing mapping keeps its own site. 105 compares a repeated submission with the first one.
+      IF NOT repeated AND EXISTS (SELECT FROM jsonb_array_elements(chosen) w WHERE NOT EXISTS (
+           SELECT FROM public.mp_catalog_storefront_categories c, jsonb_array_elements(c.categories) x
+           WHERE c.provider = 'woocommerce' AND x->'id' = w->'id'
+             AND c.site_key = coalesce((SELECT nullif(btrim(e.site_key), '') FROM public.ecommerce e WHERE e.nocopk::text = p->>'ecommerce_id'),
+                                       nullif(btrim(p->'specification'->>'site_key'), ''), 'danks.store'))) THEN
+        RAISE EXCEPTION 'A chosen category is not in the current WooCommerce list. Choose Refresh Lists and select it again.';
+      END IF;
+      IF chosen IS NOT NULL THEN prod := prod || jsonb_build_object('woo_categories', chosen); END IF;
+    END IF;
+    p := jsonb_set(p, '{product}', prod);
+  END IF;
+
+  res := public.mp_catalog_operator_105(p);
+
+  IF act = 'request_item_group_refresh' AND coalesce((res->>'ok')::boolean, false) THEN
+    -- Kept here as well: 099 answers "already running" when a scheduled refresh is open, and records no operator request.
+    INSERT INTO public.mp_catalog_storefront_categories AS c (provider, site_key, refresh_requested_at)
+    SELECT q.provider, q.site_key, clock_timestamp() FROM public.mp_catalog_metadata_requests q
+    WHERE q.request_id = (res->>'request_id')::uuid
+    ON CONFLICT (provider, site_key) DO UPDATE SET refresh_requested_at = excluded.refresh_requested_at;
+  ELSIF act = 'publish_and_activate' AND prod IS NOT NULL AND res->>'authorization_id' IS NOT NULL THEN
+    -- 105 waits for an earlier creation that is still open. It would create the product with its own inputs.
+    IF NOT coalesce((res->>'duplicate')::boolean, false) AND EXISTS (
+         SELECT FROM public.mp_catalog_publish_authorizations a JOIN public.mp_catalog_requests q ON q.ecommerce_id = a.ecommerce_id
+         WHERE a.authorization_id = (res->>'authorization_id')::uuid AND q.request_kind = 'create_new_product'
+           AND q.status NOT IN ('completed', 'failed', 'cancelled')
+           AND (coalesce((SELECT jsonb_agg(x->'id' ORDER BY (x->>'id')::bigint) FROM jsonb_array_elements(q.payload->'woo_categories') x), '[]'::jsonb)
+                  <> coalesce((SELECT jsonb_agg(x->'id' ORDER BY (x->>'id')::bigint) FROM jsonb_array_elements(chosen) x), '[]'::jsonb)
+             OR coalesce(q.payload->>'seo_title', '') <> btrim(coalesce(prod->>'seo_title', ''))
+             OR coalesce(q.payload->>'seo_description', '') <> btrim(coalesce(prod->>'seo_description', '')))) THEN
+      RAISE EXCEPTION 'An earlier creation of this product is not finished and has other categories or search texts. Enter the same ones, or settle the earlier request under Advanced Administration first.';
+    END IF;
+    -- The approval of a new product covers its search-engine texts.
+    UPDATE public.mp_catalog_publish_authorizations
+    SET approved_content = jsonb_set(approved_content, '{fields}', approved_content->'fields' || jsonb_build_object(
+          'seo_title', btrim(coalesce(prod->>'seo_title', '')), 'seo_description', btrim(coalesce(prod->>'seo_description', ''))))
+    WHERE authorization_id = (res->>'authorization_id')::uuid AND approved_content ? 'fields'
+      AND NOT approved_content->'fields' ? 'seo_title';
+  ELSIF act = 'readiness' AND jsonb_typeof(res->'publish'->'defaults') = 'object' THEN
+    -- What was entered before, so a corrected resubmission does not start from empty fields.
+    ec_id := CASE WHEN coalesce(p->>'ecommerce_id', '') ~ '^[1-9][0-9]*$' THEN (p->>'ecommerce_id')::bigint END;
+    SELECT a.product INTO latest FROM public.mp_catalog_publish_authorizations a WHERE a.ecommerce_id = ec_id ORDER BY a.seq DESC LIMIT 1;
+    res := jsonb_set(res, '{publish,defaults}', res->'publish'->'defaults' || jsonb_build_object(
+      'seo_title', latest->>'seo_title', 'seo_description', latest->>'seo_description', 'weight_oz', latest->>'weight_oz',
+      'woo_category_ids', coalesce((SELECT jsonb_agg(x->'id') FROM jsonb_array_elements(latest->'woo_categories') x), '[]'::jsonb)));
+  END IF;
+  RETURN res;
+END;
+$_$;
+
+
+--
+-- Name: mp_catalog_pool_handoff(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_catalog_pool_handoff() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE previous bigint;
+BEGIN
+  SELECT o.ecommerce_id INTO previous
+  FROM public.mp_inventory_specs() mine
+  JOIN public.mp_inventory_specs() o ON o.pool_key = mine.pool_key AND o.is_owner AND o.ecommerce_id <> mine.ecommerce_id
+  JOIN public.ecommerce target ON target.nocopk = mine.ecommerce_id
+  JOIN public.ecommerce owner ON owner.nocopk = o.ecommerce_id
+  WHERE mine.ecommerce_id = NEW.ecommerce_id AND mine.size_kind IS DISTINCT FROM 'review'
+    AND target.provider = 'woocommerce' AND target.site_key = 'danks.store' AND target.sync_enabled
+    AND coalesce(target.external_product_id, '') ~ '^[1-9][0-9]*$' AND coalesce(target.erp_item_code, '') <> ''
+    AND NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(public.mp_setting_get_json('commerce.active_channels',
+             '{"channels":[{"provider":"woocommerce","site_key":"danks.store"}]}'::jsonb)->'channels') c
+      WHERE lower(c->>'provider') = lower(coalesce(nullif(btrim(owner.provider), ''), 'ecwid'))
+        AND c->>'site_key' = coalesce(nullif(btrim(owner.site_key), ''), 'dank_mushrooms'));
+  IF previous IS NOT NULL THEN
+    -- Writes a receipt that mp_commerce_restore_inventory_owner reverses.
+    PERFORM public.mp_commerce_select_woo_inventory_owner(NEW.ecommerce_id, previous);
+  END IF;
+  RETURN NEW;
+END;
+$_$;
+
+
+--
 -- Name: mp_catalog_publish_advance(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3464,10 +3636,117 @@ $$;
 
 
 --
+-- Name: mp_catalog_publish_family(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_catalog_publish_family(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET jit TO 'off'
+    AS $_$
+DECLARE
+  fam jsonb := p->'family';
+  spec jsonb := p->'specification';
+  who text := btrim(coalesce(p->>'operator', ''));
+  ec_id bigint := CASE WHEN coalesce(p->>'ecommerce_id', '') ~ '^[1-9][0-9]*$' THEN (p->>'ecommerce_id')::bigint END;
+  drafts bigint[];
+  current_family text;
+BEGIN
+  -- A repeated submission is answered from the first one; it changes no membership.
+  IF EXISTS (SELECT 1 FROM public.mp_catalog_publish_authorizations a
+             WHERE a.request_key = nullif(btrim(coalesce(p->>'request_key', '')), '')) THEN
+    RETURN public.mp_catalog_operator_106(p - 'family');
+  END IF;
+  IF who = '' THEN RAISE EXCEPTION 'An identified operator is required'; END IF;
+  PERFORM pg_advisory_xact_lock(520052);
+  IF ec_id IS NULL THEN
+    IF jsonb_typeof(spec) IS DISTINCT FROM 'object' OR coalesce(spec->>'item_id', '') !~ '^[1-9][0-9]*$' THEN
+      RAISE EXCEPTION 'Choose the inventory to sell';
+    END IF;
+    SELECT array_agg(x.nocopk ORDER BY x.nocopk) INTO drafts
+    FROM public.ecommerce x JOIN public.mp_catalog_mappings mm ON mm.ecommerce_id = x.nocopk
+    WHERE x.item_id = (spec->>'item_id')::bigint
+      AND x.strain_id IS NOT DISTINCT FROM nullif(btrim(coalesce(spec->>'strain_id', '')), '')::bigint
+      AND mm.recipe_id IS NOT DISTINCT FROM nullif(btrim(coalesce(spec->>'recipe_id', '')), '')::bigint
+      AND regexp_replace(lower(coalesce(x.status, '')), '[^a-z0-9]', '', 'g')
+        = regexp_replace(lower(coalesce(spec->>'status', '')), '[^a-z0-9]', '', 'g')
+      AND lower(coalesce(x.provider, '')) = 'woocommerce'
+      AND coalesce(x.site_key, '') = coalesce(nullif(btrim(spec->>'site_key'), ''), 'danks.store')
+      AND mm.abandoned_at IS NULL AND mm.lifecycle_state IN ('draft', 'review_required');
+    IF cardinality(drafts) > 1 THEN
+      RAISE EXCEPTION 'Drafts % already exist for this inventory. Select the one to publish.', array_to_string(drafts, ', ');
+    ELSIF cardinality(drafts) = 1 THEN
+      ec_id := drafts[1];
+    ELSE
+      ec_id := (public.mp_catalog_operator_106(jsonb_build_object('action', 'create_draft', 'operator', who,
+        'reason', 'Publish & Activate a product variation', 'name', p->'product'->>'public_title')
+        || jsonb_strip_nulls(jsonb_build_object('item_id', spec->'item_id', 'strain_id', spec->'strain_id',
+             'recipe_id', spec->'recipe_id', 'status', spec->'status', 'provider', 'woocommerce',
+             'site_key', spec->'site_key')))->>'ecommerce_id')::bigint;
+    END IF;
+  END IF;
+  SELECT v.family_key INTO current_family FROM public.mp_product_family_variations v
+  WHERE v.ecommerce_id = ec_id AND v.retired_at IS NULL;
+  IF current_family IS NULL THEN
+    PERFORM public.mp_product_family(jsonb_build_object('action', 'add_variation', 'operator', who,
+      'family_key', fam->>'family_key', 'ecommerce_id', ec_id, 'values', coalesce(fam->'values', '{}'::jsonb)));
+  ELSIF current_family <> coalesce(fam->>'family_key', '') THEN
+    RAISE EXCEPTION 'This product already belongs to the family %', current_family;
+  END IF;
+  -- The submission keeps the inputs as sent; 105 finds the draft that now exists.
+  RETURN public.mp_catalog_operator_106(p - 'family') || jsonb_build_object('ecommerce_id', ec_id);
+END;
+$_$;
+
+
+--
 -- Name: mp_catalog_publish_plan(bigint, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
 CREATE FUNCTION public.mp_catalog_publish_plan(p_ec bigint, p_auth uuid, p_ready jsonb DEFAULT NULL::jsonb) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET jit TO 'off'
+    AS $$
+DECLARE
+  res jsonb := public.mp_catalog_publish_plan_105(p_ec, p_auth, p_ready);
+  r jsonb;
+  m public.mp_catalog_mappings%ROWTYPE;
+  obs jsonb;
+  why text[] := '{}';
+BEGIN
+  IF coalesce(res->>'message', '') NOT LIKE 'The storefront changed after it was published.%' THEN RETURN res; END IF;
+  r := coalesce(p_ready, public.mp_catalog_readiness_099(p_ec));
+  SELECT * INTO m FROM public.mp_catalog_mappings WHERE ecommerce_id = p_ec;
+  SELECT x.result INTO obs FROM public.mp_catalog_publication_requests x
+  WHERE x.authorization_id = p_auth AND x.status = 'completed' ORDER BY x.completed_at DESC LIMIT 1;
+  IF NOT coalesce((r->'storefront'->>'published')::boolean, false) THEN
+    why := why || ('WooCommerce does not currently report the product as published (status '
+                   || coalesce(nullif(m.woo_status, ''), 'unknown') || ')')::text;
+  END IF;
+  IF coalesce(obs->>'erp_publication_status', m.erp_publication_status, '') <> 'Published' THEN
+    why := why || ('ERPNext content is ' || coalesce(obs->>'erp_publication_status', m.erp_publication_status, 'unknown'))::text;
+  END IF;
+  IF m.editorial_drift_status IS DISTINCT FROM 'in_sync' THEN
+    why := why || ('content check: ' || coalesce(nullif(m.editorial_drift_detail, ''),
+      'a stock readback saw different content without naming the field; use Check Editorial Content'))::text;
+  END IF;
+  IF r->'visibility'->>'visibility_status' IS DISTINCT FROM 'in_sync' THEN
+    why := why || ('storefront visibility: intended ' || coalesce(r->'visibility'->>'intended_visibility', 'none')
+                   || ', WooCommerce shows ' || coalesce(r->'visibility'->>'remote_visibility', 'not read back'))::text;
+  END IF;
+  RETURN res || jsonb_build_object('message',
+    'The product was published, but the check afterwards did not hold: ' || array_to_string(why, '; ')
+    || '. Nothing was overwritten.');
+END;
+$$;
+
+
+--
+-- Name: mp_catalog_publish_plan_105(bigint, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_catalog_publish_plan_105(p_ec bigint, p_auth uuid, p_ready jsonb DEFAULT NULL::jsonb) RETURNS jsonb
     LANGUAGE plpgsql STABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
     SET jit TO 'off'
@@ -27961,6 +28240,8 @@ DECLARE
  ids bigint[];
  rev bigint;
  rows jsonb;
+ res jsonb;
+ item jsonb;
 BEGIN
  IF p->>'provider' IS DISTINCT FROM 'woocommerce' OR coalesce(site, '') !~ '^[a-z0-9.-]{3,80}$' THEN
   RAISE EXCEPTION 'WooCommerce site required';
@@ -28013,8 +28294,15 @@ BEGIN
   SELECT jsonb_agg(jsonb_build_object('ecommerce_id', r->'ecommerce_id', 'mapping_revision', r->'mapping_revision',
     'woo_stock', r->'woo_stock', 'woo_status', r->'woo_status', 'woo_title', r->'woo_title',
     'woo_editorial_hash', r->'woo_editorial_hash')) INTO rows FROM jsonb_array_elements(p->'results') r;
-  RETURN public.mp_catalog_worker(scope || jsonb_build_object('action', 'record_sync_readback',
+  res := public.mp_catalog_worker(scope || jsonb_build_object('action', 'record_sync_readback',
     'revision', rev::text, 'results', coalesce(rows, '[]'::jsonb)));
+  -- The worker has accepted every row for this site and mapping revision.
+  FOR item IN SELECT value FROM jsonb_array_elements(p->'results') LOOP
+   IF jsonb_typeof(item->'woo_fields') = 'object' THEN
+    PERFORM public.mp_catalog_editorial_fields((item->>'ecommerce_id')::bigint, item->'woo_fields');
+   END IF;
+  END LOOP;
+  RETURN res;
 
  ELSIF act = 'record_visibility' THEN
   IF jsonb_typeof(p->'results') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'results array required'; END IF;
@@ -30669,6 +30957,7 @@ CREATE TABLE public.mp_catalog_mappings (
     abandon_reason text,
     editorial_verified_erp_hash text,
     editorial_verified_woo_hash text,
+    editorial_verified_fields jsonb,
     CONSTRAINT mp_catalog_mappings_abandon_check CHECK ((((abandoned_at IS NULL) AND (abandoned_by IS NULL) AND (abandon_reason IS NULL)) OR ((abandoned_at IS NOT NULL) AND (btrim(COALESCE(abandoned_by, ''::text)) <> ''::text) AND (btrim(COALESCE(abandon_reason, ''::text)) <> ''::text) AND (lifecycle_state = 'disabled'::text)))),
     CONSTRAINT mp_catalog_mappings_check CHECK (((size_kind IS NULL) = (size_value IS NULL))),
     CONSTRAINT mp_catalog_mappings_check1 CHECK ((NOT ((lifecycle_state <> 'active'::text) AND sync_paused))),
@@ -30679,6 +30968,13 @@ CREATE TABLE public.mp_catalog_mappings (
     CONSTRAINT mp_catalog_mappings_size_kind_check CHECK (((size_kind IS NULL) OR (size_kind = ANY (ARRAY['lb'::text, 'oz'::text, 'g'::text, 'ml'::text])))),
     CONSTRAINT mp_catalog_mappings_size_value_check CHECK (((size_value IS NULL) OR (size_value > (0)::numeric)))
 );
+
+
+--
+-- Name: COLUMN mp_catalog_mappings.editorial_verified_fields; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.mp_catalog_mappings.editorial_verified_fields IS 'Hashes of the WooCommerce editorial fields last verified against ERPNext.';
 
 
 --
@@ -37083,10 +37379,24 @@ REVOKE ALL ON FUNCTION public.mp_catalog_editorial_equivalence() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION mp_catalog_editorial_fields(p_ec bigint, p_fields jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_catalog_editorial_fields(p_ec bigint, p_fields jsonb) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION mp_catalog_editorial_observation(p_ec bigint); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_editorial_observation(p_ec bigint) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_catalog_editorial_rebaseline(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_catalog_editorial_rebaseline() FROM PUBLIC;
 
 
 --
@@ -37216,6 +37526,20 @@ REVOKE ALL ON FUNCTION public.mp_catalog_operator_105(p jsonb) FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION mp_catalog_operator_106(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_catalog_operator_106(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_catalog_pool_handoff(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_catalog_pool_handoff() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION mp_catalog_publish_advance(p_auth uuid, p_raise boolean); Type: ACL; Schema: public; Owner: -
 --
 
@@ -37223,10 +37547,24 @@ REVOKE ALL ON FUNCTION public.mp_catalog_publish_advance(p_auth uuid, p_raise bo
 
 
 --
+-- Name: FUNCTION mp_catalog_publish_family(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_catalog_publish_family(p jsonb) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION mp_catalog_publish_plan(p_ec bigint, p_auth uuid, p_ready jsonb); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.mp_catalog_publish_plan(p_ec bigint, p_auth uuid, p_ready jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_catalog_publish_plan_105(p_ec bigint, p_auth uuid, p_ready jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_catalog_publish_plan_105(p_ec bigint, p_auth uuid, p_ready jsonb) FROM PUBLIC;
 
 
 --

@@ -33,8 +33,8 @@ export default {
       return unit ? {label, kind: 'weight', unit: unit.toLowerCase()} : {label};
     });
   },
-  parseValues(text) {
-    const family = this.family();
+  parseValues(text, chosen) {
+    const family = chosen || this.family();
     const keys = (family ? family.attributes : []).reduce((all, a) => {
       all[a.label.toLowerCase()] = a.key;
       return all;
@@ -71,7 +71,7 @@ export default {
     const rows = f.variations.filter(v => !v.retired).map(v =>
       `• ${v.label} — ${v.sku || 'no SKU'} — ${v.state || 'draft'} — available ${v.available == null ? 'unknown' : v.available}`
       + (v.woo_variation_id ? '' : ' — not yet in the store'));
-    return `${f.title}: ${f.state}. Only the combinations listed here are offered.\n`
+    return `${f.title}: ${f.state}. Family key ${f.family_key} (made from the first title; it does not change). Only the combinations listed here are offered.\n`
       + (rows.join('\n') || 'No variations yet.');
   },
   memberText() {
@@ -83,6 +83,10 @@ export default {
         + 'Create and publish it with Publish & Activate as usual.'
       : `"${m.item_name || m.external_sku}" is not in a family. Choose an approved family and enter its values, `
         + 'for example "Weight=5". Strain is taken from the product.';
+  },
+  lcApplicable() {
+    const m = this.mapping();
+    return !!m && (!!this.spec() || /\blc\b|liquid culture|syringe/i.test(`${m.item_name || ''} ${m.item_code || ''}`));
   },
   spec() {
     const m = this.mapping();
@@ -117,6 +121,16 @@ export default {
     const value = row && row.result;
     return typeof value === 'string' ? JSON.parse(value) : value || {};
   },
+  // Quiet reload for the product form's family list.
+  async reload() {
+    try {
+      const families = this.parse(await qCatalogFamily.run({payload: JSON.stringify({action: 'list'})}));
+      await CatalogMapping.keepForm();
+      await storeValue('families_list', families.families || [], false);
+    } catch (_) {
+      /* a database without product families keeps the form working for standalone products */
+    }
+  },
   async load() {
     await storeValue('families_loading', true, false);
     try {
@@ -131,6 +145,15 @@ export default {
     }
   },
   async select(key) { await storeValue('families_key', key || '', false); },
+  // Start the ordinary product form with this family chosen.
+  async addToFamily() {
+    const f = this.family();
+    if (!f || f.state !== 'approved') return showAlert('Choose an approved product family', 'warning');
+    await CatalogMapping.startNewProduct();
+    await storeValue('catalog_form', {id: 0, values: {family: f.family_key}}, false);
+    await this.toggle(false);
+    showAlert(`New variation of ${f.title}: choose its inventory and strain, enter the price, then Publish & Activate Product.`, 'info');
+  },
   async send(query, build, done, typed) {
     if (appsmith.store.families_busy) return;
     let payload;

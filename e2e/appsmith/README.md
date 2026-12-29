@@ -15,8 +15,8 @@ Artifacts: `identity.txt` (revisions, export hash, image identities), one direct
 | Journey | Checks |
 | --- | --- |
 | `authorization` | anonymous and uninvited users cannot open the application; the operator cannot edit it |
-| `navigation` | menu navigation; Basic and Advanced Administration |
-| `families` | create and approve families; enrol one- and two-attribute variations, including one without stock |
+| `navigation` | menu navigation; the new product form, unmapped inventory and Advanced Administration |
+| `families` | create and approve families; enrol one- and two-attribute variations, including one without stock; **Add Variation** opens the product form with the family |
 | `specification` | eligibility confirmation is required; capacity comes from the recorded flask |
 | `restricted` | an ordinary operator is refused family and specification changes and nothing changes |
 | `publish_errors` | Publish & Activate names what is missing and submits nothing |
@@ -26,10 +26,12 @@ Artifacts: `identity.txt` (revisions, export hash, image identities), one direct
 The publish-to-store journey needs a real catalog worker and store. RootedOps runs it in its native
 WooCommerce and ERPNext job (`appsmith-publish`), on two separate runners, with its own journey file
 (`scripts/commerce_appsmith_publish/`) and the variables below. It checks a new simple product with stock and
-an enrolled variation without stock, then reads both back from the store and ERPNext.
+an enrolled variation without stock, then reads both back from the store and ERPNext. A second journey creates a
+gourmet culture family and two strains through the page, then checks one parent with two variations, that later
+stock runs report no drift, and that edits made in WooCommerce are still named.
 
 ```sh
-E2E_DATABASES=e2e_publish E2E_JOURNEYS=publish_to_store E2E_OUT="$out" \
+E2E_DATABASES=e2e_publish E2E_JOURNEYS='publish_to_store family_two_strains' E2E_OUT="$out" \
   E2E_EXTRA=/path/to/journeys.py E2E_BEFORE='psql -f /path/to/fixtures.sql' e2e/appsmith/run.sh
 ```
 

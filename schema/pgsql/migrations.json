@@ -1225,6 +1225,20 @@
       "origin_path": "schema/pgsql/116_lc_package_to_order.sql"
     },
     {
+      "id": "117_mapping_stabilization",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/117_mapping_stabilization.sql",
+      "sha256": "fc075eca4c5579b6f32a1bb1692d6d776b0379db7cd768cc533b06c501a5c756",
+      "released": false,
+      "requires": [
+        "115_product_families",
+        "116_lc_package_to_order"
+      ],
+      "release": "1.5.0",
+      "origin_path": "schema/pgsql/117_mapping_stabilization.sql",
+      "release": "1.5.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",

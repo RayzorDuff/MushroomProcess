@@ -3239,10 +3239,31 @@ CREATE TRIGGER mp_catalog_editorial_equivalence BEFORE UPDATE OF editorial_drift
 
 
 --
+-- Name: mp_catalog_publication_requests mp_catalog_editorial_rebaseline; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_catalog_editorial_rebaseline AFTER UPDATE OF status ON public.mp_catalog_publication_requests FOR EACH ROW WHEN (((new.status = 'completed'::text) AND (old.status IS DISTINCT FROM 'completed'::text) AND ((new.result ->> 'editorial_drift_status'::text) = 'in_sync'::text))) EXECUTE FUNCTION public.mp_catalog_editorial_rebaseline();
+
+
+--
 -- Name: ecommerce mp_catalog_invalidate_tax_readback; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER mp_catalog_invalidate_tax_readback AFTER UPDATE ON public.ecommerce FOR EACH ROW EXECUTE FUNCTION public.mp_catalog_invalidate_tax_readback();
+
+
+--
+-- Name: mp_catalog_mappings mp_catalog_pool_handoff_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_catalog_pool_handoff_insert AFTER INSERT ON public.mp_catalog_mappings FOR EACH ROW WHEN ((new.lifecycle_state = 'active'::text)) EXECUTE FUNCTION public.mp_catalog_pool_handoff();
+
+
+--
+-- Name: mp_catalog_mappings mp_catalog_pool_handoff_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_catalog_pool_handoff_update AFTER UPDATE OF lifecycle_state ON public.mp_catalog_mappings FOR EACH ROW WHEN (((new.lifecycle_state = 'active'::text) AND (old.lifecycle_state IS DISTINCT FROM 'active'::text))) EXECUTE FUNCTION public.mp_catalog_pool_handoff();
 
 
 --
