@@ -21,6 +21,7 @@ PAGE_STATES = ('unpublishedPage', 'publishedPage')
 MAPPING_COLUMNS = {
     'item_name': 'Inventory Item',
     'strain_name': 'Strain',
+    'channel_display': 'Channel',
     'size_display': 'Size / UoM',
     'lot_status': 'Sellable Inventory',
     'recipe_spec': 'Recipe',
@@ -49,7 +50,7 @@ MAPPING_COLUMNS = {
 
 # What an operator needs every day. The other columns are shown in the admin view.
 EVERYDAY_COLUMNS = ('item_name', 'strain_name', 'size_display', 'erp_public_title', 'product_status', 'net_sellable_qty',
-                    'visibility_display')
+                    'visibility_display', 'channel_display')
 
 UNMAPPED_COLUMNS = {
     'item_name': 'Inventory Item',
@@ -61,6 +62,7 @@ UNMAPPED_COLUMNS = {
     'elig_lots': 'Eligible Lots',
     'total_units': 'Total Units',
     'discovery_status': 'Classification',
+    'existing_listing': 'Existing Listings',
     'item_id': 'Item PK',
     'strain_id': 'Strain PK',
     'status_value': 'Lot Status Value',
@@ -315,9 +317,9 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         row += 6
 
         # Search and filter bar
-        inp_search = mk('input', 'inpCatSearch', row, 6, 0, 30, label='Search', labelText='Search',
+        inp_search = mk('input', 'inpCatSearch', row, 6, 0, 22, label='Search', labelText='Search',
                         defaultText='', placeholderText='Item, strain, title, SKU or product ID', onTextChanged='', onSubmit='')
-        sel_status = mk('select', 'selCatStatusFilter', row, 6, 30, 42, label='State', labelText='State',
+        sel_status = mk('select', 'selCatStatusFilter', row, 6, 34, 44, label='State', labelText='State',
                         defaultOptionValue='ALL', onOptionChange='',
                         sourceData=json.dumps([
                             {'label': 'All states', 'value': 'ALL'},
@@ -331,14 +333,11 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                             {'label': 'Shared-pool alias', 'value': 'shared_pool_alias'},
                             {'label': 'Abandoned (audit only)', 'value': 'abandoned'},
                         ]))
-        sel_provider = mk('select', 'selCatProviderFilter', row + 7, 6, 0, 16, label='Channel', labelText='Channel',
-                          defaultOptionValue='ALL', onOptionChange='',
-                          sourceData=json.dumps([
-                              {'label': 'All channels', 'value': 'ALL'},
-                              {'label': 'WooCommerce', 'value': 'woocommerce'},
-                              {'label': 'Ecwid (legacy)', 'value': 'ecwid'},
-                          ]))
-        sel_drift = mk('select', 'selCatDriftFilter', row + 7, 6, 16, 32, label='Editorial', labelText='Editorial',
+        sel_provider = mk('select', 'selCatProviderFilter', row, 6, 22, 34, label='Channel', labelText='Channel',
+                          defaultOptionValue='ACTIVE', onOptionChange='')
+        bind_js(sel_provider, 'sourceData', 'CatalogMapping.channelOptions()')
+        bind_js(sel_provider, 'onOptionChange', 'CatalogMapping.channelChanged()', 'dynamicTriggerPathList')
+        sel_drift = mk('select', 'selCatDriftFilter', row, 6, 54, 64, label='Editorial', labelText='Editorial',
                        defaultOptionValue='ALL', onOptionChange='',
                        sourceData=json.dumps([
                            {'label': 'All editorial', 'value': 'ALL'},
@@ -347,7 +346,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                            {'label': 'Drift detected', 'value': 'drift_detected'},
                            {'label': 'Unknown', 'value': 'unknown'},
                        ]))
-        sel_stock = mk('select', 'selCatStockFilter', row, 6, 42, 54, label='Stock', labelText='Stock',
+        sel_stock = mk('select', 'selCatStockFilter', row, 6, 44, 54, label='Stock', labelText='Stock',
                        defaultOptionValue='ALL', onOptionChange='',
                        sourceData=json.dumps([
                            {'label': 'All stock', 'value': 'ALL'},
@@ -355,8 +354,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                            {'label': 'Zero stock', 'value': 'ZERO_STOCK'},
                            {'label': 'Stock drift', 'value': 'DRIFT'},
                        ]))
-        show_when(sel_provider, admin)
-        show_when(sel_drift, admin)
+        show_when(sel_drift, f'{admin} && CatalogMapping.view() === "mappings"')
         widgets.extend([inp_search, sel_status, sel_provider, sel_drift, sel_stock])
 
         # A product can be created before there is stock. This only lists such inventory; nothing physical changes.
@@ -365,7 +363,9 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         show_when(chk_zero, 'CatalogMapping.view() === "unmapped"')
         bind_js(chk_zero, 'onCheckChange', 'CatalogMapping.refresh()', 'dynamicTriggerPathList')
         widgets.append(chk_zero)
-        row += 14
+        row += 7
+        place(chk_zero, row, 4, 0, 24)
+        row += 5
 
         # View 1: Inventory Mappings table + detail + trusted admin links + drilldown
         tbl_map = mk('table', 'tblCatalogMappings', row, 22, 0, 64, multiRowSelection=False,
@@ -396,7 +396,7 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         tables(tbl_unmap, UNMAPPED_COLUMNS, hidden=('item_id', 'strain_id', 'status_value'))
         bind_js(tbl_unmap, 'tableData', 'CatalogMapping.filteredUnmapped()')
         bind_js(tbl_unmap, 'isVisible', 'CatalogMapping.view() === "unmapped"')
-        bind_js(tbl_unmap, 'onRowSelected', 'CatalogMapping.loadDrilldown(true)', 'dynamicTriggerPathList')
+        bind_js(tbl_unmap, 'onRowSelected', 'CatalogMapping.selectUnmapped()', 'dynamicTriggerPathList')
         widgets.append(tbl_unmap)
 
         row += 29
@@ -457,20 +457,29 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                 show_when(widget, visible)
             widgets.append(widget)
 
+        joins = f'{new_only} && !ProductFamilies.membership()'
+        select('selPubFamily', 'Product Family', row, 0, 24, source='CatalogMapping.familyChoices()',
+               default='CatalogMapping.publishDefault("family")', visible=f'{joins} && CatalogMapping.familyChoices().length > 1')
+        field('inpPubValues', 'Variation values (Attribute=value; ...)', row, 6, 24, 44,
+              'CatalogMapping.publishDefault("family_values")', f'{joins} && CatalogMapping.otherAttributes().length > 0')
+        row += 7
+        show_when(info('txtPubFamily', 'CatalogMapping.familyHint()', row, 5, 0, 64), '!!CatalogMapping.familyHint()')
+        row += 6
+
         # Inventory specification: chosen once for a new product; an existing mapping keeps its own.
-        no_mapping = '!CatalogMapping.selectedMapping()'
+        no_mapping = 'CatalogMapping.showSpecification()'
         lookup = '[{{label: "{}", value: ""}}].concat((CatalogMapping.data().lookups?.{} || []).map(x => ({{label: {}, value: String(x.id)}})))'
         select('selPubItem', 'Inventory Item', row, 0, 16, visible=no_mapping,
                source=lookup.format('Select inventory item', 'items', 'x.name + " (" + x.code + ")"'),
-               default='String(appsmith.store.catalog_draft_prefill?.item_id || "")')
+               default='CatalogMapping.publishDefault("item")')
         select('selPubStrain', 'Strain (optional)', row, 16, 32, visible=no_mapping,
                source=lookup.format('(None)', 'strains', 'x.name'),
-               default='String(appsmith.store.catalog_draft_prefill?.strain_id || "")')
+               default='CatalogMapping.publishDefault("strain")')
         select('selPubStatus', 'Sellable Inventory', row, 32, 48, visible=no_mapping,
                options=[{'label': 'Choose what will be sold', 'value': 'CHOOSE'}] + SPEC_STATUS_OPTIONS,
-               default='appsmith.store.catalog_draft_prefill?.choose_status ? "CHOOSE" : appsmith.store.catalog_draft_prefill?.status || ""')
+               default='CatalogMapping.publishDefault("status")')
         select('selPubRecipe', 'Recipe (optional)', row, 48, 64, visible=no_mapping,
-               source=lookup.format('(Any)', 'recipes', 'x.name + " (" + x.code + ")"'), default='""')
+               source=lookup.format('(Any)', 'recipes', 'x.name + " (" + x.code + ")"'), default='CatalogMapping.publishDefault("recipe")')
         row += 7
 
         field('inpPubTitle', 'Title', row, 6, 0, 30, 'CatalogMapping.publishDefault("title")', new_only)
@@ -505,9 +514,10 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         # Price, visibility and the ERPNext tax classification: the inputs for every product.
         field('inpPubPrice', 'Price (USD)', row, 6, 0, 12, 'CatalogMapping.publishDefault("price")', inputType='NUMBER')
         select('selPubVisibility', 'Storefront Visibility', row, 12, 28, options=VISIBILITY_OPTIONS,
-               default='CatalogMapping.publishDefault("visibility")')
+               default='CatalogMapping.visibilityDefault()')
+        bind_js(widgets[-1], 'isDisabled', '!!CatalogMapping.sharedVisibility()')
         select('selPubTax', 'Tax Classification', row, 28, 44, source='CatalogMapping.taxOptions()',
-               default='CatalogMapping.savedClassification()')
+               default='CatalogMapping.publishDefault("tax")')
 
         def action_button(name, label, top, left, right, call, issue=None, visible=None):
             btn = mk('button', name, top, 5, left, right, text=label)
@@ -519,18 +529,20 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                 show_when(btn, visible)
             widgets.append(btn)
         action_button('btnPubSaveTax', 'Save Classification', row + 1, 44, 54, 'saveClassification', 'saveClassificationIssue',
-                      'CatalogMapping.selectedMapping() !== null')
+                      'CatalogMapping.showSaveClassification()')
         action_button('btnPubRefreshLists', 'Refresh Lists', row + 1, 54, 64, 'requestItemGroupRefresh', 'itemGroupRefreshIssue')
         row += 7
         info('txtPubClassification', 'CatalogMapping.classificationText()', row, 7, 0, 64)
         row += 8
 
         info('txtPubReview', 'CatalogMapping.publishReviewText()', row, 9, 0, 40)
-        chk_ok = mk('checkbox', 'chkPubApprove', row, 4, 40, 64, label='I approve this title and description for the store',
-                    defaultCheckedState=False, onCheckChange='')
+        chk_ok = mk('checkbox', 'chkPubApprove', row, 4, 40, 64, label='I approve creation of this product and confirm it is eligible for sale',
+                    onCheckChange='')
+        bind_js(chk_ok, 'defaultCheckedState', 'CatalogMapping.publishDefault("approve") === true')
         show_when(chk_ok, 'CatalogMapping.needsContentApproval()')
         chk_ack_pub = mk('checkbox', 'chkPubAcknowledge', row + 4, 5, 40, 64, label='I accept the points listed under "To decide"',
-                         defaultCheckedState=False, onCheckChange='')
+                         onCheckChange='')
+        bind_js(chk_ack_pub, 'defaultCheckedState', 'CatalogMapping.publishDefault("acknowledge") === true')
         show_when(chk_ack_pub, 'CatalogMapping.publishDecisions("acknowledge").length > 0')
         widgets.extend([chk_ok, chk_ack_pub])
         row += 10
@@ -587,6 +599,108 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         show_when(btn_hint, '!!CatalogMapping.adminHint()')
         widgets.append(btn_hint)
         row += 6
+
+        # Product families and package-to-order culture (#151, #152). Parent-level settings live here; each
+        # variation is still one product above, created and published with Publish & Activate.
+        shown = 'ProductFamilies.open()'
+
+        def section(widget):
+            show_when(widget, shown)
+            widgets.append(widget)
+            return widget
+
+        locked = 'appsmith.store.families_busy === true || appsmith.store.families_loading === true'
+
+        def field(name, label, height, left, right, default=None, **props):
+            widget = mk('input', name, row, height, left, right, label=label, labelText=label, defaultText='',
+                        onTextChanged='', onSubmit='', **props)
+            if default:
+                bind_js(widget, 'defaultText', default)
+            bind_js(widget, 'isDisabled', locked)
+            return section(widget)
+
+        def choice(name, label, height, left, right, options, default):
+            widget = mk('select', name, row, height, left, right, label=label, labelText=label, onOptionChange='')
+            bind_js(widget, 'sourceData', options)
+            bind_js(widget, 'defaultOptionValue', default)
+            bind_js(widget, 'isDisabled', locked)
+            return section(widget)
+
+        def act(name, label, call, left, right):
+            widget = mk('button', name, row, 5, left, right, text=label)
+            bind_js(widget, 'onClick', f'ProductFamilies.{call}', 'dynamicTriggerPathList')
+            bind_js(widget, 'isDisabled', locked)
+            return section(widget)
+
+        def words(name, expression, height):
+            widget = mk('text', name, row, height, 0, 64, overflow='SCROLL')
+            bind_js(widget, 'text', expression)
+            return section(widget)
+
+        toggle = mk('checkbox', 'chkShowFamilies', row, 5, 0, 30, label='Manage Product Families')
+        bind_js(toggle, 'defaultCheckedState', 'ProductFamilies.open()')
+        bind_js(toggle, 'onCheckChange', 'ProductFamilies.toggle(chkShowFamilies.isChecked)', 'dynamicTriggerPathList')
+        widgets.append(toggle)
+        row += 6
+        family = choice('selFamily', 'Product family', 7, 0, 32, 'ProductFamilies.familyOptions()',
+                        'appsmith.store.families_key || ""')
+        bind_js(family, 'onOptionChange', 'ProductFamilies.select(selFamily.selectedOptionValue)',
+                'dynamicTriggerPathList')
+        row += 8
+        words('txtFamilyStatus', 'ProductFamilies.familyText()', 12)
+        row += 13
+        field('inpFamilyTitle', 'Family page title', 7, 0, 24, 'ProductFamilies.field("title")')
+        field('inpFamilyAttributes', 'Variation attributes', 7, 24, 48, 'ProductFamilies.attributeText()')
+        choice('selFamilyVisibility', 'Storefront visibility', 7, 48, 64,
+               json.dumps(VISIBILITY_OPTIONS[1:]), 'ProductFamilies.field("catalog_visibility") || "hidden"')
+        row += 8
+        field('inpFamilyShort', 'Short description', 9, 0, 24, 'ProductFamilies.field("short_description")',
+              inputType='MULTI_LINE_TEXT')
+        field('inpFamilyFull', 'Full description', 9, 24, 64, 'ProductFamilies.field("full_description")',
+              inputType='MULTI_LINE_TEXT')
+        row += 10
+        act('btnFamilySave', 'Save Family', 'saveFamily()', 0, 14)
+        act('btnFamilyApprove', 'Approve Family', 'setState("approve")', 14, 28)
+        act('btnFamilyRetire', 'Retire Family', 'setState("retire")', 28, 42)
+        show_when(act('btnFamilyNewVariation', 'Add Variation', 'addToFamily()', 46, 64),
+                  f'{shown} && ProductFamilies.family()?.state === "approved"')
+        row += 7
+        selected_from = len(widgets)
+        words('txtFamilyMember', 'ProductFamilies.memberText()', 6)
+        row += 7
+        field('inpVariationValues', 'Variation values (Attribute=value; ...)', 7, 0, 30)
+        act('btnFamilyAddVariation', 'Add Selected Product as Variation', 'addVariation()', 30, 50)
+        act('btnFamilyRetireVariation', 'Retire Variation', 'retireVariation()', 50, 64)
+        row += 8
+        words('txtLcStatus', 'ProductFamilies.specText()', 12)
+        row += 13
+        for name, label, key, left, right in (
+                ('inpLcSyringe', 'Syringe volume (ml)', 'syringe_ml', 0, 13),
+                ('inpLcLoss', 'Loss per syringe (ml)', 'loss_ml', 13, 26),
+                ('inpLcResidual', 'Dead volume per flask (ml)', 'residual_ml', 26, 39),
+                ('inpLcReserve', 'Cultivation reserve per flask (ml)', 'reserve_ml', 39, 52),
+                ('inpLcShelf', 'Shelf life (days)', 'shelf_life_days', 52, 64)):
+            field(name, label, 7, left, right, f'ProductFamilies.specValue("{key}")')
+        row += 8
+        field('inpLcStages', 'Usable flask stages (FullyColonized, Fridge, ColdShock)', 7, 0, 28,
+              'ProductFamilies.specValue("flask_stages")')
+        choice('selLcCategory', 'Culture Category', 7, 28, 44,
+               json.dumps([{'label': 'Choose', 'value': ''}, {'label': 'Gourmet', 'value': 'gourmet'},
+                           {'label': 'Functional', 'value': 'functional'}]),
+               'ProductFamilies.specValue("eligibility_category")')
+        field('inpLcNote', 'Eligibility review note', 7, 44, 64, 'ProductFamilies.specValue("eligibility_note")')
+        row += 8
+        confirm = mk('checkbox', 'chkLcEligibility', row, 5, 0, 40, defaultCheckedState=False, onCheckChange='',
+                     label='I confirm this is a lawful gourmet or functional culture approved for sale')
+        section(confirm)
+        act('btnLcSave', 'Save Specification', 'saveSpec()', 40, 52)
+        act('btnLcDisable', 'Disable Package-to-Order', 'disableSpec()', 52, 64)
+        row += 7
+
+        # The selected listing's own panels: membership for a saved product, culture settings where they apply.
+        for widget in widgets[selected_from:]:
+            lc = widget['widgetName'].startswith(('inpLc', 'selLc', 'txtLc', 'chkLc', 'btnLc'))
+            show_when(widget, f'{shown} && ' + ('ProductFamilies.lcApplicable()' if lc else '!!CatalogMapping.selectedMapping()'))
 
         # Everything below is Advanced Administration: the individual operations with their own
         # reviews and confirmations, for troubleshooting, reconciliation and exceptions.
@@ -661,29 +775,11 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         group_reason('txtCatShutdownReason', 'shutdown', row, 6, 40, 64, admin_only=True)
         row += 7
 
-        # Steps 1-4: specification, preview and local draft.
+        # Preview and local draft.
         spec_title = mk('text', 'txtCatalogSpecTitle', row, 4, 0, 64,
-                        text='Inventory specification and local draft (steps 1-4)')
+                        text='Local draft (uses the inventory selectors of Publish & Activate above)')
         widgets.append(spec_title)
         row += 5
-
-        sel_item = mk('select', 'selEditItem', row, 6, 0, 16, label='Inventory Item', labelText='Inventory Item', onOptionChange='')
-        bind_js(sel_item, 'sourceData', '[{label: "Select inventory item", value: ""}].concat((CatalogMapping.data().lookups?.items || []).map(x => ({label: x.name + " (" + x.code + ")", value: String(x.id)})))')
-        bind_js(sel_item, 'defaultOptionValue', 'String(appsmith.store.catalog_draft_prefill?.item_id || CatalogMapping.selectedMapping()?.item_id || "")')
-
-        sel_strain = mk('select', 'selEditStrain', row, 6, 16, 32, label='Strain (optional)', labelText='Strain (optional)', onOptionChange='')
-        bind_js(sel_strain, 'sourceData', '[{label: "(None)", value: ""}].concat((CatalogMapping.data().lookups?.strains || []).map(x => ({label: x.name, value: x.id})))')
-        bind_js(sel_strain, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.strain_id ?? CatalogMapping.selectedMapping()?.strain_id ?? ""')
-
-        sel_lstatus = mk('select', 'selEditStatus', row, 6, 32, 48, label='Sellable Inventory', labelText='Sellable Inventory', onOptionChange='',
-                         sourceData=json.dumps([{'label': 'Choose what will be sold', 'value': 'CHOOSE'}] + SPEC_STATUS_OPTIONS))
-        bind_js(sel_lstatus, 'defaultOptionValue', 'appsmith.store.catalog_draft_prefill?.choose_status ? "CHOOSE" : appsmith.store.catalog_draft_prefill?.status ?? CatalogMapping.selectedMapping()?.lot_status ?? ""')
-
-        sel_recipe = mk('select', 'selEditRecipe', row, 6, 48, 64, label='Recipe Spec (optional)', labelText='Recipe Spec (optional)', onOptionChange='')
-        bind_js(sel_recipe, 'sourceData', '[{label: "(Any)", value: ""}].concat((CatalogMapping.data().lookups?.recipes || []).map(x => ({label: x.name + " (" + x.code + ")", value: x.id})))')
-        bind_js(sel_recipe, 'defaultOptionValue', 'CatalogMapping.selectedMapping()?.recipe_id || ""')
-        widgets.extend([sel_item, sel_strain, sel_lstatus, sel_recipe])
-        row += 7
 
         sel_prov = mk('select', 'selEditProvider', row, 6, 0, 12, label='Channel', labelText='Channel', defaultOptionValue='woocommerce', onOptionChange='',
                       sourceData=json.dumps([
@@ -716,53 +812,19 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         group_reason('txtCatDraftReason', 'draft', row, 5, 0, 64)
         row += 6
 
-        # Steps 5-7: create new ERPNext + WooCommerce products.
-        # Only for a mapping that can still request new products (its button has the same rule).
-        show_when(info('txtCatCreateStatus', 'CatalogMapping.createChecklist()', row, 8, 0, 64),
-                  'CatalogMapping.relevant("request_creation")')
-        row += 9
-
-        inp_title = mk('input', 'inpNewTitle', row, 6, 0, 20, label='Public Title (ERP)', labelText='Public Title (ERP)', onTextChanged='', onSubmit='')
-        bind_js(inp_title, 'defaultText', 'CatalogMapping.suggestedTitle()')
-        # Authoritative ERPNext leaf Item Groups, read by the catalog worker
-        # (no ERP credentials in Appsmith); the operator confirms the choice.
-        inp_cat = mk('select', 'selNewItemGroup', row, 6, 20, 34, label='ERPNext Item Group', labelText='ERPNext Item Group',
-                     onOptionChange='')
-        bind_js(inp_cat, 'sourceData', 'CatalogMapping.itemGroupOptions()')
-        bind_js(inp_cat, 'defaultOptionValue', 'CatalogMapping.suggestedItemGroup()')
-        inp_price = mk('input', 'inpNewPrice', row, 6, 34, 44, label='Reviewed Price', labelText='Reviewed Price', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        inp_cur = mk('input', 'inpNewCurrency', row, 6, 44, 52, label='Currency', labelText='Currency', defaultText='USD', onTextChanged='', onSubmit='')
-        inp_uom = mk('input', 'inpNewUom', row, 6, 52, 64, label='UoM', labelText='UoM', defaultText='Nos', onTextChanged='', onSubmit='')
-        widgets.extend([inp_title, inp_cat, inp_price, inp_cur, inp_uom])
-        row += 7
-
-        info('txtCatItemGroups', 'CatalogMapping.itemGroupText()', row, 6, 0, 36)
-        chk_group = mk('checkbox', 'chkConfirmItemGroup', row, 5, 36, 54,
-                       label='I confirm this ERPNext Item Group', defaultCheckedState=False, onCheckChange='')
-        btn_groups = mk('button', 'btnCatRefreshItemGroups', row, 5, 54, 64, text='Refresh Lists')
-        bind_js(btn_groups, 'onClick', 'CatalogMapping.requestItemGroupRefresh()', 'dynamicTriggerPathList')
-        bind_js(btn_groups, 'isDisabled', '!!CatalogMapping.itemGroupRefreshIssue()')
-        bind_js(btn_groups, 'tooltip', 'CatalogMapping.itemGroupRefreshIssue() || "Ask ERPNext for fresh Item Groups and tax classifications"')
-        widgets.extend([chk_group, btn_groups])
-        row += 7
-
+        # Optional identity overrides for a new product, and the state of the ERPNext lists.
+        info('txtCatItemGroups', 'CatalogMapping.itemGroupText()', row, 5, 0, 64)
+        row += 6
         inp_nsku = mk('input', 'inpNewSku', row, 6, 0, 16, label='SKU override (optional)', labelText='SKU override (optional)', defaultText='', onTextChanged='', onSubmit='')
         bind_js(inp_nsku, 'placeholderText', 'CatalogMapping.readiness()?.identity?.suggested_sku || "Generated from item, strain and mapping"')
         inp_nerp = mk('input', 'inpNewErpItem', row, 6, 16, 32, label='ERP Item override (optional)', labelText='ERP Item override (optional)', defaultText='', placeholderText='Same as SKU', onTextChanged='', onSubmit='')
-        inp_wt = mk('input', 'inpNewWeightOz', row, 6, 32, 44, label='Weight (oz, optional)', labelText='Weight (oz, optional)', inputType='NUMBER', defaultText='', onTextChanged='', onSubmit='')
-        # The creation request declares this as the intended visibility (with the operator's name).
-        sel_new_vis = mk('select', 'selNewVisibility', row, 6, 44, 64, label='Storefront Visibility (declared)',
-                         labelText='Storefront Visibility (declared)', onOptionChange='',
-                         sourceData=json.dumps(VISIBILITY_OPTIONS[1:]))
-        bind_js(sel_new_vis, 'defaultOptionValue', 'CatalogMapping.selectedVisibility()?.intended_visibility || "hidden"')
-        widgets.extend([inp_nsku, inp_nerp, inp_wt, sel_new_vis])
+        widgets.extend([inp_nsku, inp_nerp])
         row += 7
 
         action_buttons([
-            ('btnCatRequestNew', 'Request New ERP + Woo Drafts', 'request_creation'),
             ('btnCatRetryRequest', 'Retry Failed Request', 'retry_request'),
             ('btnCatCancelRequest', 'Cancel Request', 'cancel_request'),
-        ], [(0, 17), (17, 31), (31, 43)], row, admin_actions=('retry_request', 'cancel_request'))
+        ], [(0, 21), (21, 43)], row, admin_actions=('retry_request', 'cancel_request'))
         chk_remote = mk('checkbox', 'chkConfirmRemoteReviewed', row, 6, 43, 64,
                         label='I checked ERPNext and Woo for the reserved SKU (stopped reconciliation only)',
                         defaultCheckedState=False, onCheckChange='')
@@ -897,99 +959,6 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
                 show_when(widget, admin)
             elif 'CatalogMapping.adminView()' not in shown:
                 show_when(widget, f'{admin} && ({shown.strip()[2:-2].strip()})')
-
-        # Product families and package-to-order culture (#151, #152). Parent-level settings live here; each
-        # variation is still one product above, created and published with Publish & Activate.
-        shown = 'ProductFamilies.open()'
-
-        def section(widget):
-            show_when(widget, f'{admin} && {shown}')
-            widgets.append(widget)
-            return widget
-
-        locked = 'appsmith.store.families_busy === true || appsmith.store.families_loading === true'
-
-        def field(name, label, height, left, right, default=None, **props):
-            widget = mk('input', name, row, height, left, right, label=label, labelText=label, defaultText='',
-                        onTextChanged='', onSubmit='', **props)
-            if default:
-                bind_js(widget, 'defaultText', default)
-            bind_js(widget, 'isDisabled', locked)
-            return section(widget)
-
-        def choice(name, label, height, left, right, options, default):
-            widget = mk('select', name, row, height, left, right, label=label, labelText=label, onOptionChange='')
-            bind_js(widget, 'sourceData', options)
-            bind_js(widget, 'defaultOptionValue', default)
-            bind_js(widget, 'isDisabled', locked)
-            return section(widget)
-
-        def act(name, label, call, left, right):
-            widget = mk('button', name, row, 5, left, right, text=label)
-            bind_js(widget, 'onClick', f'ProductFamilies.{call}', 'dynamicTriggerPathList')
-            bind_js(widget, 'isDisabled', locked)
-            return section(widget)
-
-        def words(name, expression, height):
-            widget = mk('text', name, row, height, 0, 64, overflow='SCROLL')
-            bind_js(widget, 'text', expression)
-            return section(widget)
-
-        toggle = mk('checkbox', 'chkShowFamilies', row, 5, 0, 30, label='Product Families & Liquid Culture')
-        bind_js(toggle, 'defaultCheckedState', 'ProductFamilies.open()')
-        bind_js(toggle, 'onCheckChange', 'ProductFamilies.toggle(chkShowFamilies.isChecked)', 'dynamicTriggerPathList')
-        show_when(toggle, admin)
-        widgets.append(toggle)
-        row += 6
-        family = choice('selFamily', 'Product family', 7, 0, 32, 'ProductFamilies.familyOptions()',
-                        'appsmith.store.families_key || ""')
-        bind_js(family, 'onOptionChange', 'ProductFamilies.select(selFamily.selectedOptionValue)',
-                'dynamicTriggerPathList')
-        row += 8
-        words('txtFamilyStatus', 'ProductFamilies.familyText()', 12)
-        row += 13
-        field('inpFamilyTitle', 'Family page title', 7, 0, 24, 'ProductFamilies.field("title")')
-        field('inpFamilyAttributes', 'Variation attributes', 7, 24, 48, 'ProductFamilies.attributeText()')
-        choice('selFamilyVisibility', 'Storefront visibility', 7, 48, 64,
-               json.dumps(VISIBILITY_OPTIONS[1:]), 'ProductFamilies.field("catalog_visibility") || "hidden"')
-        row += 8
-        field('inpFamilyShort', 'Short description', 7, 0, 24, 'ProductFamilies.field("short_description")')
-        field('inpFamilyFull', 'Full description', 7, 24, 64, 'ProductFamilies.field("full_description")')
-        row += 8
-        act('btnFamilySave', 'Save Family', 'saveFamily()', 0, 14)
-        act('btnFamilyApprove', 'Approve Family', 'setState("approve")', 14, 28)
-        act('btnFamilyRetire', 'Retire Family', 'setState("retire")', 28, 42)
-        row += 7
-        words('txtFamilyMember', 'ProductFamilies.memberText()', 6)
-        row += 7
-        field('inpVariationValues', 'Variation values (Attribute=value; ...)', 7, 0, 30)
-        act('btnFamilyAddVariation', 'Add Selected Product as Variation', 'addVariation()', 30, 50)
-        act('btnFamilyRetireVariation', 'Retire Variation', 'retireVariation()', 50, 64)
-        row += 8
-        words('txtLcStatus', 'ProductFamilies.specText()', 12)
-        row += 13
-        for name, label, key, left, right in (
-                ('inpLcSyringe', 'Syringe volume (ml)', 'syringe_ml', 0, 13),
-                ('inpLcLoss', 'Loss per syringe (ml)', 'loss_ml', 13, 26),
-                ('inpLcResidual', 'Dead volume per flask (ml)', 'residual_ml', 26, 39),
-                ('inpLcReserve', 'Cultivation reserve per flask (ml)', 'reserve_ml', 39, 52),
-                ('inpLcShelf', 'Shelf life (days)', 'shelf_life_days', 52, 64)):
-            field(name, label, 7, left, right, f'ProductFamilies.specValue("{key}")')
-        row += 8
-        field('inpLcStages', 'Usable flask stages (FullyColonized, Fridge, ColdShock)', 7, 0, 28,
-              'ProductFamilies.specValue("flask_stages")')
-        choice('selLcCategory', 'Lawful culture category', 7, 28, 44,
-               json.dumps([{'label': 'Choose', 'value': ''}, {'label': 'Gourmet', 'value': 'gourmet'},
-                           {'label': 'Functional', 'value': 'functional'}]),
-               'ProductFamilies.specValue("eligibility_category")')
-        field('inpLcNote', 'Eligibility review note', 7, 44, 64, 'ProductFamilies.specValue("eligibility_note")')
-        row += 8
-        confirm = mk('checkbox', 'chkLcEligibility', row, 5, 0, 40, defaultCheckedState=False, onCheckChange='',
-                     label='I confirm this is a lawful gourmet or functional culture approved for sale')
-        section(confirm)
-        act('btnLcSave', 'Save Specification', 'saveSpec()', 40, 52)
-        act('btnLcDisable', 'Disable Package-to-Order', 'disableSpec()', 52, 64)
-        row += 7
 
         def spacer(name, top):
             widget = mk('text', name, top, 1, 0, 64, text='')

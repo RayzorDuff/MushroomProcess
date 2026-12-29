@@ -48,14 +48,17 @@ const visibilityRows = [
   },
 ];
 
+let resetHook = null;
 const ctx = {
   appsmith: { store, user: { email: 'op@example.test' } },
-  ProductFamilies: { open: () => false },
+  ProductFamilies: { open: () => false, membership: () => null, families: () => [], reload: async () => {},
+    parseValues: () => ({}) },
   storeValue: async (k, v) => { store[k] = v; },
   removeValue: async (k) => { delete store[k]; },
   showAlert: (msg, level) => { alerts.push({ msg, level }); },
   navigateTo: (url, params, target) => { navigated.push({ url, target }); },
-  resetWidget: async () => {},
+  // The module binds its globals once, so a test observes the resets through this hook.
+  resetWidget: async name => resetHook?.(name),
   copyToClipboard: async (value) => { copied.push(value); },
   setInterval: (callback, ms, id) => { intervals[id] = { callback, ms }; },
   clearInterval: (id) => { delete intervals[id]; },
@@ -164,10 +167,6 @@ const ctx = {
   selCatDriftFilter: { selectedOptionValue: 'ALL' },
   selCatStockFilter: { selectedOptionValue: 'ALL' },
   tblUnmappedSpecs: { selectedRow: { item_id: 12, strain_id: 2, item_name: 'Dried Lion Mane', strain_name: 'Lions Mane', lot_status: '—' } },
-  selEditItem: { selectedOptionValue: 12 },
-  selEditStrain: { selectedOptionValue: 2 },
-  selEditRecipe: { selectedOptionValue: '' },
-  selEditStatus: { selectedOptionValue: '' },
   selEditProvider: { selectedOptionValue: 'woocommerce' },
   inpEditSiteKey: { text: 'danks.store' },
   inpEditSku: { text: 'SKU-NEW' },
@@ -175,31 +174,22 @@ const ctx = {
   inpEditWooVariationId: { text: '' },
   inpEditErpItem: { text: 'ERP-NEW' },
   inpEditSourceKey: { text: 'src:new' },
-  inpNewTitle: { text: 'New Dried Bag' },
-  selNewItemGroup: { selectedOptionValue: '' },
-  chkConfirmItemGroup: { isChecked: false },
   chkConfirmLocalOnly: { isChecked: false },
-  inpNewUom: { text: 'Nos' },
-  inpNewCurrency: { text: 'USD' },
-  inpNewPrice: { text: '24.00' },
-  inpNewWeightOz: { text: '2' },
   inpNewSku: { text: '' },
   inpNewErpItem: { text: '' },
-  inpNewParentWooId: { text: '' },
   chkAllowDuplicateDraft: { isChecked: false },
   chkConfirmAbandon: { isChecked: false },
   chkConfirmRemoteReviewed: { isChecked: false },
   chkConfirmSourceKeyWrite: { isChecked: false },
-  selNewProductType: { selectedOptionValue: 'simple' },
   inpCatReason: { text: '' },
-  selPubItem: { selectedOptionValue: '' }, selPubStrain: { selectedOptionValue: '' }, selPubStatus: { selectedOptionValue: '' },
+  selPubFamily: { selectedOptionValue: '' }, inpPubValues: { text: '' },
+  selPubItem: { selectedOptionValue: 12 }, selPubStrain: { selectedOptionValue: 2 }, selPubStatus: { selectedOptionValue: '' },
   selPubRecipe: { selectedOptionValue: '' }, inpPubTitle: { text: '' }, selPubItemGroup: { selectedOptionValue: '' },
   inpPubSeoTitle: { text: '' }, inpPubSeoDescription: { text: '' }, selPubCategories: { selectedOptionValues: [] },
   inpPubShort: { text: '' }, inpPubFull: { text: '' }, inpPubWeight: { text: '' }, inpPubPrice: { text: '' },
   selPubVisibility: { selectedOptionValue: '' }, selPubTax: { selectedOptionValue: '' },
   chkPubApprove: { isChecked: false }, chkPubAcknowledge: { isChecked: false },
   chkConfirmLiveImpact: { isChecked: false },
-  selNewVisibility: { selectedOptionValue: 'hidden' },
   chkAckAdvisories: { isChecked: false },
   chkConfirmPublication: { isChecked: false },
   inpPubReason: { text: '' },
@@ -235,7 +225,6 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.readiness(), null);
   assert.strictEqual(CatalogMapping.selectionNote(), '');
   assert.strictEqual(CatalogMapping.issue('activate'), 'Select an existing mapping row first.');
-  assert(CatalogMapping.createChecklist().includes('select or create a draft first'));
   // Without a selection, the only readiness read is the default-channel automation probe; nothing is selected.
   assert.deepStrictEqual(actionCalls.filter(c => c.action === 'readiness').map(c => c.ecommerce_id), [62]);
   assert.strictEqual(store.catalog_readiness, undefined);
@@ -319,7 +308,10 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     return CatalogMapping.productStatus({ ecommerce_id: 7, ...row });
   };
   assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 3 }), 'Available (3)');
-  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 0, woo_status: 'publish' }), 'Published – out of stock');
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 0, woo_status: 'publish', last_verified_stock: 0 }), 'Published – out of stock');
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 0, woo_status: 'publish' }), 'Published – stock not yet verified');
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 2, woo_status: 'publish', editorial_drift_status: 'drift_detected' }), 'Needs attention');
+  assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 2, woo_status: 'publish', editorial_drift_status: 'in_sync' }, { state: 'failed' }), 'Available (2)');
   assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 3, woo_status: 'draft' }), 'Not published');
   assert.strictEqual(statusOf({ display_status: 'draft' }, { state: 'processing', stage: 'creation' }), 'Preparing product');
   assert.strictEqual(statusOf({ display_status: 'draft' }, { state: 'waiting', stage: 'publication' }), 'Publishing');
@@ -335,10 +327,10 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(statusOf({ display_status: 'disable_pending', last_sync_error: 'timeout' }), 'Needs attention');
   assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 4 }, { state: 'expired' }), 'Available (4)');
   assert.strictEqual(statusOf({ display_status: 'active', net_sellable_qty: 4 }, { state: 'failed' }), 'Needs attention');
-  const editStatus = ctx.selEditStatus.selectedOptionValue;
-  ctx.selEditStatus.selectedOptionValue = 'CHOOSE';
+  const editStatus = ctx.selPubStatus.selectedOptionValue;
+  ctx.selPubStatus.selectedOptionValue = 'CHOOSE';
   for (const action of ['preview', 'create_draft', 'update_draft']) assert.strictEqual(CatalogMapping.issue(action), 'Choose the sellable inventory.');
-  ctx.selEditStatus.selectedOptionValue = editStatus;
+  ctx.selPubStatus.selectedOptionValue = editStatus;
   store.catalog_list_snapshot.publish = publishBefore;
 
   // 3. Trusted admin links & variation note
@@ -404,10 +396,11 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 62);
   ctx.inpCatSearch.text = '';
   assert.strictEqual(defaultIndex(), 0);
-  // Leaving the view and returning keeps the selection (the store persists).
+  // Inventory without a listing has no product panel, so the selection is not carried there and back.
   await CatalogMapping.switchView('unmapped');
+  assert.strictEqual(CatalogMapping.selectedMapping(), null);
   await CatalogMapping.switchView('mappings');
-  assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 62);
+  await rowSelected(62);
   // Re-selecting the same row does not clear its readiness.
   await rowSelected(62);
   assert.strictEqual(CatalogMapping.readiness().stage, 'active');
@@ -452,10 +445,10 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(CatalogMapping.previewSummary().includes('DRIED-2OZ / Lions Mane · Products only (no lots)'));
   assert(CatalogMapping.previewSummary().includes('evaluated 2026-12-19 10:00 UTC'));
   assert.strictEqual(CatalogMapping.workflowStep(), 3);
-  ctx.selEditStatus.selectedOptionValue = 'Sterilized';
+  ctx.selPubStatus.selectedOptionValue = 'Sterilized';
   assert(CatalogMapping.previewStale());
   assert(CatalogMapping.issue('create_draft').includes('Preview Inventory again'));
-  ctx.selEditStatus.selectedOptionValue = '';
+  ctx.selPubStatus.selectedOptionValue = '';
   assert.strictEqual(CatalogMapping.issue('create_draft'), '');
 
   // 10. A lost create response is retried with the same request key: no duplicate draft.
@@ -495,15 +488,6 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   // Selected mappings show server readiness tracks, never an inferred step number.
   assert.strictEqual(CatalogMapping.workflowText(), 'Product workflow: Local draft');
   assert(CatalogMapping.stageText().includes('Stage: Local draft'));
-  ctx.inpNewTitle.text = '';
-  ctx.inpNewPrice.text = undefined; // an empty Appsmith Number input
-  const checklist = CatalogMapping.createChecklist();
-  assert(checklist.includes('SKU MP-DRIED-2OZ-LM-100'));
-  assert(checklist.includes('mushroomprocess:danks.store:ecommerce:100'));
-  assert(checklist.includes('Title "Dried Lion Mane — Lions Mane"'));
-  assert(checklist.includes('Still needed: reviewed price, ERPNext Item Groups (not loaded).'), checklist);
-  assert(CatalogMapping.issue('request_creation').startsWith('Still needed'));
-
   // 12a. ERPNext Item Groups: unavailable, loading, stale and suggested states; confirmation required.
   assert(CatalogMapping.itemGroupText().includes('unavailable') && CatalogMapping.itemGroupText().includes('Choose Refresh Item Groups'));
   assert(!CatalogMapping.itemGroupText().includes('--refresh-item-groups'));
@@ -521,66 +505,30 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.deepStrictEqual(CatalogMapping.itemGroupOptions()[2], { label: 'Gourmet Mushrooms (in Products)', value: 'Gourmet Mushrooms' });
   assert.strictEqual(CatalogMapping.itemGroupOptions()[0].value, '');
   assert(!actionCalls.some(c => c.action === 'item_groups' && 'erp_authorization' in c));
-  ctx.inpNewPrice.text = 24; // Appsmith Number inputs return numbers
-  assert(CatalogMapping.createMissing().includes('ERPNext Item Group'));
-  ctx.selNewItemGroup.selectedOptionValue = 'Retired Group';
-  assert(CatalogMapping.createMissing().includes('an ERPNext Item Group from the current list'));
-  ctx.selNewItemGroup.selectedOptionValue = 'Gourmet Mushrooms';
-  assert(CatalogMapping.createMissing().includes('confirmation of the ERPNext Item Group'));
-  ctx.chkConfirmItemGroup.isChecked = true;
-  assert.strictEqual(CatalogMapping.issue('request_creation'), '');
-
   // 12b. Numeric widget values: missing, zero, negative, invalid, excessive precision and positive are distinct.
-  const priceMissing = (value) => { ctx.inpNewPrice.text = value; return CatalogMapping.createMissing().filter(x => /price/.test(x)); };
-  for (const v of [undefined, null, '', '   ']) assert.deepStrictEqual(priceMissing(v), ['reviewed price'], `price ${JSON.stringify(v)}`);
-  for (const v of [0, '0', '0.00', -3, '-3']) assert.deepStrictEqual(priceMissing(v), ['price greater than 0'], `price ${JSON.stringify(v)}`);
-  for (const v of [NaN, Infinity, 'abc', '24,00', '1e3', '$24']) assert.deepStrictEqual(priceMissing(v), ['price as a plain number (for example 24.00)'], `price ${String(v)}`);
-  for (const v of [24.005, '24.005', 0.001]) assert.deepStrictEqual(priceMissing(v), ['price with at most 2 decimals'], `price ${v}`);
-  for (const v of [24, 24.5, 19.99, '24', ' 24.00 ', 0.5]) assert.deepStrictEqual(priceMissing(v), [], `price ${JSON.stringify(v)}`);
-  const weightIssues = (value) => { ctx.inpNewWeightOz.text = value; return CatalogMapping.createMissing().filter(x => /weight/.test(x)); };
-  for (const v of [undefined, null, '', '  ']) assert.deepStrictEqual(weightIssues(v), [], `weight ${JSON.stringify(v)}`);
-  for (const v of [0, -1, '0', '-0.5']) assert.deepStrictEqual(weightIssues(v), ['positive weight'], `weight ${JSON.stringify(v)}`);
-  for (const v of [NaN, 'abc', '2oz']) assert.deepStrictEqual(weightIssues(v), ['weight as a plain number of ounces'], `weight ${String(v)}`);
-  for (const v of [2, 0.5, '16']) assert.deepStrictEqual(weightIssues(v), [], `weight ${JSON.stringify(v)}`);
-  ctx.inpNewWeightOz.text = 48;
-  ctx.inpNewPrice.text = 24;
-  assert.deepStrictEqual(
-    (({ price, weight_oz, category, category_confirmed }) => ({ price, weight_oz, category, category_confirmed }))(CatalogMapping.productInput()),
-    { price: '24', weight_oz: '48', category: 'Gourmet Mushrooms', category_confirmed: true });
-  ctx.inpNewPrice.text = 24.0;
-
-  // 12c. Unexpected widget state is reported, not thrown into bindings or the handler.
-  const throwing = { get selectedOptionValue() { throw new Error('widget not ready'); } };
-  ctx.selNewItemGroup = throwing;
-  const brokenIn = Function(...Object.keys(ctx), 'return (' + source + ')')(...Object.values(ctx));
-  assert.strictEqual(brokenIn.issue('request_creation'), 'Could not check prerequisites: widget not ready');
-  assert(brokenIn.createChecklist().includes('could not check prerequisites (widget not ready)'));
-  ctx.selNewItemGroup = { selectedOptionValue: 'Gourmet Mushrooms' };
+  for (const v of ['', undefined, null]) assert.strictEqual(CatalogMapping.priceProblem(v), 'reviewed price', `price ${JSON.stringify(v)}`);
+  for (const v of ['0', '0.00', '-3']) assert.strictEqual(CatalogMapping.priceProblem(v), 'price greater than 0', v);
+  for (const v of ['abc', '24,00', '1e3', '$24']) assert.strictEqual(CatalogMapping.priceProblem(v), 'price as a plain number (for example 24.00)', v);
+  for (const v of ['24.005', '0.001']) assert.strictEqual(CatalogMapping.priceProblem(v), 'price with at most 2 decimals', v);
+  for (const v of ['24', '19.99', '24.00', '0.5']) assert.strictEqual(CatalogMapping.priceProblem(v), '', v);
+  for (const ok of ['', '2', '0.5', '16']) assert.strictEqual(CatalogMapping.weightProblem(ok), '', `weight ${JSON.stringify(ok)}`);
+  for (const bad of ['0', '0.0', '-1', '-0.5', 'abc', '2oz', 'Infinity', 'NaN']) assert(CatalogMapping.weightProblem(bad), `weight ${JSON.stringify(bad)}`);
 
   // 12d. A failed submission is reported persistently and keeps the selection.
-  failNextRequest = 'request_creation';
+  ctx.inpEditSku.text = 'SKU-EXIST';
+  ctx.inpEditWooProductId.text = '4200';
+  ctx.inpEditErpItem.text = 'ERP-EXIST';
+  failNextRequest = 'request_link_verification';
   const callsBefore = actionCalls.length;
-  await CatalogMapping.run('request_creation');
+  await CatalogMapping.run('request_link_verification');
   assert.strictEqual(store.catalog_selected_id, 100);
   assert(CatalogMapping.requestFeedbackText().includes('Submission failed: Stale mapping revision'));
   assert(alerts[alerts.length - 1].level === 'error');
   assert(actionCalls.length > callsBefore);
   // A validation failure is recorded too.
-  ctx.chkConfirmItemGroup.isChecked = false;
-  await CatalogMapping.run('request_creation');
-  assert(CatalogMapping.requestFeedbackText().includes('Not submitted: Still needed: confirmation of the ERPNext Item Group.'));
-  ctx.chkConfirmItemGroup.isChecked = true;
-  assert.strictEqual(CatalogMapping.issue('request_creation'), '');
-  await CatalogMapping.run('request_creation');
-  const creation = actionCalls.filter(c => c.action === 'request_creation').pop();
-  assert.deepStrictEqual(
-    { id: creation.ecommerce_id, rev: creation.expected_revision, sku: creation.product.sku, title: creation.product.public_title, price: creation.product.price },
-    { id: 100, rev: 1, sku: null, title: 'Dried Lion Mane — Lions Mane', price: '24' });
-  assert.strictEqual(creation.product.category, 'Gourmet Mushrooms');
-  assert(alerts[alerts.length - 1].msg.includes('Queued creation request r-1'));
-  assert(alerts[alerts.length - 1].msg.includes('Automatic processing creates the ERPNext and WooCommerce drafts'));
-  assert(CatalogMapping.requestFeedbackText().includes('Submitted: Queued creation request r-1'));
-  assert.strictEqual(store.catalog_selected_id, 100, 'selection kept after submission');
+  ctx.inpEditWooProductId.text = '';
+  await CatalogMapping.run('request_link_verification');
+  assert(CatalogMapping.requestFeedbackText().includes('Not submitted: '));
 
   // 13. While the request is open, activation and abandonment stay unavailable.
   readinessById[100] = { ...readinessById[100], stage: 'request_queued', can_request_creation: false, can_abandon: false,
@@ -596,7 +544,6 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(CatalogMapping.issue('abandon_draft').startsWith('Only a draft (or a disabled mapping) that never reached'));
   assert.strictEqual(CatalogMapping.issue('retry_request'), 'Only a failed or cancelled request can be retried.');
   assert.strictEqual(CatalogMapping.issue('cancel_request'), '');
-  assert(CatalogMapping.createChecklist().includes('A request is already in progress.'));
 
   // 13b. An uncertain request is reconciled automatically; once it stops, cancel needs review.
   readinessById[100] = { ...readinessById[100], stage: 'request_uncertain',
@@ -653,14 +600,6 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 100, 'selection kept after reload');
   assert.strictEqual(defaultIndex(), CatalogMapping.filteredMappings().findIndex(r => r.ecommerce_id === 100));
 
-  // 15c. Product weight: blank is optional; zero, negative, non-numeric and infinite are refused.
-  const weightRefused = (text) => { ctx.inpNewWeightOz.text = text; return CatalogMapping.createMissing().some(x => /weight/.test(x)); };
-  readinessById[100] = { ...readinessById[100], stage: 'local_draft', can_request_creation: true, latest_request: null };
-  await CatalogMapping.loadReadiness();
-  for (const ok of ['', '   ', '2', '0.5', '16']) assert.strictEqual(weightRefused(ok), false, `weight ${JSON.stringify(ok)}`);
-  for (const bad of ['0', '0.0', '-1', '-0.5', 'abc', '2oz', 'Infinity', 'NaN']) assert.strictEqual(weightRefused(bad), true, `weight ${JSON.stringify(bad)}`);
-  ctx.inpNewWeightOz.text = '2';
-
   // 16. Reviewed abandonment of an unlinked draft.
   readinessById[100] = { ...readinessById[100], stage: 'local_draft', can_abandon: true, latest_request: null, blockers: [] };
   await CatalogMapping.loadReadiness();
@@ -686,7 +625,6 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   readinessById[100] = { ...readinessById[100], can_request_creation: false, latest_request: { request_id: 'r-9', request_kind: 'create_new_product', status: 'claimed', attempt: 1, claimed_at: '2026-12-19T10:05:00Z' } };
   await CatalogMapping.loadReadiness();
   assert(CatalogMapping.requestFeedbackText().includes('Request status: Processing: create new product r-9'));
-  assert(CatalogMapping.createChecklist().includes('A request is already in progress.'));
 
   // 16c. A stale shutdown of a never-linked mapping is cleared with evidence, reason and confirmation.
   readinessById[100] = { ...readinessById[100], stage: 'disable_pending_local', can_reconcile_local_disable: true, can_abandon: false,
@@ -815,8 +753,6 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   ctx.inpEditErpItem.text = 'MP-CH-101';
   await CatalogMapping.run('request_link_verification');
   assert.strictEqual(alerts[alerts.length - 1].msg, 'These identities are already verified; nothing was changed or queued.');
-  // Creation declares the chosen visibility.
-  assert.strictEqual(CatalogMapping.productInput().catalog_visibility, 'hidden');
 
   // 20. Automatic processing (MushroomProcess 099): status, bounded auto-refresh, Item Group and visibility actions.
   const AUTO_ACTIVE = { component: 'catalog_requests', state: 'active', active: true,
@@ -935,9 +871,9 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     'chkConfirmPubRemoteReviewed', 'btnCatCancelVisibility', 'chkConfirmVisRemoteReviewed'];
   // The individual operations and their own reviews are Advanced Administration.
   const REVIEWS = ['inpCatReason', 'chkConfirmLiveImpact', 'txtCatAdvisories', 'chkAckAdvisories', 'chkConfirmVisibility',
-    'chkConfirmPublication', 'inpPubReason', 'chkConfirmItemGroup', 'chkConfirmSourceKeyWrite', 'txtCatalogStage',
+    'chkConfirmPublication', 'inpPubReason', 'chkConfirmSourceKeyWrite', 'txtCatalogStage',
     'txtCatalogWorkflow', 'txtCatalogState', 'txtAdvancedTitle', 'btnCatReenable'];
-  const ORDINARY = ['txtPublishTitle', 'inpPubPrice', 'selPubVisibility', 'selPubTax', 'btnPubSaveTax', 'btnPublishActivate',
+  const ORDINARY = ['txtPublishTitle', 'inpPubPrice', 'selPubVisibility', 'selPubTax', 'btnPublishActivate',
     'txtPubProgress', 'txtPubReadiness', 'chkCatAdminView'];
   // Make every exceptional control applicable to the selected mapping, so only the switch decides.
   await rowSelected(99);
@@ -1128,6 +1064,8 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   taxOptionState = { available: true, options: [{ value: 'cultivation_supply', label: 'Cultivation supplies' }, { value: 'new_kind', label: 'Added in ERPNext later' }] };
   itemGroupState = { available: true, groups: [{ name: 'Growing Kits', parent: 'Products' }], observed_at: '2026-12-23T09:00:00Z' };
   ctx.inpCatSearch.text = '';
+  ctx.selPubItem.selectedOptionValue = '';
+  ctx.selPubStrain.selectedOptionValue = '';
   await CatalogMapping.startNewProduct();
   assert.strictEqual(CatalogMapping.selectedId(), null);
   assert.deepStrictEqual(CatalogMapping.taxOptions().map(o => o.value), ['', 'cultivation_supply', 'new_kind'], 'choices come from ERPNext');
@@ -1199,7 +1137,8 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   await rowSelected(99);
   seen = visibleSet();
   for (const n of ['selPubItem', 'inpPubTitle', 'btnPubCancel']) assert(!seen.has(n), n);
-  for (const n of ['btnPubSaveTax', 'btnPubCheckAgain', 'chkPubAcknowledge', 'chkPubApprove']) assert(seen.has(n), n);
+  for (const n of ['btnPubCheckAgain', 'chkPubAcknowledge', 'chkPubApprove']) assert(seen.has(n), n);
+  assert(!seen.has('btnPubSaveTax'), 'nothing to save while the saved classification is chosen');
   evaluateAll();
   assert.strictEqual(CatalogMapping.savedClassification(), 'cultivation_supply');
   assert.strictEqual(CatalogMapping.saveClassificationIssue(), 'This classification is already saved.');
@@ -1226,6 +1165,7 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(actionCalls.some(c => c.action === 'recheck_publication' && c.ecommerce_id === 99));
   // Saving another classification names the review it replaces.
   ctx.selPubTax.selectedOptionValue = 'new_kind';
+  assert(visibleSet().has('btnPubSaveTax'));
   await CatalogMapping.saveClassification();
   assert.deepStrictEqual(actionCalls.filter(c => c.action === 'save_classification').pop().classification, { category: 'new_kind', expected_review: 'TAX-1' });
   // ERPNext unavailable, unclassified and unread are different states; nothing is preselected.
@@ -1235,6 +1175,80 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
     assert(CatalogMapping.classificationText().includes(word), word);
     assert.strictEqual(CatalogMapping.savedClassification(), '');
   }
+
+  // 23. Active channels come from configuration; history stays reachable; hidden selections cannot be acted on.
+  await CatalogMapping.setAdminView(false);
+  listMappings.push({ ecommerce_id: 19, item_id: 30, item_name: 'Legacy LC', provider: 'ecwid', site_key: 'legacy-store',
+    display_status: 'shared_pool_alias', lifecycle_state: 'active', revision: 1, links: {} });
+  await CatalogMapping.refresh(true);
+  ctx.selCatProviderFilter.selectedOptionValue = 'ACTIVE';
+  assert(!CatalogMapping.filteredMappings().some(r => r.ecommerce_id === 19));
+  assert.deepStrictEqual(CatalogMapping.channelOptions().map(o => o.label), ['Active channels', 'WooCommerce', 'Ecwid (history)', 'All channels']);
+  ctx.selCatProviderFilter.selectedOptionValue = 'ALL';
+  await rowSelected(19);
+  assert.strictEqual(CatalogMapping.selectedMapping().ecommerce_id, 19);
+  ctx.selCatProviderFilter.selectedOptionValue = 'ACTIVE';
+  assert.strictEqual(CatalogMapping.selectedMapping(), null, 'a channel that is not shown is not selected');
+  await CatalogMapping.channelChanged();
+  assert.strictEqual(store.catalog_selected_id, 0);
+  await rowSelected(62);
+  ctx.inpCatSearch.text = 'no such product';
+  assert(CatalogMapping.publishIssue().includes('hidden by the search or filters'));
+  assert(CatalogMapping.issue('activate').includes('hidden by the search or filters'));
+  ctx.inpCatSearch.text = '';
+  // Choosing inventory that has no listing never leaves the previous product's panel behind.
+  await CatalogMapping.switchView('unmapped');
+  assert.strictEqual(CatalogMapping.selectedMapping(), null);
+  assert.strictEqual(CatalogMapping.readiness(), null);
+  await CatalogMapping.switchView('mappings');
+
+  // 24. Typed values survive the status reloads that reset Appsmith inputs; a finished product forgets them.
+  await CatalogMapping.startNewProduct();
+  ctx.inpPubTitle.text = 'Blue Oyster LC';
+  ctx.inpPubPrice.text = '12.50';
+  ctx.chkPubApprove.isChecked = true;
+  await CatalogMapping.refresh(true);
+  ctx.inpPubTitle.text = '';
+  assert.strictEqual(CatalogMapping.publishDefault('title'), 'Blue Oyster LC');
+  assert.strictEqual(CatalogMapping.publishDefault('price'), '12.50');
+  assert.strictEqual(CatalogMapping.publishDefault('approve'), true);
+  ctx.inpPubTitle.text = 'Blue Oyster LC';
+  ctx.inpPubPrice.text = '';
+  await CatalogMapping.refresh(true);
+  assert.strictEqual(CatalogMapping.publishDefault('price'), '', 'a cleared field stays cleared');
+  // Every input is cleared at once and before the lists are read: a late reset would erase what was chosen.
+  const events = [], run = ctx.qCatalogAction.run;
+  resetHook = async name => {
+    events.push(`start ${name}`);
+    await Promise.resolve();
+    // As in the page, a reset empties the input before anything reads it again.
+    if (name.startsWith('inpPub') && ctx[name]) ctx[name].text = '';
+    if (name.startsWith('chkPub') && ctx[name]) ctx[name].isChecked = false;
+    events.push(`end ${name}`);
+  };
+  ctx.qCatalogAction.run = async (...args) => { events.push('query'); return run(...args); };
+  await CatalogMapping.startNewProduct();
+  resetHook = null;
+  ctx.qCatalogAction.run = run;
+  const resets = events.filter(e => e.startsWith('start ')).length;
+  assert(resets > 15 && events.slice(0, resets).every(e => e.startsWith('start ')), 'the resets run together');
+  assert(events.indexOf('query') >= 2 * resets, 'the form is cleared before the lists are read');
+  assert.strictEqual(CatalogMapping.publishDefault('title'), '');
+
+  // 25. A family variation is one submission of the same form.
+  const family = { family_key: 'gourmet-lc', title: 'Gourmet LC', state: 'approved', catalog_visibility: 'visible',
+    attributes: [{ key: 'strain', label: 'Strain' }], variations: [] };
+  ctx.ProductFamilies.families = () => [family];
+  ctx.selPubFamily.selectedOptionValue = 'gourmet-lc';
+  assert.deepStrictEqual(CatalogMapping.familyChoices().map(o => o.value), ['', 'gourmet-lc']);
+  assert.strictEqual(CatalogMapping.visibilityDefault(), 'visible');
+  assert(CatalogMapping.familyHint().includes('Adds a variation to Gourmet LC.'));
+  ctx.selPubItem.selectedOptionValue = '12';
+  ctx.selPubStrain.selectedOptionValue = '2';
+  const packet = CatalogMapping.publishPacket();
+  assert.deepStrictEqual([packet.family, packet.visibility], [{ family_key: 'gourmet-lc', values: {} }, 'visible']);
+  ctx.selPubStrain.selectedOptionValue = '';
+  assert(CatalogMapping.publishIssue().includes('strain'));
 
   console.log('CatalogMapping Appsmith smoke tests passed.');
 })().catch((error) => { console.error(error); process.exit(1); });

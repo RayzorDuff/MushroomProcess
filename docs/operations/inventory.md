@@ -41,14 +41,18 @@ When numbers differ, separate gross physical units, reserved/allocated units, pr
 A family is one store page with choices, such as strain or weight. Each choice is an ordinary catalog record with
 its own ERPNext Item, price, tax classification and stock. The family holds no stock.
 
-In **Inventory & Commerce Mapping**, turn on **Advanced Administration**, then **Product Families & Liquid Culture**.
+In **Inventory & Commerce Mapping**, turn on **Manage Product Families**. Changing families needs the
+administrator permission (`settings.write`).
 
-1. Enter the family key, title, descriptions, visibility and attributes, for example `Strain; Weight:lb`. Choose
-   **Save Family**, then **Approve Family**.
-2. For each combination you actually sell, select its saved catalog record, enter the values the record does not
-   already carry (for example `Weight=5`) and choose **Add Selected Product as Variation**. Combinations you do not
-   add are not offered.
-3. Publish each variation with **Publish & Activate Product**. The first one creates the family page.
+1. Enter the title, descriptions, visibility and attributes, for example `Strain; Weight:lb`. Choose **Save
+   Family**, then **Approve Family**. The family key is made from the first title and does not change.
+2. Add each combination you actually sell. **Add Variation** opens the product form with the family chosen:
+   choose the inventory, enter the price and **Publish & Activate Product**. The first one creates the family
+   page. Combinations you do not add are not offered.
+3. A listing that is already saved can join instead: select it, enter the values it does not already carry
+   (for example `Weight=5`) and choose **Add Selected Product as Variation**, then publish it.
+
+The culture specification fields appear when the selected product is a liquid culture or syringe.
 
 An approved variation without stock stays on the page as out of stock. **Retire Variation** disables it and keeps
 its history. Option names cannot change once a variation uses them.

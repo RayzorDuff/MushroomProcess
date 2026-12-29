@@ -17,7 +17,7 @@ if test "$(mp_psql -qAt -c "SELECT to_regclass('public.mp_commerce_inventory_ass
     'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$work/database.dump"
   test -s "$work/database.dump"
   sudo docker exec -i mushroomprocess-bridge-postgres pg_restore --list < "$work/database.dump" > "$work/database-contents.txt"
-  mp_psql < schema/pgsql/064_woo_inventory_assignment.sql
+  mp_psql < schema/pgsql/migrations/archive/v1.3.0/064_woo_inventory_assignment.sql
 else
   echo '064 table already exists; recording installed definitions before continuing.'
 fi

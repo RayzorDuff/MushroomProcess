@@ -24,11 +24,13 @@ class Repo:
         path.write_text(text)
 
     def register(self, name, kind, requires=(), *, companions=True, released=False):
-        folder = 'schema/pgsql/operations' if kind == 'operation' else 'schema/pgsql'
+        folder = {'operation': 'schema/pgsql/operations', 'migration': mm.ACTIVE}.get(kind, mm.BOOTSTRAP)
         path = f'{folder}/{name}.sql'
         self.put(path, f'-- {name}\n')
         entry = {'id': name, 'kind': kind, 'path': path, 'released': released,
                  'sha256': hashlib.sha256((self.root / path).read_bytes()).hexdigest()}
+        if kind in ('migration', 'operation'):
+            entry['release'] = '1.5.0'
         if requires:
             entry['requires'] = list(requires)
         if companions and kind in ('migration', 'operation'):
@@ -42,7 +44,13 @@ class Repo:
         return entry
 
     def data(self, **changes):
-        data = {'format': 1, 'deployment_baseline': '086_base', 'reserved_prefixes': ['087'],
+        self.put('schema/pgsql/base/001_schema.sql', '-- current base\n')
+        self.put('schema/pgsql/operations/release_checks/1.4.0.sql', "SELECT 'applied';\n")
+        data = {'format': 2, 'published_release': '1.4.0', 'target_release': '1.5.0',
+                'base': ['schema/pgsql/base/001_schema.sql'], 'reserved_prefixes': ['087'],
+                'releases': [{'version': '1.4.0', 'from': None, 'runnable': False, 'note': 'fixture start',
+                              'installed_check': 'schema/pgsql/operations/release_checks/1.4.0.sql'},
+                             {'version': '1.5.0', 'from': '1.4.0', 'runnable': True}],
                 'legacy_exceptions': self.exceptions, 'entries': self.entries}
         data.update(changes)
         return data
@@ -58,11 +66,11 @@ class Repo:
                                *args], check=True, capture_output=True, text=True).stdout
 
     def baseline(self):
-        self.register('001_tables', 'baseline')
-        self.register('051_first', 'baseline')
-        self.register('051_second', 'baseline')
+        self.register('001_tables', 'bootstrap')
+        self.register('051_first', 'bootstrap')
+        self.register('051_second', 'bootstrap')
         self.exceptions.append({'prefix': '051', 'ids': ['051_first', '051_second'], 'reason': 'legacy pair'})
-        self.register('086_base', 'baseline')
+        self.register('086_base', 'bootstrap')
         self.register('088_upgrade', 'migration', ['086_base'], released=True)
         self.register('089_root', 'migration', ['088_upgrade'], released=True)
         self.register('089_grants', 'operation', ['089_root'], released=True)
@@ -90,16 +98,17 @@ class RegistryValidation(unittest.TestCase):
         self.assertEqual(self.repo.errors(), [])
         data = self.repo.data()
         self.assertEqual(mm.plan(data, 'deploy'), [
-            '088_upgrade|088_upgrade.sql|migration|086_base',
-            '089_root|089_root.sql|migration|088_upgrade',
+            '088_upgrade|migrations/088_upgrade.sql|migration|086_base',
+            '089_root|migrations/089_root.sql|migration|088_upgrade',
             '089_grants|operations/089_grants.sql|operation|089_root',
-            '094_latest|094_latest.sql|migration|086_base'])
+            '094_latest|migrations/094_latest.sql|migration|086_base'])
         self.assertEqual(mm.plan(data, 'deploy'), mm.plan(json.loads(json.dumps(data)), 'deploy'))
-        rebuild = mm.plan(data, 'rebuild')
-        self.assertNotIn('schema/pgsql/100_load.sql', rebuild)
-        self.assertNotIn('schema/pgsql/operations/089_grants.sql', rebuild)
-        self.assertEqual(rebuild[:3], ['schema/pgsql/001_tables.sql', 'schema/pgsql/051_first.sql',
-                                       'schema/pgsql/051_second.sql'])
+        self.assertEqual(mm.plan(data, 'rebuild'), ['schema/pgsql/base/001_schema.sql'])
+        replay = mm.plan(data, 'replay')
+        self.assertNotIn('schema/pgsql/history/bootstrap/100_load.sql', replay)
+        self.assertNotIn('schema/pgsql/operations/089_grants.sql', replay)
+        self.assertEqual(replay[:3], [f'schema/pgsql/history/bootstrap/{n}.sql'
+                                      for n in ('001_tables', '051_first', '051_second')])
         self.assertEqual(mm.plan(data, 'tests'), ['schema/pgsql/tests/088_upgrade.sql',
                                                   'schema/pgsql/tests/089_root.sql',
                                                   'schema/pgsql/tests/094_latest.sql'])
@@ -155,7 +164,7 @@ class RegistryValidation(unittest.TestCase):
         self.assertError('ambiguous order')
 
     def test_released_file_change_and_superseded_revision(self):
-        self.repo.put('schema/pgsql/094_latest.sql', '-- edited after release\n')
+        self.repo.put('schema/pgsql/migrations/094_latest.sql', '-- edited after release\n')
         self.assertError('released migration changed')
         entry = next(e for e in self.repo.entries if e['id'] == '094_latest')
         old = entry['sha256']
@@ -164,6 +173,86 @@ class RegistryValidation(unittest.TestCase):
         self.assertError('requires revision_note')
         entry['revision_note'] = 'reviewed revision recognized by its upgrade check'
         self.assertEqual(self.repo.errors(), [])
+
+
+class ReleaseTransitions(unittest.TestCase):
+    """Release hops, archive rotation and provenance."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Repo(tmp.name)
+        self.repo.baseline()
+        self.repo.write()
+
+    def load(self):
+        return mm.load(self.repo.root)
+
+    def test_rotation_then_sequential_hops(self):
+        before = {e['id']: (e['sha256'], e['path']) for e in self.load()['entries']}
+        self.assertEqual(mm.main(['--root', str(self.repo.root), 'rotate', '--next', '1.6.0']), 0)
+        data = self.load()
+        self.assertEqual(mm.validate(self.repo.root, data), [])
+        self.assertEqual((data['published_release'], data['target_release']), ('1.5.0', '1.6.0'))
+        for entry in data['entries']:
+            self.assertEqual(entry['sha256'], before[entry['id']][0])
+            if entry['kind'] == 'migration':
+                self.assertEqual(entry['path'], f"schema/pgsql/migrations/archive/v1.5.0/{entry['id']}.sql")
+        self.assertFalse(list((self.repo.root / mm.ACTIVE).glob('*.sql')))
+        # The new batch is empty: an explicit no-op transition, while older sources run the archive.
+        self.assertEqual(mm.plan(data, 'deploy', '1.5.0'), [])
+        self.assertEqual(mm.plan(data, 'hops', '1.4.0'), ['1.4.0|1.5.0|4', '1.5.0|1.6.0|0'])
+        # A later migration runs after the archived hop.
+        entry = self.repo.register('095_next', 'migration', ['094_latest'])
+        entry['release'] = '1.6.0'
+        data['entries'].insert(-2, entry)
+        self.assertEqual(mm.validate(self.repo.root, data), [])
+        self.assertEqual([line.split('|')[0] for line in mm.plan(data, 'deploy', '1.4.0')],
+                         ['088_upgrade', '089_root', '089_grants', '094_latest', '095_next'])
+        self.assertEqual([line.split('|')[0] for line in mm.plan(data, 'deploy')], ['095_next'])
+
+    def test_rotation_refuses_older_release_and_existing_archive(self):
+        self.assertEqual(mm.main(['--root', str(self.repo.root), 'rotate', '--next', '1.5.0']), 1)
+        (self.repo.root / mm.ARCHIVE / 'v1.5.0').mkdir(parents=True)
+        self.assertEqual(mm.main(['--root', str(self.repo.root), 'rotate', '--next', '1.6.0']), 1)
+
+    def test_tampered_or_misplaced_archive_is_refused(self):
+        mm.main(['--root', str(self.repo.root), 'rotate', '--next', '1.6.0'])
+        record = self.repo.root / mm.ARCHIVE / 'v1.5.0/transition.json'
+        record.write_text(record.read_text().replace('089_root', '089_other'))
+        errors = mm.validate(self.repo.root, self.load())
+        self.assertTrue(any('archived transition record differs' in e for e in errors), errors)
+
+    def test_unsupported_newer_and_current_sources_are_refused(self):
+        data = self.load()
+        for source, message in (('1.5.0', 'downgrades are refused'), ('2.0.0', 'downgrades are refused'),
+                                ('1.3.0', 'not a recorded published release'), ('main', 'Invalid release version')):
+            with self.assertRaisesRegex(mm.Invalid, message):
+                mm.plan(data, 'deploy', source)
+
+    def test_repository_support_floor_and_empty_hop(self):
+        data = mm.load(ROOT)
+        self.assertEqual(mm.plan(data, 'hops', '1.3.0')[0], '1.3.0|1.4.0|0')
+        self.assertEqual(mm.plan(data, 'deploy', '1.3.0'), mm.plan(data, 'deploy', '1.4.0'))
+        for source in ('1.1.0', '1.2.0'):
+            with self.assertRaisesRegex(mm.Invalid, 'Unsupported source release'):
+                mm.plan(data, 'deploy', source)
+
+    def test_relocated_released_bytes_match_published_tags(self):
+        data = mm.load(ROOT)
+        tagged = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '-q', '--verify', 'v1.4.0^{commit}'],
+                                capture_output=True)
+        if tagged.returncode:
+            self.skipTest('published tags are not available in this checkout')
+        listed = subprocess.run(['git', '-C', str(ROOT), 'ls-tree', '--name-only', 'v1.4.0', 'schema/pgsql/'],
+                                capture_output=True, text=True, check=True).stdout.split()
+        released = {name for name in listed if name.endswith('.sql')}
+        self.assertEqual(released, {e['origin_path'] for e in data['entries'] if e.get('origin_path') in released})
+        for entry in data['entries']:
+            if entry.get('origin_path') in released:
+                original = subprocess.run(['git', '-C', str(ROOT), 'show', f"v1.4.0:{entry['origin_path']}"],
+                                          capture_output=True, check=True).stdout
+                self.assertEqual((ROOT / entry['path']).read_bytes(), original, entry['id'])
 
 
 class ConcurrentBranches(unittest.TestCase):
@@ -211,7 +300,7 @@ class ConcurrentBranches(unittest.TestCase):
         mine = json.loads((self.repo.root / mm.MANIFEST).read_text())
         merged['entries'].insert(-2, mine['entries'][-3])
         self.repo.put(mm.MANIFEST, json.dumps(merged))
-        self.repo.git('checkout', '-q', 'main', '--', 'schema/pgsql/095_heat_treatment.sql',
+        self.repo.git('checkout', '-q', 'main', '--', 'schema/pgsql/migrations/095_heat_treatment.sql',
                       'schema/pgsql/operations/upgrade_checks/095_heat_treatment.sql',
                       'schema/pgsql/tests/095_heat_treatment.sql')
         errors = mm.validate(self.repo.root, merged)
@@ -231,7 +320,7 @@ class ConcurrentBranches(unittest.TestCase):
         edited['entries'][4]['sha256'] = '0' * 64
         self.assertTrue(any('file changed from the base branch' in e for e in mm.compare_base(base, edited)))
         lower = json.loads(json.dumps(data))
-        lower['entries'].insert(4, {'id': '090_late', 'kind': 'migration', 'path': 'schema/pgsql/090_late.sql',
+        lower['entries'].insert(4, {'id': '090_late', 'kind': 'migration', 'path': 'schema/pgsql/migrations/090_late.sql', 'release': '1.5.0',
                                     'sha256': '0' * 64, 'requires': ['086_base']})
         self.assertTrue(any('sorts before base migration' in e for e in mm.compare_base(base, lower)))
 

@@ -1,10 +1,10 @@
 {
   "scope": "review inventory; not an executable migration selection or deployed-state assertion",
-  "source_revision": "a914b993861b073e5f39e88c9dc6d92ea31af90e",
+  "source_revision": "e9899e6142bfe1aee47d239de2e3881e4cbfe6d4",
   "production_discovered": false,
   "migrations": [
     {
-      "path": "schema/pgsql/051_erp_commerce_catalog.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/051_erp_commerce_catalog.sql",
       "sha256": "21b7192b6d815c816bc1f4f0979048ce8efca829c2d10b8b54dd5375d3fa4f42",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -12,7 +12,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/052_commerce_order_ledger.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/052_commerce_order_ledger.sql",
       "sha256": "2126930a250955832f31814378e3916130822a6b4f260df3bac9e1e1807f9063",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -27,13 +27,13 @@
       ]
     },
     {
-      "path": "schema/pgsql/053_preserve_product_spawn_timezone.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/053_preserve_product_spawn_timezone.sql",
       "sha256": "e936cc4fe28b156dcae2b081491e207190d5294aa4ea938dfab64f3a2dd55abc",
       "owns_transaction": true,
       "objects_to_reconcile": []
     },
     {
-      "path": "schema/pgsql/054_commerce_operational_bridge.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/054_commerce_operational_bridge.sql",
       "sha256": "4222b4547e4c361cc24d5ada3a6e7cb9ebe544ae06509ed0b70dc24536c06f65",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -48,7 +48,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/055_commerce_atomic_shipment.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/055_commerce_atomic_shipment.sql",
       "sha256": "e70da3b3c0a54260f2d0797c22421a43ac4c71d759a389b076e2efe1f33f7fb7",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -56,7 +56,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/056_commerce_pack_dispatch.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/056_commerce_pack_dispatch.sql",
       "sha256": "1c75a0b910d6ac8778567eaf153c681e33faeb1bb83af17f90036c42c8a78083",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -72,7 +72,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/057_commerce_lot_dispatch.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/057_commerce_lot_dispatch.sql",
       "sha256": "998b2946b1b2f43eb947f39771dbd03d14723612ce340c450933b76597e252b3",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -93,7 +93,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/058_ecwid_shared_inventory.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/058_ecwid_shared_inventory.sql",
       "sha256": "8f9ce220f6b317768d24b21330740e138b5b5a319c62145fbc8d6689f27470a8",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -119,7 +119,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/059_commerce_shared_pool_fulfillment.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/059_commerce_shared_pool_fulfillment.sql",
       "sha256": "afa9aa50021607a216922d766ad40cdfb6d64956650f2f09bbceaa0bddf7d265",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -132,7 +132,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/060_fulfillment_allocation.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/060_fulfillment_allocation.sql",
       "sha256": "40860586ddaf23d2c427b72433a9578119f99b26b3ca750dbf4cfdde0cee603b",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -150,7 +150,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/061_commerce_cash_receipts.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/061_commerce_cash_receipts.sql",
       "sha256": "60a7b42c09c72fb697456ea9f39ff57bb734e2939698d6535418bb84cb6a0a29",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -163,7 +163,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/062_product_id_collision.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/062_product_id_collision.sql",
       "sha256": "47209e81ae9aaa1384f8a5ba201335cbc2ce9f7a4ec415308c2ac94da914a8f4",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -172,7 +172,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/063_fulfillment_search_performance.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/063_fulfillment_search_performance.sql",
       "sha256": "1154f70125722951184f0fd6290d760208223cb60b555508aa9d2c426d64016c",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -181,7 +181,7 @@
       ]
     },
     {
-      "path": "schema/pgsql/064_woo_inventory_assignment.sql",
+      "path": "schema/pgsql/migrations/archive/v1.3.0/064_woo_inventory_assignment.sql",
       "sha256": "973dad56c6f06de7d72a1b1051bd64396eb09eeecf32cf1a20ce3bf3a3598e18",
       "owns_transaction": true,
       "objects_to_reconcile": [
@@ -248,8 +248,8 @@
   ],
   "artifact": {
     "path": "appsmith/MushroomProcess.json",
-    "sha256": "6f674d47909e676fd462c2ceafa82503d387e1279d14648b9808e8068e4fe975",
-    "source_revision": "a914b993861b073e5f39e88c9dc6d92ea31af90e",
+    "sha256": "12dbe45c1e338ce609d834f498aa17ced542519df8ef5f01c0e2bff2ea729191",
+    "source_revision": "e9899e6142bfe1aee47d239de2e3881e4cbfe6d4",
     "release_metadata_note": "2026.12 repairs Products published/unpublished navigation dynamic registration only; accepted runtime source remains source_revision. Targeted import/navigation acceptance required before optional runtime adoption."
   }
 }

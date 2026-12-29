@@ -68,13 +68,13 @@ treatment, and the current Woo order revision. The regular assignment search
 uses the same confirmed reservation state as a paid order. Partial assignment,
 box preparation and physical handover continue through their existing actions.
 
-For isolated installation, apply `schema/pgsql/071_woo_zero_balance.sql` after
+For isolated installation, apply `schema/pgsql/migrations/071_woo_zero_balance.sql` after
 the existing commerce and inventory assignment migrations. As the schema owner,
 run the following against the same isolated MP database. Supply the existing
 reviewed RootedOps commerce worker role as `WORKER_ROLE`.
 
 ```bash
-psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/071_woo_zero_balance.sql
+psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/071_woo_zero_balance.sql
 psql -X -v ON_ERROR_STOP=1 -v worker_role="$WORKER_ROLE" -f schema/pgsql/operations/071_zero_balance_grants.sql
 ```
 
@@ -235,7 +235,7 @@ Back up its DB, Appsmith export, n8n workflow and daemon env first. Keep carrier
 printing and dispatch workers disabled until the independent gates below pass.
 
 ```sh
-psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/066_shipment_preparation.sql
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/066_shipment_preparation.sql
 psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -v operator_role=STAGING_APPSMITH_ROLE -v worker_role=STAGING_SHIPPING_WORKER_ROLE \
   -v daemon_role=STAGING_PRINT_ROLE -f schema/pgsql/operations/066_shipping_grants.sql
@@ -309,7 +309,7 @@ backup="mushroomprocess-before-068-$(date -u +%Y%m%dT%H%M%SZ).dump"
 umask 077
 docker exec mushroomprocess-bridge-postgres pg_dump -Fc -U mushroomprocess_bridge -d mushroomprocess_bridge > "$backup"
 docker exec -i mushroomprocess-bridge-postgres pg_restore --list < "$backup" >/dev/null
-docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/068_shipment_operations.sql
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/migrations/068_shipment_operations.sql
 docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < "$ops/066_shipping_verify.sql"
 ```
 
@@ -335,7 +335,7 @@ umask 077
 backup="mushroomprocess-before-069-$(date -u +%Y%m%dT%H%M%SZ).dump"
 docker exec mushroomprocess-bridge-postgres pg_dump -Fc -U mushroomprocess_bridge -d mushroomprocess_bridge > "$backup"
 docker exec -i mushroomprocess-bridge-postgres pg_restore --list < "$backup" >/dev/null
-docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/069_shipping_zip_and_print_target.sql
+docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/migrations/069_shipping_zip_and_print_target.sql
 docker exec -i mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge < schema/pgsql/operations/066_shipping_verify_roles.sql
 docker exec mushroomprocess-bridge-postgres psql -X -v ON_ERROR_STOP=1 -U mushroomprocess_bridge -d mushroomprocess_bridge -c "SELECT print_target, count(*) FROM public.vc_print_queue WHERE source_kind = 'shipping' GROUP BY print_target"
 ```
@@ -625,7 +625,7 @@ USPS approved Shipping Suite 0 on December 9 with a quota of 100 label API calls
 After installing migrations 066–068, apply migration 072 in isolated staging and enable the TEM capability as the database owner:
 
 ```sh
-psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/072_usps_carrier_provenance.sql
+psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/072_usps_carrier_provenance.sql
 psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "INSERT INTO public.mp_shipping_carrier_config (singleton,enabled,environment) VALUES (true,true,'tem') ON CONFLICT (singleton) DO UPDATE SET enabled=true,environment='tem',heartbeat_at=NULL,production_box_id=NULL"
 python3 -m pip install 'psycopg[binary]>=3.2,<4'
 # Inject MP_SHIPPING_DATABASE_URL for the restricted worker role, and a private
@@ -733,7 +733,7 @@ available date. Cancellation and changes use a fresh inquiry ETag as `If-Match`.
 
 1. Use an isolated, disposable commerce database with external dispatch,
    accounting, and print writers disabled. Apply the accepted 066, 067, 068 and 072 carrier provenance
-   migrations, then `schema/pgsql/073_usps_pickups.sql`. Apply
+   migrations, then `schema/pgsql/migrations/073_usps_pickups.sql`. Apply
    `schema/pgsql/operations/073_pickup_provision.sql` after the existing shipping
    roles are provisioned. Bind a restricted operator login to the Appsmith
    shipping datasource and a separate restricted worker login to
@@ -821,14 +821,19 @@ and for a draft that is already linked to ERPNext and WooCommerce.
 1. Choose the inventory. For a new product, select a row in **Inventory Not in the Store** and choose **Start
    New Product from Selected Inventory**, or choose **New Product** and pick the inventory item. For an
    existing product, select its row in **Products**.
-2. For a new product, enter the title, ERPNext Item Group and descriptions. A blank line starts a new
+2. For another option of an existing product page, choose its **Product Family** and enter the variation values
+   that the inventory does not already carry. See [product families](inventory.md#product-families-variable-products).
+3. For a new product, enter the title, ERPNext Item Group and descriptions. A blank line starts a new
    paragraph. ERPNext keeps this content; later changes are made there. Optionally choose WooCommerce categories
    and enter a search title and search description for search engines. Without a category WooCommerce shows the
    product as *Uncategorized*.
-3. Enter the price, storefront visibility and tax classification.
-4. Check the approval of the title and description. If the page lists points under *To decide*, read
-   them and accept them, or correct their cause.
-5. Choose **Publish & Activate Product**. If something is missing, the text below the button names it.
+4. Enter the price, storefront visibility and tax classification. A family decides the visibility of its variations.
+5. Check **I approve creation of this product and confirm it is eligible for sale**. If the page lists points
+   under *To decide*, read them and accept them, or correct their cause.
+6. Choose **Publish & Activate Product**. If something is missing, the text below the button names it.
+
+What you typed is kept while the page refreshes and after a refused submission. The lists from ERPNext and
+WooCommerce are read again when the form opens and they are missing or out of date.
 
 *Accepted* means that the request was stored. Automatic processing then works through six steps, and
 the page refreshes while it runs. Only the last step, *Available to customers*, means that customers can buy
@@ -845,8 +850,12 @@ the product: it is active, published and has stock that was read back from WooCo
 A product can be created before there is stock. Check **Include items without stock** to list such inventory. This
 changes no physical inventory.
 
+The **Channel** filter starts with **Active channels**, the channels named in the `commerce.active_channels`
+setting. Choose **All channels** to see history, for example of a retired store. A product that the search or
+filters hide cannot be acted on until it is shown again.
+
 The product table shows one status: *Preparing product*, *Publishing*, *Available* with the stock, *Published – out of
-stock*, *Decision needed*, *Needs attention*, *Draft*, *Paused* or *Disabled*. Identifiers, synchronization columns and
+stock* (WooCommerce confirmed zero), *Published – stock not yet verified*, *Decision needed*, *Needs attention*, *Draft*, *Paused* or *Disabled*. Identifiers, synchronization columns and
 the readiness details are in Advanced Administration.
 
 Submitting twice does not create a second product. An existing draft for the same inventory is reused;
@@ -859,6 +868,13 @@ price, classification and publication. **Check WooCommerce Again** appears when 
 publication stopped. It reads the product and writes nothing that is already correct. Your own
 publication then continues from there. *Last verified* is the last state
 that matched; *Latest check* is what WooCommerce showed most recently, with the difference.
+
+*Needs attention* with *WooCommerce content differs* means that a stock run saw texts other than the verified
+ones. It names the fields, for example *parent title* or *variation description*. Correct them in WooCommerce,
+or publish again from ERPNext; the next stock run clears the notice when the texts match. The texts compared
+against are the ones read by the last successful **Publish** or **Check Editorial Content**. A product verified
+before migration 117 records them on its first stock run instead, so run **Check Editorial Content** on each
+such family variation after the upgrade: it compares the parent and variation with ERPNext.
 
 WooCommerce removes some markup from descriptions when it saves them. The page reports this and treats
 the content as equal when the text, links, images and formatting are the same.
@@ -882,7 +898,7 @@ A classification is not a tax exemption. The last line says whether checkout enf
 
 Check **Advanced Administration** (beside the view buttons) to show the individual operations below the
 ordinary section. The choice is remembered. Use them for troubleshooting, reconciliation and
-exceptions: editing or linking a draft, separate creation, visibility, publication and activation,
+exceptions: editing or linking a draft, visibility, publication and activation,
 pausing, disabling or re-enabling a mapping, cancelling or retrying a request, clearing a stale
 shutdown, and the raw history in **Synchronization & Activity**. The sections below describe them.
 
@@ -913,7 +929,7 @@ sold in that stage. You can still start a product from such a row: the item and 
 taken over, and you choose what will be sold later. The lots are not changed, and the
 product is out of stock until matching inventory exists.
 
-#### Create a new product step by step (Advanced Administration)
+#### Work with a draft step by step (Advanced Administration)
 
 Use this only when the single action above does not fit.
 
@@ -955,29 +971,11 @@ prerequisites pass, and the missing items are shown as text beside each button g
    When a draft already covers the specification, select that draft instead. To
    create another deliberately, choose **Show Advanced**, check **Create another
    draft** and enter a reason.
-5. **Enter product information** under *Create New ERPNext + WooCommerce Products*:
-   public title (defaults to the ERP title, or item and strain), reviewed price (a
-   positive number with at most two decimals), currency (USD) and unit of measure (Nos).
-   Weight in ounces is optional; when entered it must be positive.
-   **Storefront Visibility (declared)** defaults to *Hidden*. The creation request
-   records this choice, with your name, as the mapping's intended visibility and
-   creates the product with it. If a visibility was already saved for the draft, the
-   request must use it.
-   **Choose the ERPNext Item Group** from the list. It lists ERPNext's leaf Item Groups,
-   refreshed automatically every 12 hours; the status line beside it shows when they
-   were last refreshed, marks the list *stale* after 24 hours, reports a failed refresh
-   and says when it is unavailable. The page preselects the group used by this mapping,
-   by other products of the same inventory item, or most often on the channel. Check
-   **I confirm this ERPNext Item Group**. If the group you need is missing (for example
-   it was just added in ERPNext) or the list is stale, choose **Refresh Lists**;
-   the list updates within about five minutes. MushroomProcess refuses a group that is
-   not in the latest list.
-6. Choose **Request New ERP + Woo Drafts**. MushroomProcess reserves the identities
-   below and queues one creation request. Repeating the request while it is open
-   queues nothing new. The *request status* line below the buttons keeps the result: a
-   validation problem (*Not submitted*), a refused submission with its error, or the
-   queued request's ID and attempt, followed by its live status and any error. The
-   selected mapping stays selected.
+5. **Create the products** with [Publish & Activate](#publish-and-activate-a-product); the selected draft is
+   used. There is one product form. Under Advanced Administration you can also enter a **SKU override** or an
+   **ERP Item override** before you submit.
+6. The *request status* line keeps the result of the creation request: queued, processing, uncertain, completed
+   or failed, with its error.
 7. **Wait for automatic processing.** Usually within a minute it creates the ERPNext
    Item, draft content and Item Price, and a draft WooCommerce product with the declared
    visibility, then reads both back. While a request is outstanding the page refreshes

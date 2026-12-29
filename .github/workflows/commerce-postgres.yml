@@ -96,7 +96,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/111_cash_deferral_shipping_methods.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/115_product_families.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/116_lc_package_to_order.sql
-          for m in 115_product_families 116_lc_package_to_order; do test "$(psql -X -At -v ON_ERROR_STOP=1 -f "schema/pgsql/operations/upgrade_checks/$m.sql")" = "applied"; done
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/117_mapping_stabilization.sql
+          for m in 115_product_families 116_lc_package_to_order 117_mapping_stabilization; do test "$(psql -X -At -v ON_ERROR_STOP=1 -f "schema/pgsql/operations/upgrade_checks/$m.sql")" = "applied"; done
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/114_cash_collection.sql
           python3 schema/pgsql/tests/114_cash_collection_concurrency.py
       - name: Validate #208 prepared lifecycle state reconciliation SQL queries
@@ -211,7 +212,7 @@ jobs:
       - name: Installed Ecwid prerequisites through 053, without Woo bridge migrations
         run: |
           set -euo pipefail
-          for file in schema/pgsql/0{[0-5][0-9],6[0-5]}_*.sql; do
+          for file in $(python3 scripts/migration_manifest.py plan replay | grep -E '/0([0-5][0-9]|6[0-5])_[^/]*$'); do
             case "$file" in *071*|*054*|*055*|*056*|*057*|*058*|*059*|*060*|*061*|*063*|*064*|*066*) continue ;; esac
             psql -X -v ON_ERROR_STOP=1 -f "$file"
           done
@@ -220,22 +221,22 @@ jobs:
           set -euo pipefail
           python3 scripts/ecwid_inventory_preview.py | psql -X -v ON_ERROR_STOP=1
           test "$(psql -XAtc "SELECT to_regclass('public.mp_inventory_058_backup') IS NULL")" = t
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/058_ecwid_shared_inventory.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/archive/v1.3.0/058_ecwid_shared_inventory.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/058_ecwid_shared_inventory.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/060_fulfillment_allocation.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/063_fulfillment_search_performance.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/archive/v1.3.0/060_fulfillment_allocation.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/archive/v1.3.0/063_fulfillment_search_performance.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/060_fulfillment_allocation.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/063_fulfillment_search_performance.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/063_fulfillment_search_performance.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/063_fulfillment_search_performance.sql
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/061_commerce_cash_receipts.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/archive/v1.3.0/063_fulfillment_search_performance.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/archive/v1.3.0/061_commerce_cash_receipts.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/061_commerce_cash_receipts.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/061_commerce_cash_receipts.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/063_fulfillment_search_performance.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/060_fulfillment_allocation.sql
           psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/058_ecwid_shared_inventory.sql
           test "$(psql -XAtc 'SELECT bool_and(pg_get_functiondef(name::regprocedure)=definition) FROM public.mp_inventory_058_backup')" = t
-          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/058_ecwid_shared_inventory.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/archive/v1.3.0/058_ecwid_shared_inventory.sql
       - run: python3 -m unittest discover -s scripts/tests -p 'test_ecwid_inventory*.py' -v
 
   woo-cash-compatibility:
@@ -262,7 +263,7 @@ jobs:
     - name: Native Woo cash schema and packing contract
       run: 'set -euo pipefail
 
-        for file in schema/pgsql/0*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$file";
+        for file in $(python3 scripts/migration_manifest.py plan replay | grep "/0[^/]*$"); do psql -X -v ON_ERROR_STOP=1 -f "$file";
         done
 
         psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/tests/061_commerce_cash_woo.sql

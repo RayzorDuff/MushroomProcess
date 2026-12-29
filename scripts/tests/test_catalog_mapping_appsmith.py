@@ -78,7 +78,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertIn({'key': 'isVisible'}, widgets['tblCatalogMappings']['dynamicPropertyPathList'])
         self.assertIn({'key': 'isDisabled'}, widgets['btnCatPreview']['dynamicPropertyPathList'])
         self.assertIn({'key': 'onClick'}, widgets['btnCatPreview']['dynamicPropertyPathList'])
-        self.assertIn({'key': 'sourceData'}, widgets['selEditItem']['dynamicPropertyPathList'])
+        self.assertIn({'key': 'sourceData'}, widgets['selPubItem']['dynamicPropertyPathList'])
         # Ensure zero stale ShippingOps / qShipping references leaked from cloned templates
         page_blob = json.dumps(page)
         self.assertNotIn('ShippingOps', page_blob)
@@ -100,10 +100,10 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
                 w['widgetName']: w
                 for w in page[state]['layouts'][0]['dsl']['children']
             }
-            item = widgets['selEditItem']
+            item = widgets['selPubItem']
             self.assertIn('value: ""', item['sourceData'])
             self.assertIn('String(x.id)', item['sourceData'])
-            self.assertIn('String(', item['defaultOptionValue'])
+            self.assertIn('publishDefault("item")', item['defaultOptionValue'])
 
             names = (
                 'tblCatalogMappings',
@@ -278,7 +278,6 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         for state in ('publishedPage', 'unpublishedPage'):
             w = self._widgets(state)
             calls = {
-                'btnCatRequestNew': 'run("request_creation")',
                 'btnCatRetryRequest': 'run("retry_request")',
                 'btnCatCancelRequest': 'run("cancel_request")',
                 'btnCatLinkExisting': 'run("request_link_verification")',
@@ -293,14 +292,12 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             # Prerequisites and stage are visible text, not only tooltips.
             self.assertIn('stageText()', w['txtCatalogStage']['text'])
             self.assertIn('workflowText()', w['txtCatalogWorkflow']['text'])
-            self.assertIn('createChecklist()', w['txtCatCreateStatus']['text'])
             self.assertIn('linkChecklist()', w['txtCatLinkStatus']['text'])
-            # The create section (with its own SKU override) precedes the separate link section.
-            self.assertLessEqual(w['btnCatRequestNew']['bottomRow'], w['txtCatLinkStatus']['topRow'])
+            # The optional identity overrides precede the separate link section.
+            self.assertLessEqual(w['inpNewSku']['bottomRow'], w['txtCatLinkStatus']['topRow'])
             self.assertLessEqual(w['txtCatLinkStatus']['bottomRow'], w['inpEditSku']['topRow'])
             self.assertIn('suggested_sku', w['inpNewSku']['placeholderText'])
-            self.assertIn('suggestedTitle()', w['inpNewTitle']['defaultText'])
-            options = json.loads(w['selEditStatus']['sourceData'])
+            options = json.loads(w['selPubStatus']['sourceData'])
             self.assertEqual(options[0], {'label': 'Choose what will be sold', 'value': 'CHOOSE'})
             self.assertEqual(options[1], {'label': 'Products only (no lots)', 'value': ''})
             self.assertTrue(all('lots + matching Products' in o['label'] for o in options[2:]))
@@ -321,23 +318,21 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertIn('fieldText(widget, fallback', js)
         for state in ('publishedPage', 'unpublishedPage'):
             w = self._widgets(state)
-            self.assertEqual(w['inpNewPrice']['inputType'], 'NUMBER')
-            self.assertEqual(w['inpNewWeightOz']['inputType'], 'NUMBER')
+            self.assertEqual(w['inpPubPrice']['inputType'], 'NUMBER')
+            self.assertEqual(w['inpPubWeight']['inputType'], 'NUMBER')
 
     def test_item_group_is_an_authoritative_confirmed_dropdown(self):
         for state in ('publishedPage', 'unpublishedPage'):
             w = self._widgets(state)
             self.assertNotIn('inpNewCategory', w)
-            sel = w['selNewItemGroup']
+            sel = w['selPubItemGroup']
             self.assertEqual(sel['type'], 'SELECT_WIDGET')
             self.assertIn('CatalogMapping.itemGroupOptions()', sel['sourceData'])
-            self.assertIn('CatalogMapping.suggestedItemGroup()', sel['defaultOptionValue'])
-            self.assertNotIn('selNewItemGroup', sel['defaultOptionValue'])
-            self.assertEqual(w['chkConfirmItemGroup']['type'], 'CHECKBOX_WIDGET')
+            self.assertNotIn('selPubItemGroup', sel['defaultOptionValue'])
             self.assertIn('itemGroupText()', w['txtCatItemGroups']['text'])
             self.assertNotIn('btnCatReloadItemGroups', w)
-            self.assertIn('requestItemGroupRefresh()', w['btnCatRefreshItemGroups']['onClick'])
-            self.assertIn('itemGroupRefreshIssue()', w['btnCatRefreshItemGroups']['isDisabled'])
+            self.assertIn('requestItemGroupRefresh()', w['btnPubRefreshLists']['onClick'])
+            self.assertIn('itemGroupRefreshIssue()', w['btnPubRefreshLists']['isDisabled'])
             self.assertIn('requestFeedbackText()', w['txtCatRequestFeedback']['text'])
             self.assertIn('run("reconcile_local_disable")', w['btnCatClearShutdown']['onClick'])
             self.assertIn('CatalogMapping.issue("reconcile_local_disable")', w['btnCatClearShutdown']['isDisabled'])
@@ -366,10 +361,6 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             self.assertIn('advisorySummary()', w['txtCatAdvisories']['text'])
             self.assertEqual(w['chkAckAdvisories']['type'], 'CHECKBOX_WIDGET')
             self.assertLessEqual(w['chkAckAdvisories']['bottomRow'], w['btnCatActivate']['topRow'])
-            # Creation declares the intended visibility; hidden unless already declared.
-            sel = w['selNewVisibility']
-            self.assertEqual([o['value'] for o in json.loads(sel['sourceData'])], ['visible', 'catalog', 'search', 'hidden'])
-            self.assertIn('"hidden"', sel['defaultOptionValue'])
             # The public page is disabled with the reason until publication; drafts get the preview.
             self.assertIn('publicPageIssue()', w['btnLinkWooPublic']['isDisabled'])
             self.assertIn('publicPageIssue()', w['btnLinkWooPublic']['tooltip'])
@@ -388,9 +379,27 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertIn('r.workflow.map(', js)
         self.assertIn("packet.acknowledged_warnings = chkAckAdvisories.isChecked", js)
         self.assertIn('packet.confirm_publication = Boolean(chkConfirmPublication.isChecked)', js)
-        self.assertIn("catalog_visibility: String(selNewVisibility.selectedOptionValue || '') || null", js)
         self.assertIn('result.unchanged', js)
 
+
+    def test_one_product_form_and_family_variations_in_the_standard_view(self):
+        removed = ('selEditItem', 'selEditStrain', 'selEditStatus', 'selEditRecipe', 'inpNewTitle', 'selNewItemGroup',
+                   'inpNewPrice', 'inpNewCurrency', 'inpNewUom', 'inpNewWeightOz', 'selNewVisibility', 'btnCatRequestNew',
+                   'chkConfirmItemGroup', 'btnCatRefreshItemGroups')
+        for state in ('publishedPage', 'unpublishedPage'):
+            w = self._widgets(state)
+            self.assertEqual([name for name in removed if name in w], [])
+            self.assertEqual([x['widgetName'] for x in w.values() if x.get('label') == 'Price (USD)'], ['inpPubPrice'])
+            for name in ('selPubFamily', 'inpPubValues', 'chkShowFamilies', 'btnFamilySave', 'btnFamilyNewVariation',
+                         'selCatProviderFilter'):
+                self.assertNotIn('adminView', str(w[name].get('isVisible')), name)
+            channel = w['selCatProviderFilter']
+            self.assertEqual(channel['defaultOptionValue'], 'ACTIVE')
+            self.assertIn('channelOptions()', channel['sourceData'])
+            self.assertNotIn('ecwid', json.dumps(channel).lower())
+            self.assertIn('selectUnmapped()', w['tblUnmappedSpecs']['onRowSelected'])
+            self.assertEqual(w['selLcCategory']['label'], 'Culture Category')
+            self.assertIn('lcApplicable()', w['inpLcSyringe']['isVisible'])
 
     def test_automatic_processing_status_and_controls(self):
         for state in ('publishedPage', 'unpublishedPage'):
@@ -428,7 +437,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
     # Reviews and confirmations of the individual operations stay beside those operations.
     ADVANCED_REVIEW_WIDGETS = (
         'inpCatReason', 'chkConfirmLiveImpact', 'txtCatAdvisories', 'chkAckAdvisories', 'chkConfirmVisibility',
-        'chkConfirmPublication', 'inpPubReason', 'chkConfirmItemGroup', 'chkConfirmSourceKeyWrite',
+        'chkConfirmPublication', 'inpPubReason', 'chkConfirmSourceKeyWrite',
         'txtCatalogStage', 'txtCatalogWorkflow', 'txtCatalogState',
     )
 
@@ -498,7 +507,7 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
             'txtCatLifecycleReason': ('lifecycle', ('btnCatActivate', 'btnCatPause', 'btnCatResume', 'btnCatDisable', 'btnCatReenable')),
             'txtCatShutdownReason': ('shutdown', ('btnCatClearShutdown',)),
             'txtCatDraftReason': ('draft', ('btnCatPreview', 'btnCatCreateDraft', 'btnCatUpdateDraft', 'btnCatAbandon')),
-            'txtCatRequestReason': ('request', ('btnCatRequestNew', 'btnCatRetryRequest', 'btnCatCancelRequest')),
+            'txtCatRequestReason': ('request', ('btnCatRetryRequest', 'btnCatCancelRequest')),
             'txtCatLinkReason': ('link', ('btnCatLinkExisting',)),
             'txtCatVisibilityReason': ('visibility', ('btnCatSaveVisibility', 'btnCatApplyVisibility', 'btnCatCancelVisibility')),
             'txtCatPublicationReason': ('publication', ('btnCatRequestPublication', 'btnCatEditorialCheck', 'btnCatCancelPublication')),

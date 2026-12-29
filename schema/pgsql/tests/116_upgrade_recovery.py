@@ -13,7 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / 'schema/pgsql'
-NEW = ('115_product_families', '116_lc_package_to_order')
+NEW = ('115_product_families', '116_lc_package_to_order', '117_mapping_stabilization')
 SOURCE, RESTORED = 'mp_upgrade_source', 'mp_upgrade_restored'
 # Columns that existed before the upgrade, compared row for row.
 PRESERVED = ('ecommerce', 'mp_commerce_orders', 'mp_commerce_reservations', 'mp_catalog_mappings', 'products',
@@ -53,7 +53,7 @@ def client(name):
 
 
 def plan():
-    out = run([sys.executable, str(ROOT / 'scripts/migration_manifest.py'), 'plan', 'rebuild'], 'postgres').stdout
+    out = run([sys.executable, str(ROOT / 'scripts/migration_manifest.py'), 'plan', 'replay'], 'postgres').stdout
     return [ROOT / line for line in out.split()]
 
 
@@ -151,7 +151,7 @@ def main():
     migrations = plan()
     baseline = [path for path in migrations if path.stem not in NEW]
     # Later migrations (114 onwards) may already be installed, so the baseline is everything else.
-    check('the manifest lists the two new migrations', [p.stem for p in migrations if p.stem in NEW] == list(NEW))
+    check('the manifest lists the new migrations', [p.stem for p in migrations if p.stem in NEW] == list(NEW))
     baseline = [path for path in migrations if path.stem not in NEW]
     for name in (SOURCE, RESTORED):
         run(['dropdb', '--if-exists', name], 'postgres')
@@ -164,7 +164,7 @@ def main():
         before, shape = fingerprint(SOURCE)
 
         for migration in NEW:
-            sql = (SCHEMA / f'{migration}.sql').read_text()
+            sql = (SCHEMA / f'migrations/{migration}.sql').read_text()
             check(f'{migration} is pending', state(SOURCE, migration) == 'pending')
             head, commit, tail = sql.rpartition('\nCOMMIT;')
             check(f'{migration} is one transaction', commit and '\nCOMMIT;' not in head)
@@ -174,11 +174,11 @@ def main():
             check(f'{migration} interrupted', lost.returncode != 0)
             check(f'{migration} left nothing behind', state(SOURCE, migration) == 'pending'
                   and fingerprint(SOURCE, shape)[0] == before)
-            psql(SOURCE, file=SCHEMA / f'{migration}.sql')
+            psql(SOURCE, file=SCHEMA / f'migrations/{migration}.sql')
             check(f'{migration} applied after the interruption', state(SOURCE, migration) == 'applied')
             check(f'{migration} kept existing mappings, orders and availability',
                   fingerprint(SOURCE, shape)[0] == before)
-            again = psql(SOURCE, file=SCHEMA / f'{migration}.sql', check=False)
+            again = psql(SOURCE, file=SCHEMA / f'migrations/{migration}.sql', check=False)
             check(f'{migration} refuses a second run without changing anything', again.returncode != 0
                   and state(SOURCE, migration) == 'applied' and fingerprint(SOURCE, shape)[0] == before)
 

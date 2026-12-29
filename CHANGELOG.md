@@ -4,7 +4,11 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Fix verified family variations reporting editorial drift after activation, and simplify **Inventory & Commerce Mapping**, with migration 117 (#198). The stock readback names the fields that really differ, confirmed zero stock is no longer shown as unverified, and a stopped verification says what did not hold. There is one product form; a product family and its variation are chosen in it and submitted once, and **Manage Product Families** is part of the standard view. Products of active channels are shown by default, from the `commerce.active_channels` setting. Typed values survive refreshes, and a hidden or stale selection cannot be acted on. Needs the matching RootedOps change; install the migration before the Appsmith export. See [Upgrading](docs/UPGRADING.md#mapping-stabilization-117). Not deployed.
+
 ## [1.5.0] - 2026-12-28
+
+- Separate the SQL layout by release (RootedOps #361). Clean installations load `schema/pgsql/base/`; upgrades run only the transitions after the installed release, with earlier batches archived unchanged. `deploy_latest_migrations.sh` gains `--from`, `--verify`, a source-release check, a database lock and required backup and maintenance references for applying. Upgrades are supported from 1.3.0 and 1.4.0.
 
 - Add [native Appsmith browser acceptance](e2e/appsmith/README.md) in CI (#151, #109): the committed export is imported into a disposable Appsmith CE, rebound to a disposable database and driven by a real browser, including a restored copy. Add an upgrade, interruption, restore and rollback-limit check for migrations 115 and 116.
 - Add configurable product families with migration 115 (#151, #198; RootedOps #238). A family declares its own attributes and only the combinations an operator enrols; each variation keeps its own ERPNext Item, price, tax classification and inventory mapping, and the parent is presentation only. **Inventory & Commerce Mapping** gains **Product Families & Liquid Culture** in Advanced Administration.
