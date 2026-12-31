@@ -160,7 +160,7 @@ def main():
     def git(*arguments):
         return docker('exec', SERVER, 'su', 'git', '-c', ' '.join(['git', *arguments]))
 
-    refs = lambda: git(f'--git-dir={REPOSITORY} for-each-ref "--format=%\\(refname:short\\)"').split()
+    refs = lambda: git(f'--git-dir={REPOSITORY} for-each-ref "--format=%(refname:short)"').split()
     report['refs_after_connect'] = refs()
     try:
         admin.call('POST', f'{base}/commit', body={'message': 'Initial application source'})
