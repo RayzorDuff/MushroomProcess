@@ -58,10 +58,13 @@ database or store rather than by its message, and start traces after sign-in. Ad
 journey module with `E2E_EXTRA` instead of copying the runner. Extract a shared package only when a second
 application actually adopts it.
 
+`run.sh` and `provision.py` take the application-specific parts from the variables listed at the top of
+`run.sh`. An extra journeys file may set `REPLACE_JOURNEYS = True` and define `setup(ctx)`; it receives `App`,
+`DB` and `TIMEOUT`, and may set `ctx.prepare_context`.
+
 To adopt it elsewhere (SignatureGate #58): check out this directory at a pinned revision in the other
-repository's workflow, as RootedOps does, and replace the parts in the third column. `provision.py` and
-`run.sh` still name this application's export and datasources, so a second adopter should first turn those
-into variables here instead of copying the files. Database reset is by creating a new database per pass;
+repository's workflow, as RootedOps does, and replace the parts in the third column. Point the variables at
+the other checkout instead of copying the files. Database reset is by creating a new database per pass;
 an application with a guarded reset of its own (SignatureGate's harness has one) keeps it in `E2E_BEFORE`.
 
 ## Appsmith behaviour the helpers account for

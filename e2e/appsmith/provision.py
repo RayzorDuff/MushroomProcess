@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set up a disposable Appsmith CE with the canonical MushroomProcess export (synthetic CI only).
+"""Set up a disposable Appsmith CE with an application export (synthetic CI only).
 
 Uses Appsmith's own REST API: first administrator, workspace, application import, datasource rebinding,
 publish, one invited operator and one uninvited outsider. Writes the identities to a private state file.
@@ -18,8 +18,17 @@ from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPORT = ROOT / 'appsmith/MushroomProcess.json'
-# The catalog datasource gets the restricted operator role; the others use the disposable database owner.
-POSTGRES = ('mushroomprocess-postgres', 'mushroomprocess-shipping', 'mushroomprocess-catalog')
+# Defaults are this repository's application; another application sets the variables. Datasources not named
+# here keep their unresolvable placeholder configuration.
+POSTGRES = tuple(os.environ.get('E2E_DATASOURCES',
+                 'mushroomprocess-postgres mushroomprocess-shipping mushroomprocess-catalog').split())
+# datasource=database_role entries rebound with E2E_CATALOG_PASSWORD; the others use the database owner.
+RESTRICTED = dict(item.split('=', 1) for item in os.environ.get(
+    'E2E_RESTRICTED_DATASOURCES', 'mushroomprocess-catalog=mp_e2e_catalog').split())
+# name[=email] of the users to create after the administrator, and which of them may open the application.
+USERS = dict((item.split('=', 1) + [f'e2e-{item}@example.com'])[:2]
+             for item in os.environ.get('E2E_USERS', 'operator manager outsider').split())
+INVITED = os.environ.get('E2E_INVITED', 'operator manager').split()
 
 
 class Client:
@@ -94,6 +103,7 @@ def main():
     parser.add_argument('--db-host', default='host.docker.internal', help='as seen from the Appsmith container')
     parser.add_argument('--db-port', type=int, default=5432)
     parser.add_argument('--state', type=Path, required=True)
+    parser.add_argument('--export', type=Path, default=EXPORT)
     args = parser.parse_args()
     if os.environ.get('GITHUB_ACTIONS') != 'true' or not args.origin.startswith('http://127.0.0.1:'):
         raise SystemExit('Disposable CI only')
@@ -105,24 +115,23 @@ def main():
                                                   'password': previous['admin']['password']}, raw=True)
         state = previous
     else:
-        state = {role: {'email': f'e2e-{role}@example.com', 'password': secrets.token_urlsafe(18)}
-                 for role in ('admin', 'operator', 'manager', 'outsider')}
+        state = {role: {'email': email, 'password': secrets.token_urlsafe(18)}
+                 for role, email in {'admin': 'e2e-admin@example.com', **USERS}.items()}
         admin = signup(args.origin, '/api/v1/users/super', state['admin']['email'], state['admin']['password'],
                        'E2E Admin')
     workspace = admin.call('POST', '/api/v1/workspaces', body={'name': f'e2e-{args.database}'})['id']
 
     boundary = 'e2e' + secrets.token_hex(16)
-    content = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="MushroomProcess.json"\r\n'
-               'Content-Type: application/json\r\n\r\n').encode() + EXPORT.read_bytes() + f'\r\n--{boundary}--\r\n'.encode()
+    content = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{args.export.name}"\r\n'
+               'Content-Type: application/json\r\n\r\n').encode() + args.export.read_bytes() + f'\r\n--{boundary}--\r\n'.encode()
     imported = admin.call('POST', f'/api/v1/applications/import/{workspace}', data=content,
                           content_type=f'multipart/form-data; boundary={boundary}')
     application = imported['application']['id']
 
     found = {d['name']: d for d in admin.call('GET', f'/api/v1/datasources?workspaceId={workspace}')}
     owner = (os.environ['PGUSER'], os.environ['PGPASSWORD'])
-    restricted = ('mp_e2e_catalog', os.environ['E2E_CATALOG_PASSWORD'])
     for name in POSTGRES:
-        credentials = restricted if name == 'mushroomprocess-catalog' else owner
+        credentials = (RESTRICTED[name], os.environ['E2E_CATALOG_PASSWORD']) if name in RESTRICTED else owner
         draft = storage(found[name], workspace, postgres(args, *credentials))
         # Save first: an imported datasource has a record without a configuration, which the test refuses.
         # Appsmith now and then answers a save just after an import with an empty 200; ask again.
@@ -146,10 +155,10 @@ def main():
     else:
         groups = admin.call('GET', f'/api/v1/workspaces/{workspace}/permissionGroups')
     viewer = next(g['id'] for g in groups if g['name'].startswith('App Viewer'))
-    admin.call('POST', '/api/v1/users/invite', body={'usernames': [state['operator']['email'], state['manager']['email']],
+    admin.call('POST', '/api/v1/users/invite', body={'usernames': [state[role]['email'] for role in INVITED],
                                                      'permissionGroupId': viewer})
     if not previous:
-        for role in ('operator', 'manager', 'outsider'):
+        for role in USERS:
             signup(args.origin, '/api/v1/users', state[role]['email'], state[role]['password'], f'E2E {role}')
     state.update(application=application, workspace=workspace, database=args.database,
                  pages={p['name']: p['id'] for p in pages}, rebound=sorted(POSTGRES))
