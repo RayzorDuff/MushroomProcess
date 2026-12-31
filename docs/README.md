@@ -22,6 +22,8 @@ Choose a task. These guides describe the committed application; archived rollout
 - [Labels and printing](operations/printing.md)
 - [Application and workflow maintenance](operations/application-maintenance.md)
 
+Proposed, not implemented: [native Appsmith Git source](engineering/specifications/appsmith-git-source.md) (#219).
+
 ## Understand and develop
 
 [Architecture](ARCHITECTURE.md) explains system ownership. [SPEC](SPEC.md) indexes maintained database, production, reporting and commerce contracts. [Development](DEVELOPMENT.md), [Contributing](../CONTRIBUTING.md) and [AGENTS](../AGENTS.md) define change and release rules.
