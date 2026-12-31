@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Qualify in-place Appsmith Git connection in isolation (#219): identities are preserved; Pull publishes immediately; six actions sharing one sync ID lose `qPackageLots` on Pull and must be fixed before connecting an installed application. No repository created, nothing deployed.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
