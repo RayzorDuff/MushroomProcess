@@ -425,12 +425,15 @@ class Context:
         self.open = []
         self.journey = ''
         self.baseline_variations = self.baseline_shipped = 0
+        self.prepare_context = None  # an application may register request handling per browser context
 
     def app(self, role):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 1000})
         page = context.new_page()
         page.set_default_timeout(TIMEOUT)
         errors = []
+        if self.prepare_context:
+            self.prepare_context(context)
         if role:
             page.goto(self.origin + '/user/login')
             page.locator('input[name="username"]').fill(self.state[role]['email'])
@@ -472,9 +475,12 @@ def main():
     if not args.origin.startswith('http://127.0.0.1:'):
         raise SystemExit('Disposable CI only')
     journeys = dict(JOURNEYS)
+    namespace = {'__name__': 'extra_journeys', '__file__': str(args.extra), 'App': App, 'DB': DB, 'TIMEOUT': TIMEOUT}
     if args.extra:
-        namespace = {'__name__': 'extra_journeys'}
         exec(compile(args.extra.read_text(), str(args.extra), 'exec'), namespace)
+        # Another application replaces the journeys above; this application's own additions extend them.
+        if namespace.get('REPLACE_JOURNEYS'):
+            journeys = dict(namespace['JOURNEYS'])
         journeys.update(namespace['JOURNEYS'])
     selected = args.only or [name for name in journeys if name not in ON_REQUEST]
     unknown = sorted(set(selected) - set(journeys))
@@ -490,8 +496,11 @@ def main():
         browser = playwright.chromium.launch(args=['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])
         report['browser'] = browser.version
         ctx = Context(browser, state, args.origin, args.out)
-        ctx.baseline_variations = ctx.db.one('SELECT count(*) FROM public.mp_product_family_variations')
-        ctx.baseline_shipped = ctx.db.one('SELECT count(*) FROM public.mp_commerce_shipped_products')
+        if 'setup' in namespace:
+            namespace['setup'](ctx)
+        else:
+            ctx.baseline_variations = ctx.db.one('SELECT count(*) FROM public.mp_product_family_variations')
+            ctx.baseline_shipped = ctx.db.one('SELECT count(*) FROM public.mp_commerce_shipped_products')
         for name in selected:
             ctx.journey, started, problem = name, time.monotonic(), None
             try:
