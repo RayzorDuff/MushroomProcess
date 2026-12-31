@@ -160,7 +160,17 @@ def main():
     def git(*arguments):
         return docker('exec', SERVER, 'su', 'git', '-c', ' '.join(['git', *arguments]))
 
-    git(f'clone -q {REPOSITORY} /tmp/clone')
+    refs = lambda: git(f'--git-dir={REPOSITORY} for-each-ref "--format=%\\(refname:short\\)"').split()
+    report['refs_after_connect'] = refs()
+    try:
+        admin.call('POST', f'{base}/commit', body={'message': 'Initial application source'})
+        report['explicit_commit'] = 'accepted'
+    except SystemExit as error:  # nothing left to commit when connect already pushed
+        report['explicit_commit'] = str(error)[:300]
+    branches = refs()
+    check('the application source is pushed to a branch', branches, report['explicit_commit'])
+    print(f'BRANCHES={branches} COMMIT={report["explicit_commit"]}', flush=True)
+    git(f'clone -q --branch {branches[0]} {REPOSITORY} /tmp/clone')
     docker('cp', f'{SERVER}:/tmp/clone', str(clone))
     files = [p for p in clone.rglob('*') if p.is_file() and '.git' not in p.parts]
     content = b''.join(p.read_bytes() for p in files)
