@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from provision import Client  # noqa: E402
@@ -81,6 +82,12 @@ def opened_paths(application):
                                   'renders_widgets': page.locator('.t--widget-textwidget, .t--widget-tablewidgetv2').count() > 0}
         browser.close()
     return report_paths
+
+
+def without_branch(link):
+    parts = urlsplit(link['resolved'])
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if k != 'branch'])
+    return dict(link, resolved=urlunsplit(parts._replace(query=query)))
 
 
 def snapshot(admin, application, workspace):
@@ -190,15 +197,19 @@ def main():
     git('-C /tmp/clone push -q origin HEAD')
     admin.call('GET', f'{base}/pull')
     check('pull brings the repository change into the editor', MARKER in edit_bodies(admin, application), target)
-    check('pull alone does not publish', MARKER not in published_bodies(admin, application))
+    # Appsmith CE 2.4.2 publishes as part of Pull: there is no separate review step before users see it.
+    check('pull also publishes (no separate Deploy)', MARKER in published_bodies(admin, application))
     admin.call('POST', f'/api/v1/applications/publish/{application}', body={})
-    check('publish (Deploy) serves the change', MARKER in published_bodies(admin, application))
+    check('publish afterwards still serves the change', MARKER in published_bodies(admin, application))
 
     after = snapshot(admin, application, workspace)
     compare('after pull and publish', before, after)
     after_paths = opened_paths(after)
     report['after'] = {'links': after_paths}
-    check('saved and printed link forms resolve as before', after_paths == before_paths, [before_paths, after_paths])
+    # A Git-connected application adds its branch to the address; everything else must be unchanged.
+    check('saved and printed link forms resolve as before (apart from the added branch parameter)',
+          {k: without_branch(v) for k, v in after_paths.items()} == {k: without_branch(v) for k, v in before_paths.items()},
+          [before_paths, after_paths])
 
 
 if __name__ == '__main__':
