@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Stage the design for organization packaging profiles and lineage identifiers (#89) and for image attachments (#13), in [packaging profiles](docs/engineering/specifications/packaging-profiles.md) and [image attachments](docs/engineering/specifications/image-attachments.md). Both are proposed, not implemented: no migration, schema change, storage or interface ships with them. They settle the questions those issues left open, fix the contracts an implementation must meet and write the tests it must pass. Packaging profiles keep `products.product_id` canonical and add a public identifier as an immutable alias, because the resolver, the resolver workflow, the scanner and the print daemon all key on the existing prefix; the public resolver route and its response contract are unchanged. Image attachments keep bytes behind a named storage interface with the contract in PostgreSQL, anchor an image to the event it documents, strip EXIF at the storage boundary, redact rather than delete, and derive no decision from image content. Both carry operator gates that must be answered before implementation.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
