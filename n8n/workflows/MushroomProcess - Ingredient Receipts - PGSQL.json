@@ -427,6 +427,9 @@
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate",
-    "executionTimeout": 180
+    "executionTimeout": 180,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
   }
 }
