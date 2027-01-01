@@ -1239,6 +1239,21 @@
       "release": "1.5.0"
     },
     {
+      "id": "125_material_transformations",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/125_material_transformations.sql",
+      "sha256": "a2f4a8df4afa4fee116cf450563e1ef037548988cc8df66505b018714dbcd3a5",
+      "released": false,
+      "requires": [
+        "036_reporting_lifecycle",
+        "042_product_return_to_lot",
+        "050_extraction_batch_phase_1",
+        "051_extraction_batch_provenance",
+        "110_lifecycle_state_reconciliation"
+      ],
+      "release": "1.5.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",
