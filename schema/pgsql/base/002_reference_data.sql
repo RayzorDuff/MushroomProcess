@@ -1488,6 +1488,12 @@ $function$
 
 
 --
+-- Data for Name: mp_delivery_photos; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_ecwid_inventory_publications; Type: TABLE DATA; Schema: public; Owner: -
 --
 

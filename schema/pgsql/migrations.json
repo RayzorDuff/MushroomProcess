@@ -1339,6 +1339,18 @@
       "release": "1.6.0"
     },
     {
+      "id": "127_delivery_photos",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/127_delivery_photos.sql",
+      "sha256": "44083b709c53c13458dd9d7cb9a05e87e92b58453ef3e955eb0a495457c938f4",
+      "released": false,
+      "requires": [
+        "066_shipment_preparation",
+        "091_method_specific_fulfillment_milestones"
+      ],
+      "release": "1.6.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",

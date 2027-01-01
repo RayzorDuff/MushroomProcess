@@ -49,6 +49,7 @@ BEGIN
                               to_regprocedure('public.mp_shipping_correct_manual(jsonb)'),
                               to_regprocedure('public.mp_shipping_carton(jsonb)'),
                               to_regprocedure('public.mp_packing_slip(jsonb)'),
+                              to_regprocedure('public.mp_delivery_photo(jsonb)'),
                               to_regprocedure('public.mp_commerce_completion_status(text,text)'),
                               to_regprocedure('public.mp_commerce_cash_state(text,text)'),
                               to_regprocedure('public.mp_commerce_operator_state(text,text)'),
