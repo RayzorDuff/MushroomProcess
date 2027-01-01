@@ -11,6 +11,7 @@ validate:
 	@node scripts/sync_navigation.js --check
 	@python3 scripts/reporting_appsmith_check.py
 	@python3 scripts/check_appsmith_deployment.py
+	@python3 scripts/appsmith_identities.py
 
 release-check: validate
 	@python3 scripts/prepare_release.py --check

@@ -23,6 +23,13 @@ Artifacts: `identity.txt` (revisions, export hash, image identities), one direct
 | `restored` | after dump and restore, a fresh import and rebinding show the same families, specification and order |
 | `preparation` | order identity, refusal before confirmation or beyond the order, one preparation, no repeats |
 
+`reimport.py` then imports the same export over the existing application twice, imports a candidate with one
+changed JS object, publishes it, and restores the original export (#159). After each import it compares
+application, page, action, JS object and datasource identities, bindings, stored datasource settings, access and
+a read-only query with the first import, and writes `repeat-import.json`. It runs with `E2E_RESTORE=1`;
+`E2E_REIMPORT=0` or `1` overrides that. `scripts/appsmith_identities.py` checks the export itself for objects that
+share an identity.
+
 The publish-to-store journey needs a real catalog worker and store. RootedOps runs it in its native
 WooCommerce and ERPNext job (`appsmith-publish`), on two separate runners, with its own journey file
 (`scripts/commerce_appsmith_publish/`) and the variables below. It checks a new simple product with stock and
