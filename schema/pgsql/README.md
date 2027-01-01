@@ -15,7 +15,7 @@ The ordered [migration registry](migrations.json) is authoritative for every num
 
 Upgrades are supported from releases 1.3.0 and 1.4.0. Transitions into 1.2.0 and 1.3.0 are preserved but cannot run: released migration 031 refuses the schema produced by the earlier files.
 
-`scripts/generate_base_schema.py --write` regenerates `base/` after a migration is added; CI fails if it differs from the replayed history. After a release is published, `make rotate-migrations NEXT=x.y.z` archives the active batch.
+`scripts/generate_base_schema.py --write` regenerates `base/` after a migration is added; CI fails if it differs from the replayed history. After a release is published and tagged, `make rotate-migrations NEXT=x.y.z` archives the batch its tag contains.
 
 ## Current base
 

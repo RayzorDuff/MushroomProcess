@@ -1,5 +1,7 @@
 """Collision-safe migration registry validation (#186). Synthetic repositories only."""
+import contextlib
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -64,6 +66,14 @@ class Repo:
     def git(self, *args):
         return subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=T', '-c', 'user.email=t@example.invalid',
                                *args], check=True, capture_output=True, text=True).stdout
+
+    def publish(self, version):
+        """Commit everything and tag it, as a published release."""
+        if not (self.root / '.git').exists():
+            self.git('init', '-q', '-b', 'main')
+        self.git('add', '-A')
+        self.git('commit', '-qm', f'release {version}')
+        self.git('tag', f'v{version}')
 
     def baseline(self):
         self.register('001_tables', 'bootstrap')
@@ -184,6 +194,7 @@ class ReleaseTransitions(unittest.TestCase):
         self.repo = Repo(tmp.name)
         self.repo.baseline()
         self.repo.write()
+        self.repo.publish('1.5.0')
 
     def load(self):
         return mm.load(self.repo.root)
@@ -215,6 +226,79 @@ class ReleaseTransitions(unittest.TestCase):
         self.assertEqual(mm.main(['--root', str(self.repo.root), 'rotate', '--next', '1.5.0']), 1)
         (self.repo.root / mm.ARCHIVE / 'v1.5.0').mkdir(parents=True)
         self.assertEqual(mm.main(['--root', str(self.repo.root), 'rotate', '--next', '1.6.0']), 1)
+
+    def rotate(self, following='1.6.0'):
+        return mm.main(['--root', str(self.repo.root), 'rotate', '--next', following])
+
+    def merged_after_tag(self, name='095_late', released=True):
+        self.repo.register(name, 'migration', ['094_latest'], released=released)
+        self.repo.write()
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-qm', name)
+
+    def test_rotation_needs_the_published_tag(self):
+        self.repo.git('tag', '-d', 'v1.5.0')
+        before = (self.repo.root / mm.MANIFEST).read_text()
+        self.assertEqual(self.rotate(), 1)
+        self.assertEqual((self.repo.root / mm.MANIFEST).read_text(), before)
+        self.assertFalse((self.repo.root / mm.ARCHIVE).exists())
+
+    def test_entry_merged_after_the_tag_moves_to_the_next_transition(self):
+        self.merged_after_tag()
+        self.assertEqual(self.rotate(), 0)
+        data = self.load()
+        self.assertEqual(mm.validate(self.repo.root, data), [])
+        record = json.loads((self.repo.root / mm.ARCHIVE / 'v1.5.0/transition.json').read_text())
+        self.assertNotIn('095_late', [m['id'] for m in record['migrations']])
+        # An installation of the published release still receives it.
+        self.assertEqual(mm.plan(data, 'deploy', '1.5.0'),
+                         ['095_late|migrations/095_late.sql|migration|094_latest'])
+        self.assertEqual(mm.plan(data, 'hops', '1.4.0'), ['1.4.0|1.5.0|4', '1.5.0|1.6.0|1'])
+        # The pull request that rotates passes the base comparison ...
+        self.assertEqual(mm.main(['--root', str(self.repo.root), 'check', '--base', 'main']), 0)
+        # ... but a published entry may not be moved the same way.
+        base = mm.load(self.repo.root, self.repo.git('show', 'main:' + mm.MANIFEST))
+        moved = json.loads(json.dumps(data))
+        next(e for e in moved['entries'] if e['id'] == '094_latest')['release'] = '1.6.0'
+        self.assertTrue(any('094_latest: release changed' in e
+                            for e in mm.compare_base(base, moved, frozenset({'095_late'}))))
+
+    def test_rotation_refuses_sql_that_differs_from_the_tag(self):
+        entry = next(e for e in self.repo.entries if e['id'] == '094_latest')
+        self.repo.put(entry['path'], '-- edited after publication\n')
+        entry['sha256'] = hashlib.sha256((self.repo.root / entry['path']).read_bytes()).hexdigest()
+        self.repo.write()
+        self.assertEqual(mm.validate(self.repo.root, self.load()), [])
+        self.assertEqual(self.rotate(), 1)
+        self.assertFalse((self.repo.root / mm.ARCHIVE).exists())
+
+    def test_rotation_refuses_an_unpublished_entry_before_a_published_one(self):
+        self.repo.register('093_late', 'migration', ['086_base'])
+        late = next(e for e in self.repo.entries if e['id'] == '093_late')
+        self.repo.entries.remove(late)
+        self.repo.entries.insert([e['id'] for e in self.repo.entries].index('094_latest'), late)
+        self.repo.write()
+        self.assertEqual(mm.validate(self.repo.root, self.load()), [])
+        self.assertEqual(self.rotate(), 1)
+
+    def test_new_entry_cannot_join_a_published_transition(self):
+        self.assertEqual(self.rotate(), 0)
+        base = self.load()
+        head = json.loads(json.dumps(base))
+        entry = self.repo.register('095_next', 'migration', ['094_latest'])  # Written before the rotation.
+        head['entries'].insert(-2, entry)
+        self.assertTrue(any('095_next: a new migration must join the active transition to 1.6.0' in e
+                            for e in mm.compare_base(base, head)))
+        entry['release'] = '1.6.0'
+        self.assertEqual(mm.compare_base(base, head), [])
+
+    def test_open_batch_of_a_published_release_is_noticed(self):
+        self.merged_after_tag()
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            self.assertEqual(mm.main(['--root', str(self.repo.root), 'check']), 0)
+        self.assertIn('1.5.0 is already published but its batch is still open', shown.getvalue())
+        self.assertIn('Entries not in the tag: 095_late', shown.getvalue())
 
     def test_tampered_or_misplaced_archive_is_refused(self):
         mm.main(['--root', str(self.repo.root), 'rotate', '--next', '1.6.0'])
@@ -323,6 +407,65 @@ class ConcurrentBranches(unittest.TestCase):
         lower['entries'].insert(4, {'id': '090_late', 'kind': 'migration', 'path': 'schema/pgsql/migrations/090_late.sql', 'release': '1.5.0',
                                     'sha256': '0' * 64, 'requires': ['086_base']})
         self.assertTrue(any('sorts before base migration' in e for e in mm.compare_base(base, lower)))
+
+    def run_main(self, *arguments):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = mm.main(['--root', str(self.repo.root), *arguments])
+        return status, out.getvalue(), err.getvalue()
+
+    def survey(self):
+        return self.run_main('survey', '--base', 'main', '--refs', 'refs/heads')
+
+    def test_survey_reports_open_branches_that_claim_one_number(self):
+        self.branch('worker-a', '095_heat_treatment')
+        self.branch('worker-b', '095_other_feature')
+        self.branch('worker-c', '096_third')
+        status, out, err = self.survey()
+        self.assertEqual(status, 1)
+        self.assertIn('number 095 is claimed by different migrations: 095_heat_treatment on refs/heads/worker-a; '
+                      '095_other_feature on refs/heads/worker-b', err)
+        self.assertNotIn('096', err)
+        self.assertEqual(self.survey(), (status, out, err))  # Same refs, same report.
+        # The allocation that only looks at the base would repeat the number again.
+        self.repo.git('checkout', '-q', 'main')
+        self.assertEqual(self.run_main('next-id')[1], '095\n')
+        self.assertEqual(self.run_main('next-id', '--base', 'main', '--refs', 'refs/heads')[1], '097\n')
+
+    def test_survey_accepts_stacked_and_ignores_merged_branches(self):
+        self.branch('parent', '095_parent')
+        self.repo.git('checkout', '-q', '-b', 'child')
+        self.assertEqual(self.survey()[0], 0)  # Same commit on both.
+        self.repo.put('note', 'child only')
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-qm', 'child')
+        status, out, _ = self.survey()
+        self.assertEqual(status, 0)
+        self.assertIn('refs/heads/child refs/heads/parent', out)
+        self.repo.git('checkout', '-q', 'main')
+        self.repo.git('merge', '-q', '--ff-only', 'parent')
+        self.repo.git('branch', '-q', '-D', 'child')
+        self.assertIn('MIGRATION_SURVEY_OK: 0 unmerged migrations', self.survey()[1])
+
+    def test_survey_sees_a_number_merged_after_the_branch_was_cut(self):
+        self.branch('worker-a', '095_heat_treatment')
+        self.branch('worker-b', '095_other_feature')
+        self.repo.git('checkout', '-q', 'main')
+        self.repo.git('merge', '-q', '--ff-only', 'worker-a')
+        status, _, err = self.survey()
+        self.assertEqual(status, 1)
+        self.assertIn('number 095 is already allocated on the base branch: 095_other_feature', err)
+
+    def test_unreadable_branch_registry_is_unknown_not_free(self):
+        self.repo.git('checkout', '-q', '-b', 'broken', 'main')
+        self.repo.put(mm.MANIFEST, '{"format": 2,')
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-qm', 'broken')
+        self.repo.git('checkout', '-q', 'main')
+        status, _, err = self.survey()
+        self.assertEqual(status, 1)
+        self.assertIn('unreadable registry, its claims are unknown: refs/heads/broken', err)
+        self.assertEqual(self.run_main('next-id', '--base', 'main', '--refs', 'refs/heads')[0], 1)
 
     def test_base_without_registry_is_a_notice(self):
         self.repo.git('checkout', '-q', '--orphan', 'pre-registry')

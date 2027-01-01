@@ -25,8 +25,16 @@ Standard library only. Subcommands:
   plan tests                 isolated regressions of runnable transitions
   plan hops --from X         one "from|to|count" line per transition
   plan source-check --from X evidence query for an installed release, if any
-  next-id                    propose the next unallocated migration number
-  rotate --next VERSION      operator-triggered: archive the active batch
+  next-id [--refs PATTERN]   propose the next unallocated migration number; with
+                             --refs also skip numbers claimed on those branches
+  survey [--base REF] [--refs PATTERN]
+                             list numbers claimed on unmerged branches; fails
+                             when two different migrations claim one number
+  rotate --next VERSION      operator-triggered, after tag vVERSION is published:
+                             archive what the tag contains; entries merged after
+                             the tag move to the next transition
+
+`survey` and `--refs` read the local remote-tracking refs: run `git fetch` first.
 """
 import argparse
 import hashlib
@@ -42,6 +50,7 @@ SCHEMA = 'schema/pgsql'
 CHECKS = 'schema/pgsql/operations/upgrade_checks'
 TESTS = 'schema/pgsql/tests'
 ACTIVE = SCHEMA + '/migrations'
+OPEN_REFS = 'refs/remotes/origin'
 ARCHIVE = ACTIVE + '/archive'
 BOOTSTRAP = SCHEMA + '/history/bootstrap'
 KINDS = ('bootstrap', 'migration', 'operation', 'loader', 'backfill')
@@ -254,8 +263,12 @@ def validate(root, data):
     return errors
 
 
-def compare_base(base, head):
-    """Refuse edits to entries already on the base branch and colliding allocations."""
+def compare_base(base, head, unpublished=frozenset()):
+    """Refuse edits to entries already on the base branch and colliding allocations.
+
+    `unpublished` names base entries absent from the tag of the release being rotated;
+    only those may move to the next transition.
+    """
     errors = []
     base_entries = base['entries']
     head_entries = head['entries']
@@ -274,7 +287,9 @@ def compare_base(base, head):
             continue
         if same_format:
             for key in ('kind', 'requires', 'release'):
-                if new.get(key) != old.get(key):
+                moved = (key == 'release' and old['id'] in unpublished
+                         and new.get(key) == head.get('target_release'))
+                if new.get(key) != old.get(key) and not moved:
                     errors.append(f'{old["id"]}: {key} changed from the base branch')
         if old.get('released') and not new.get('released'):
             errors.append(f'{old["id"]}: a released entry cannot become unreleased')
@@ -286,6 +301,9 @@ def compare_base(base, head):
         if entry['id'] in {e['id'] for e in base_entries}:
             continue
         number = prefix(entry['id'])
+        if same_format and entry['kind'] in DEPLOYABLE and entry.get('release') != head.get('target_release'):
+            errors.append(f'{entry["id"]}: a new migration must join the active transition to '
+                          f'{head.get("target_release")}, not {entry.get("release")}')
         if number in used:
             errors.append(f'{entry["id"]}: number {number} is already allocated on the base branch; renumber')
         elif number <= ceiling:
@@ -354,8 +372,8 @@ ORDER BY 1;
 """
 
 
-def next_id(data):
-    used = {prefix(e['id']) for e in data['entries']} | set(data.get('reserved_prefixes', []))
+def next_id(data, claimed=()):
+    used = {prefix(e['id']) for e in data['entries']} | set(data.get('reserved_prefixes', [])) | set(claimed)
     number = int(max(prefix(e['id']) for e in data['entries'] if e['kind'] in ORDERED)) + 1
     while f'{number:03d}' in used:
         number += 1
@@ -364,18 +382,92 @@ def next_id(data):
     return f'{number:03d}'
 
 
+def git(root, *command):
+    return subprocess.run(['git', '-C', str(root), *command], capture_output=True, text=True)
+
+
+def claims(root, base_ref, pattern):
+    """Entries that unmerged branches add to the registry of `base_ref`: {id: {sha256: [refs]}}.
+
+    Unreadable registries are returned separately; their claims are unknown, not absent.
+    """
+    base = base_manifest(root, base_ref)
+    if base is None:
+        raise Invalid(f'{base_ref} has no migration registry')
+    known = {e['id'] for e in base['entries']}
+    listed = git(root, 'for-each-ref', '--format=%(refname)', '--no-merged', base_ref, pattern)
+    if listed.returncode:
+        raise Invalid(f'Cannot list {pattern}: {listed.stderr.strip()}')
+    found, unreadable = {}, []
+    for ref in listed.stdout.split():
+        try:
+            head = base_manifest(root, ref)
+            for entry in head['entries'] if head else ():
+                if entry['id'] not in known:
+                    if not ID.match(entry['id']):
+                        raise Invalid(f'invalid identity {entry["id"]!r}')
+                    found.setdefault(entry['id'], {}).setdefault(entry['sha256'], []).append(ref)
+        except (Invalid, ValueError, KeyError, TypeError) as exc:
+            unreadable.append(f'{ref}: {exc}')
+    return found, unreadable
+
+
+def collisions(base, found):
+    """Why the claimed numbers cannot all merge. A stacked branch repeats an entry; that is no collision."""
+    errors, members = [], {}
+    for name in found:
+        members.setdefault(prefix(name), []).append(name)
+    allocated = {prefix(e['id']) for e in base['entries']} | set(base.get('reserved_prefixes', []))
+    for number, names in sorted(members.items()):
+        owners = '; '.join(f"{name} on {', '.join(sorted(r for refs in found[name].values() for r in refs))}"
+                           for name in sorted(names))
+        if len(names) > 1:
+            errors.append(f'number {number} is claimed by different migrations: {owners}')
+        if number in allocated:
+            errors.append(f'number {number} is already allocated on the base branch: {owners}')
+    return errors
+
+
+def tagged_entries(root, version):
+    """{id: sha256} of the transition to `version` as published, or None without the tag."""
+    tag = f'refs/tags/v{version}'
+    if git(root, 'rev-parse', '--verify', '-q', f'{tag}^{{commit}}').returncode:
+        return None
+    data = base_manifest(root, tag)
+    if data is None:
+        raise Invalid(f'Tag v{version} has no migration registry')
+    return {e['id']: e['sha256'] for e in data['entries'] if e.get('release') == version}
+
+
 def rotate(root, data, following):
-    """Archive the active batch once its release is published and open the next one."""
+    """Archive the batch its published tag contains and open the next transition.
+
+    An entry merged after the tag was never part of that release. Archiving it there would
+    hide it from every installation of the release, so it moves to the next transition.
+    """
     published = data['target_release']
     if version_key(following) <= version_key(published):
         raise Invalid(f'The next release must be newer than {published}')
     folder = root / ARCHIVE / f'v{published}'
     if folder.exists():
         raise Invalid(f'{folder.relative_to(root)} already exists; refusing to overwrite an archive')
+    tagged = tagged_entries(root, published)
+    if tagged is None:
+        raise Invalid(f'Tag v{published} does not exist here; rotate only after the release is published')
+    active = [e for e in data['entries'] if e.get('release') == published]
+    current = {e['id']: e['sha256'] for e in active}
+    for name, digest in tagged.items():
+        if current.get(name) != digest:
+            raise Invalid(f'{name} differs from tag v{published}; released SQL never changes')
+    if [e['id'] in tagged for e in active] != sorted((e['id'] in tagged for e in active), reverse=True):
+        raise Invalid(f'An entry absent from tag v{published} precedes one it contains; restore the published order')
     folder.mkdir(parents=True)
     release = releases_by_version(data)[published]
-    for entry in data['entries']:
-        if entry.get('release') != published:
+    carried = []
+    for entry in active:
+        if entry['id'] not in tagged:
+            entry['release'] = following
+            carried.append(entry['id'])
             continue
         entry['released'] = True
         if entry['kind'] == 'migration':
@@ -386,6 +478,7 @@ def rotate(root, data, following):
     data['releases'].append({'version': following, 'from': published, 'runnable': True})
     data['published_release'], data['target_release'] = published, following
     (root / MANIFEST).write_text(json.dumps(data, indent=2) + '\n')
+    return carried
 
 
 def base_manifest(root, ref):
@@ -409,7 +502,12 @@ def main(argv=None):
     which = sub.add_parser('plan')
     which.add_argument('which', choices=('deploy', 'rebuild', 'replay', 'tests', 'hops', 'source-check'))
     which.add_argument('--from', dest='source')
-    sub.add_parser('next-id')
+    following_id = sub.add_parser('next-id')
+    following_id.add_argument('--refs', nargs='?', const=OPEN_REFS)
+    following_id.add_argument('--base', default='origin/main')
+    survey = sub.add_parser('survey', help='list migration numbers claimed on unmerged branches')
+    survey.add_argument('--refs', default=OPEN_REFS)
+    survey.add_argument('--base', default='origin/main')
     sub.add_parser('explain', help='query listing what a release check finds missing').add_argument('check')
     turn = sub.add_parser('rotate')
     turn.add_argument('--next', dest='following', required=True)
@@ -422,7 +520,12 @@ def main(argv=None):
             if base is None:
                 print(f'NOTICE: {args.base} has no migration registry; base comparison skipped')
             else:
-                errors = compare_base(base, data)
+                unpublished = frozenset()
+                if base.get('target_release') == data['published_release']:  # This change rotates the batch.
+                    tagged = tagged_entries(args.root, data['published_release'])
+                    if tagged is not None:
+                        unpublished = frozenset(e['id'] for e in base['entries'] if e['id'] not in tagged)
+                errors = compare_base(base, data, unpublished)
     except (Invalid, OSError, ValueError, KeyError) as exc:
         errors = [str(exc)]
     if errors:
@@ -433,6 +536,26 @@ def main(argv=None):
         if args.command == 'check':
             print(f'MIGRATION_REGISTRY_OK: {len(data["entries"])} entries, {len(plan(data, "deploy"))} in '
                   f'{data["published_release"]} -> {data["target_release"]}')
+            tagged = tagged_entries(args.root, data['target_release'])
+            if tagged is not None:
+                late = [e['id'] for e in data['entries']
+                        if e.get('release') == data['target_release'] and e['id'] not in tagged]
+                print(f'NOTICE: {data["target_release"]} is already published but its batch is still open; '
+                      f'the operator should rotate it. Entries not in the tag: {", ".join(late) or "none"}')
+        elif args.command == 'survey':
+            found, unreadable = claims(args.root, args.base, args.refs)
+            for name in sorted(found):
+                for digest, refs in sorted(found[name].items()):
+                    print(f'CLAIM: {name} sha256:{digest[:12]} {" ".join(sorted(refs))}')
+                if len(found[name]) > 1:
+                    print(f'NOTICE: {name} has {len(found[name])} revisions; a stacked branch is behind its parent')
+            problems = collisions(base_manifest(args.root, args.base), found)
+            problems += [f'unreadable registry, its claims are unknown: {item}' for item in unreadable]
+            for problem in problems:
+                print(f'MIGRATION_SURVEY_ERROR: {problem}', file=sys.stderr)
+            if problems:
+                return 1
+            print(f'MIGRATION_SURVEY_OK: {len(found)} unmerged migrations, no number claimed twice')
         elif args.command == 'explain':
             print(gaps_query((args.root / SCHEMA / args.check).read_text()), end='')
         elif args.command == 'plan':
@@ -440,11 +563,19 @@ def main(argv=None):
             if lines:
                 print('\n'.join(lines))
         elif args.command == 'rotate':
-            rotate(args.root, data, args.following)
+            carried = rotate(args.root, data, args.following)
             print(f'MIGRATION_ROTATION_OK: active batch now {data["published_release"]} -> {data["target_release"]}')
+            if carried:
+                print(f'NOTICE: merged after the tag, moved to {data["target_release"]}: {", ".join(carried)}')
         else:
-            print(next_id(data))
-    except (Invalid, OSError) as exc:
+            claimed = set()
+            if args.refs:
+                found, unreadable = claims(args.root, args.base, args.refs)
+                if unreadable:
+                    raise Invalid('unreadable registry, its claims are unknown: ' + '; '.join(unreadable))
+                claimed = {prefix(name) for name in found}
+            print(next_id(data, claimed))
+    except (Invalid, OSError, ValueError, KeyError) as exc:
         print(f'MIGRATION_REGISTRY_ERROR: {exc}', file=sys.stderr)
         return 1
     return 0

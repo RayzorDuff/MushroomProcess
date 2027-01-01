@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Migration allocation sees other open branches (#186): `migration_manifest.py survey` fails when two unmerged branches claim one number, and `next-id --refs` skips claimed numbers. Rotation now archives only what the release tag contains; a migration merged after the tag moves to the next release instead of being recorded as already published.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
