@@ -421,25 +421,16 @@ create a standalone product. Use it with the matching RootedOps release. Steps, 
 
 To roll back, restore the previous export and RootedOps revision. Keep the migration; older code ignores what it adds.
 
-### Production lineage graph (120)
+### Inventory transitions (119)
 
-`120_reporting_lineage_graph.sql` requires 037, 043 and 108. It is read-only and additive: it adds the
-`v_reporting_lineage_nodes` and `v_reporting_lineage_edges` reporting views, the
-`mp_reporting_lineage_graph(...)` traversal and three `reporting.lineage_graph_*` settings. No existing view,
-function or row changes, and Lifecycle Trace, the adjacent lineage table and Cohort analytics are untouched.
+`119_inventory_transitions.sql` requires 095, 110 and 116. It adds the guarded Product retirement and the casing source,
+changes the treatment fallback for casing to **Pasteurize**, and sets that default on coir, peat and casing records that have
+none. Configured defaults, runs, lots and products do not change; each new default is recorded in the treatment history.
 
-It needs no Appsmith export and no workflow: the current Reporting page does not call it yet. Install it on its
-own, then confirm the state query reports `applied`:
+Install it **before** you import the matching Appsmith export: the Lots and Products pages call the new functions. If
+Appsmith uses its own login instead of the database owner, run `ops/lifecycle_state_reconciliation_role_grants.sql` for it again.
 
-```bash
-psql -X -At -f schema/pgsql/operations/upgrade_checks/120_reporting_lineage_graph.sql
-```
-
-The three settings are traversal ceilings an administrator can lower: maximum depth (4), maximum nodes in one
-response (200) and children expanded per node (25). A caller may ask for less, never more. Changing them affects
-later requests only; nothing is stored per graph.
-
-To roll back, drop the two views, the two functions and the three settings rows; nothing else refers to them.
+To roll back, restore the previous export and keep the migration. Do not roll back 116 afterwards, because 119 reads its tables.
 
 #### Check a variation that reported drift after activation
 
@@ -505,16 +496,25 @@ RootedOps helper for it accepts only the original 24 products; another catalog n
 and `upc_not_in_pool`. One product on two channels may share its code. Nothing is corrected automatically: decide
 which product keeps the code printed on existing labels.
 
-### Inventory transitions (119)
+### Production lineage graph (120)
 
-`119_inventory_transitions.sql` requires 095, 110 and 116. It adds the guarded Product retirement and the casing source,
-changes the treatment fallback for casing to **Pasteurize**, and sets that default on coir, peat and casing records that have
-none. Configured defaults, runs, lots and products do not change; each new default is recorded in the treatment history.
+`120_reporting_lineage_graph.sql` requires 037, 043 and 108. It is read-only and additive: it adds the
+`v_reporting_lineage_nodes` and `v_reporting_lineage_edges` reporting views, the
+`mp_reporting_lineage_graph(...)` traversal and three `reporting.lineage_graph_*` settings. No existing view,
+function or row changes, and Lifecycle Trace, the adjacent lineage table and Cohort analytics are untouched.
 
-Install it **before** you import the matching Appsmith export: the Lots and Products pages call the new functions. If
-Appsmith uses its own login instead of the database owner, run `ops/lifecycle_state_reconciliation_role_grants.sql` for it again.
+It needs no Appsmith export and no workflow: the current Reporting page does not call it yet. Install it on its
+own, then confirm the state query reports `applied`:
 
-To roll back, restore the previous export and keep the migration. Do not roll back 116 afterwards, because 119 reads its tables.
+```bash
+psql -X -At -f schema/pgsql/operations/upgrade_checks/120_reporting_lineage_graph.sql
+```
+
+The three settings are traversal ceilings an administrator can lower: maximum depth (4), maximum nodes in one
+response (200) and children expanded per node (25). A caller may ask for less, never more. Changing them affects
+later requests only; nothing is stored per graph.
+
+To roll back, drop the two views, the two functions and the three settings rows; nothing else refers to them.
 
 ### Lifecycle forecasting layer (121)
 
