@@ -1,4 +1,4 @@
--- 120_ingredient_receipts.sql
+-- 122_ingredient_receipts.sql
 -- Issue #84, RootedOps #1: link Ingredients to ERPNext Items and project received
 -- Purchase Receipt lines into traceable ingredient inventory.
 --
@@ -14,17 +14,17 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
-SELECT pg_advisory_xact_lock(520120);
+SELECT pg_advisory_xact_lock(520122);
 
 DO $prerequisites$
 BEGIN
   IF to_regclass('public.ingredients') IS NULL
      OR to_regprocedure('public.mp_setting_has_permission(text,text)') IS NULL
      OR to_regprocedure('public.mp_normalize_operator_identity(text)') IS NULL THEN
-    RAISE EXCEPTION '120 needs the Ingredient model (033) and application settings (108)';
+    RAISE EXCEPTION '122 needs the Ingredient model (033) and application settings (108)';
   END IF;
   IF to_regclass('public.mp_ingredient_receipts') IS NOT NULL THEN
-    RAISE EXCEPTION '120 is already installed';
+    RAISE EXCEPTION '122 is already installed';
   END IF;
 END;
 $prerequisites$;
@@ -71,20 +71,20 @@ COMMENT ON TABLE public.mp_ingredient_uom_conversions IS
 
 -- Exact definitions, under the unit names that ERPNext installs.
 INSERT INTO public.mp_ingredient_uom_conversions (source_uom, canonical_uom, factor, basis, created_by) VALUES
-  ('Gram', 'g', 1, 'identity', 'migration 120'),
-  ('Milligram', 'g', 0.001, 'SI', 'migration 120'),
-  ('Kg', 'g', 1000, 'SI', 'migration 120'),
-  ('Tonne', 'g', 1000000, 'SI', 'migration 120'),
-  ('Pound', 'g', 453.59237, 'International avoirdupois pound', 'migration 120'),
-  ('Ounce', 'g', 28.349523125, 'International avoirdupois ounce', 'migration 120'),
-  ('Millilitre', 'mL', 1, 'identity', 'migration 120'),
-  ('Litre', 'mL', 1000, 'SI', 'migration 120'),
-  ('Gallon Liquid (US)', 'mL', 3785.411784, 'US liquid gallon, 231 cubic inches', 'migration 120'),
-  ('Quart Liquid (US)', 'mL', 946.352946, 'US liquid quart', 'migration 120'),
-  ('Pint, Liquid (US)', 'mL', 473.176473, 'US liquid pint', 'migration 120'),
-  ('Fluid Ounce (US)', 'mL', 29.5735295625, 'US fluid ounce', 'migration 120'),
-  ('Nos', 'each', 1, 'identity', 'migration 120'),
-  ('Unit', 'each', 1, 'identity', 'migration 120');
+  ('Gram', 'g', 1, 'identity', 'migration 122'),
+  ('Milligram', 'g', 0.001, 'SI', 'migration 122'),
+  ('Kg', 'g', 1000, 'SI', 'migration 122'),
+  ('Tonne', 'g', 1000000, 'SI', 'migration 122'),
+  ('Pound', 'g', 453.59237, 'International avoirdupois pound', 'migration 122'),
+  ('Ounce', 'g', 28.349523125, 'International avoirdupois ounce', 'migration 122'),
+  ('Millilitre', 'mL', 1, 'identity', 'migration 122'),
+  ('Litre', 'mL', 1000, 'SI', 'migration 122'),
+  ('Gallon Liquid (US)', 'mL', 3785.411784, 'US liquid gallon, 231 cubic inches', 'migration 122'),
+  ('Quart Liquid (US)', 'mL', 946.352946, 'US liquid quart', 'migration 122'),
+  ('Pint, Liquid (US)', 'mL', 473.176473, 'US liquid pint', 'migration 122'),
+  ('Fluid Ounce (US)', 'mL', 29.5735295625, 'US fluid ounce', 'migration 122'),
+  ('Nos', 'each', 1, 'identity', 'migration 122'),
+  ('Unit', 'each', 1, 'identity', 'migration 122');
 
 -- ---------------------------------------------------------------------------
 -- 2. Runs, receipt lines, containers and history

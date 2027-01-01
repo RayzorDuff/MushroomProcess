@@ -422,9 +422,9 @@ there, then use **Check Editorial Content** under Advanced Administration, which
 open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
 created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
 
-### Ingredient receipts (120)
+### Ingredient receipts (122)
 
-`120_ingredient_receipts.sql` requires 033 and 108. It only adds tables, functions and exact unit definitions; recipes,
+`122_ingredient_receipts.sql` requires 033 and 108. It only adds tables, functions and exact unit definitions; recipes,
 Ingredients and existing inventory do not change. Nothing uses it until an Ingredient is linked, so it can be installed
 before RootedOps is ready.
 

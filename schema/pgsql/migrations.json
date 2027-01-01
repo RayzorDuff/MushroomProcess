@@ -1238,10 +1238,10 @@
       "origin_path": "schema/pgsql/117_mapping_stabilization.sql"
     },
     {
-      "id": "120_ingredient_receipts",
+      "id": "122_ingredient_receipts",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/120_ingredient_receipts.sql",
-      "sha256": "94deb97f71c0d8c5757c2390d284a08073356e86561185eb5ba1b91586760f87",
+      "path": "schema/pgsql/migrations/122_ingredient_receipts.sql",
+      "sha256": "42dc53e20ec0db46e923ed8168eae29ddab955caeab5d169bc911f88bdbcc153",
       "released": false,
       "requires": [
         "033_recipe_document_model",

@@ -4,7 +4,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
-- Link Ingredients to ERPNext Items and record received Purchase Receipt lines as traceable ingredient inventory, with migration 120 and the inactive **Ingredient Receipts** n8n workflow (#84, RootedOps #1). Each ERP line is recorded once with its supplier, batch, unit, UTC time and the conversion used. A missing conversion, a return, a cancellation or a changed receipt holds the line with a reason instead of guessing. No prices or invoices are stored, and recipe consumption is not included.
+- Link Ingredients to ERPNext Items and record received Purchase Receipt lines as traceable ingredient inventory, with migration 122 and the inactive **Ingredient Receipts** n8n workflow (#84, RootedOps #1). Each ERP line is recorded once with its supplier, batch, unit, UTC time and the conversion used. A missing conversion, a return, a cancellation or a changed receipt holds the line with a reason instead of guessing. No prices or invoices are stored, and recipe consumption is not included.
 
 ## [1.5.0] - 2026-12-28
 

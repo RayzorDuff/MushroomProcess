@@ -66,7 +66,7 @@ assert(!/Bearer |Basic |token [a-z0-9]/i.test(JSON.stringify(flow)));
 assert.strictEqual(flow.nodes.filter(n => n.type.endsWith('httpRequest')).length, 1);
 for (const n of flow.nodes.filter(n => n.type.endsWith('postgres'))) assert(/^SELECT public\.mp_ingredient_receipt\w+\(\$1/.test(n.parameters.query), n.name);
 
-const request = key => ({ request_key: key, erp_company: 'Synthetic Farm', operator: 'e2e120@example.test', posted_from: '2026-11-01', posted_to: '2026-11-20' });
+const request = key => ({ request_key: key, erp_company: 'Synthetic Farm', operator: 'e2e122@example.test', posted_from: '2026-11-01', posted_to: '2026-11-20' });
 const answer = (payload, changes) => ({ ...example, query: payload, ...changes });
 const failure = (message, httpCode) => Object.assign(new Error(message), { httpCode });
 
@@ -117,11 +117,11 @@ if (!live) {
     }
   };
   const database = (query, args) => ({ [/AS (\w+);/.exec(query)[1]]: JSON.parse(sql(query, args)) });
-  sql("SELECT public.mp_setting_grant_admin('e2e120@example.test', 'test', 'synthetic')");
+  sql("SELECT public.mp_setting_grant_admin('e2e122@example.test', 'test', 'synthetic')");
   for (const [code, item, unit] of [['SOY', 'SYN-SOY', 'g'], ['MALT', 'SYN-MALT', 'g'], ['TWEEN', 'SYN-TWEEN', 'mL'], ['BAG', 'SYN-BAGGED', 'g']]) {
     sql(`INSERT INTO public.ingredients (ingredient_id, name) VALUES ('ING-E2E-${code}', 'Synthetic ${code}');
       SELECT public.mp_ingredient_link_item(jsonb_build_object('action', 'link', 'erp_item_code', '${item}', 'canonical_uom', '${unit}',
-        'operator', 'e2e120@example.test', 'reason', 'test', 'ingredient_id', (SELECT nocopk FROM public.ingredients WHERE ingredient_id = 'ING-E2E-${code}')))`);
+        'operator', 'e2e122@example.test', 'reason', 'test', 'ingredient_id', (SELECT nocopk FROM public.ingredients WHERE ingredient_id = 'ING-E2E-${code}')))`);
   }
   const status = key => sql("SELECT concat_ws('|', status, attempts, last_error) FROM public.mp_ingredient_receipt_runs WHERE request_key = $1", [key]);
   const stock = () => sql("SELECT count(*) || '|' || count(*) FILTER (WHERE available) FROM public.v_mp_ingredient_inventory");

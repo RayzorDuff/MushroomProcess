@@ -12,7 +12,7 @@ import threading
 import psycopg
 
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/purchase_receipt_lines.json').read_text())
-OPERATOR, COMPANY = 'conc120@example.test', 'Synthetic Concurrency Farm'
+OPERATOR, COMPANY = 'conc122@example.test', 'Synthetic Concurrency Farm'
 CODES = ('SYN-SOY', 'SYN-MALT', 'SYN-TWEEN')
 body = json.loads(json.dumps(FIXTURE).replace('Synthetic Farm', COMPANY))
 body['lines'] = [line for line in body['lines'] if line['item_code'] in CODES]
@@ -65,7 +65,7 @@ def cleanup():
                       'mp_ingredient_receipt_runs', 'mp_ingredient_erp_items'):
             c.execute(f'DELETE FROM public.{table}')
         c.execute('ALTER TABLE public.mp_ingredient_receipt_events ENABLE TRIGGER trg_mp_ingredient_receipt_events_append_only')
-        c.execute("DELETE FROM public.ingredients WHERE ingredient_id LIKE 'ING-CONC120-%'")
+        c.execute("DELETE FROM public.ingredients WHERE ingredient_id LIKE 'ING-CONC122-%'")
         c.execute('DELETE FROM public.mp_setting_administrators WHERE operator = %s', (OPERATOR,))
 
 
@@ -73,7 +73,7 @@ def main():
     assert count('mp_ingredient_receipts') == 0 and count('mp_ingredient_erp_items') == 0, 'needs an empty synthetic database'
     try:
         call("SELECT public.mp_setting_grant_admin(%s, 'test', 'synthetic')::text", OPERATOR)
-        ids = [call('INSERT INTO public.ingredients (ingredient_id, name) VALUES (%s, %s) RETURNING nocopk', f'ING-CONC120-{n}', f'Synthetic {n}')
+        ids = [call('INSERT INTO public.ingredients (ingredient_id, name) VALUES (%s, %s) RETURNING nocopk', f'ING-CONC122-{n}', f'Synthetic {n}')
                for n in range(4)]
         results = together(link(ids[0], 'SYN-SOY'), link(ids[3], 'SYN-SOY'))
         assert sum(isinstance(r, dict) for r in results) == 1, results
@@ -113,7 +113,7 @@ def main():
         assert call("SELECT sum(quantity) FROM public.v_mp_ingredient_inventory WHERE erp_item_code = 'SYN-SOY'") == total
     finally:
         cleanup()
-    print('120 ingredient receipt concurrency: OK')
+    print('122 ingredient receipt concurrency: OK')
 
 
 if __name__ == '__main__':
