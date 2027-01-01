@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Concurrent packing slip requests, deliveries and claims (#181) on a disposable synthetic database.
 
-Needs 125_packing_slips.sql installed. Creates one synthetic order and removes everything again.
+Needs 126_packing_slips.sql installed. Creates one synthetic order and removes everything again.
 """
 from concurrent.futures import ThreadPoolExecutor
 import json

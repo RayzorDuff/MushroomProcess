@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '10s';
 DO $$ BEGIN
  IF to_regclass('public.mp_commerce_cash_deferrals') IS NULL OR to_regclass('public.mp_shipping_box_units') IS NULL
     OR to_regprocedure('public.mp_commerce_cash_received(text,text,text)') IS NULL THEN
-  RAISE EXCEPTION 'Install migrations through 114 before 125';
+  RAISE EXCEPTION 'Install migrations through 114 before 126';
  END IF;
 END $$;
 

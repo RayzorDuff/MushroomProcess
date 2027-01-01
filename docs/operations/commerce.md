@@ -592,7 +592,7 @@ Verify actual Appsmith import/browser navigation, installed Woo API compatibilit
 
 ### Packing slips
 
-Product Fulfillment ends with a **Packing slips** section (migration 125). A slip is a US Letter PDF with a revision number.
+Product Fulfillment ends with a **Packing slips** section (migration 126). A slip is a US Letter PDF with a revision number.
 
 | Document | Content | When |
 | --- | --- | --- |

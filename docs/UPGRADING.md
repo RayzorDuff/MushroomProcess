@@ -433,9 +433,9 @@ export nothing changes; with the new export on an older database only the option
 
 To roll back, restore the previous export and keep the migration and its stock history.
 
-### Packing slips (125)
+### Packing slips (126)
 
-`125_packing_slips.sql` requires 066 and 114. It adds four tables, their functions and one trigger on `mp_commerce_orders` that asks
+`126_packing_slips.sql` requires 066 and 114. It adds four tables, their functions and one trigger on `mp_commerce_orders` that asks
 for a slip when an order becomes ready. Nothing is asked for or printed until an owner runs the set-up, so installing it is
 quiet, and orders that were ready before are never printed automatically.
 

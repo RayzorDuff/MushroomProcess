@@ -1,4 +1,4 @@
-// Packing slips on Product Fulfillment (#181, migration 125). Nothing here changes the order or its stock.
+// Packing slips on Product Fulfillment (#181, migration 126). Nothing here changes the order or its stock.
 export default {
   order() {
     return WooFulfillment.order();
