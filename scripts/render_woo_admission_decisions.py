@@ -13,6 +13,7 @@ import re
 import subprocess
 import uuid
 
+from render_packing_slips import NAMES as PACKING_SLIP_WIDGETS, add_section as add_packing_slips
 from render_shipment_operations import CASH_QUERIES, CASH_ROWS, anchor_bands, bind, cash_query, cash_widgets, named, place
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -432,6 +433,9 @@ def arrange_page(app, dsl, side):
         (18, ['tblWooCandidates']), (5, [('btnWooPick', 0, 30)]),
         (4, ['txtWooAssignedTitle']), (16, ['tblWooAssigned']), (6, [('btnWooLabel', 0, 30)]),
     ]
+    # render_packing_slips.py owns the section below this layout. It is placed again once the height is known.
+    packing_slips = any(w['widgetName'] in PACKING_SLIP_WIDGETS for w in children)
+    children[:] = [w for w in children if w['widgetName'] not in PACKING_SLIP_WIDGETS]
     top = 0
     for height, names in rows:
         for index, entry in enumerate(names):
@@ -442,6 +446,8 @@ def arrange_page(app, dsl, side):
     unplaced = {w['widgetName'] for w in children} - {e[0] if isinstance(e, tuple) else e for _, names in rows for e in names}
     assert all(name.startswith('spcWooBand') for name in unplaced), f'Widgets without a place: {sorted(unplaced)}'
     dsl['bottomRow'] = (anchor_bands(children, 'Fulfillment', text, 'spcWooBand') + 2) * 10
+    if packing_slips:
+        add_packing_slips(dsl)
 
 
 def main():

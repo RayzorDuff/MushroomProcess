@@ -82,6 +82,31 @@ $$;
 
 
 --
+-- Name: mp_casing_source_issue(bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_casing_source_issue(p_lot_id bigint) RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+  SELECT CASE
+    WHEN l.nocopk IS NULL THEN 'lot not found'
+    WHEN lower(COALESCE(NULLIF(btrim(l.item_category_mat), ''), i.category, '')) <> 'casing' THEN 'it is not a casing lot'
+    WHEN l.retired_at IS NOT NULL OR public.mp_lifecycle_is_terminal_location(loc.name) THEN 'it is retired or consumed'
+    WHEN public.mp_lifecycle_normalize_token(l.status) NOT IN ('sterilized', 'pasteurized', 'sealed')
+      THEN 'its status is ' || COALESCE(NULLIF(btrim(l.status), ''), '(blank)')
+    WHEN EXISTS (SELECT 1 FROM public.mp_commerce_shipped_lots x WHERE x.lot_id = l.nocopk) THEN 'it was shipped'
+    WHEN EXISTS (SELECT 1 FROM public.mp_commerce_inventory_assignments x WHERE x.kind = 'lot' AND x.unit_id = l.nocopk)
+      OR EXISTS (SELECT 1 FROM public.mp_commerce_lot_picks x WHERE x.lot_id = l.nocopk) THEN 'it is held for an order'
+  END
+  FROM (SELECT p_lot_id AS id) q
+  LEFT JOIN public.lots l ON l.nocopk = q.id
+  LEFT JOIN public.items i ON i.nocopk = l.item_id
+  LEFT JOIN public.locations loc ON loc.nocopk = l.location_id;
+$$;
+
+
+--
 -- Name: mp_catalog_automation_state(text, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7104,6 +7129,18 @@ $$;
 
 
 --
+-- Name: mp_commerce_capture_processors(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_commerce_capture_processors() RETURNS text[]
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+ SELECT ARRAY['clover'] || ARRAY(SELECT processor FROM public.mp_commerce_capture_accounts WHERE enabled ORDER BY processor)
+$$;
+
+
+--
 -- Name: mp_commerce_cash_due(text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7165,6 +7202,24 @@ BEGIN
  END IF;
  RAISE EXCEPTION 'Unknown cash receipt step';
 END $_$;
+
+
+--
+-- Name: mp_commerce_cash_receipt_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_commerce_cash_receipt_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM public.mp_commerce_payment_matches m
+     WHERE (m.provider, m.site_key, m.external_order_id) = (NEW.provider, NEW.site_key, NEW.external_order_id)
+       AND m.processor <> 'cash') THEN
+  RAISE EXCEPTION 'A card payment is already recorded for this order. Do not collect cash';
+ END IF;
+ RETURN NEW;
+END $$;
 
 
 --
@@ -8016,7 +8071,8 @@ BEGIN
   PERFORM pg_advisory_xact_lock(520052);
   SELECT * INTO STRICT o FROM public.mp_commerce_orders
     WHERE provider=p->>'provider' AND site_key=p->>'site_key' AND external_order_id=p->>'external_order_id' FOR UPDATE;
-  IF p->>'processor' IS DISTINCT FROM 'clover' OR o.snapshot->>'payment_processor' IS DISTINCT FROM 'clover'
+  IF coalesce(p->>'processor','') IN ('','cash','manual_unpaid','no_payment_required')
+     OR o.snapshot->>'payment_processor' IS DISTINCT FROM p->>'processor'
      OR p->>'verification' IS DISTINCT FROM 'verified_adapter'
      OR p->>'state' IS DISTINCT FROM 'captured'
      OR coalesce(p->>'payment_id','')='' OR p->>'payment_id' IS DISTINCT FROM o.snapshot->>'processor_payment_id'
@@ -8136,6 +8192,29 @@ BEGIN
  END IF;
  RETURN 'recorded';
 END $_$;
+
+
+--
+-- Name: mp_commerce_payment_match_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_commerce_payment_match_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+ IF NEW.processor = 'cash' THEN RETURN NEW; END IF;
+ IF EXISTS (SELECT 1 FROM public.mp_commerce_cash_receipts r
+     WHERE (r.provider, r.site_key, r.external_order_id) = (NEW.provider, NEW.site_key, NEW.external_order_id)) THEN
+  RAISE EXCEPTION 'Cash was already received for this order. Reconcile it before recording a card payment.';
+ END IF;
+ IF NEW.processor <> 'clover' AND NOT EXISTS (SELECT 1 FROM public.mp_commerce_capture_accounts a
+     WHERE (a.processor, a.provider_environment, a.merchant_id)
+         = (NEW.processor, NEW.evidence->>'provider_environment', NEW.evidence->>'merchant_id')) THEN
+  RAISE EXCEPTION 'The payment does not come from a reviewed processor account';
+ END IF;
+ RETURN NEW;
+END $$;
 
 
 --
@@ -8521,6 +8600,36 @@ END $$;
 
 
 --
+-- Name: mp_commerce_tender_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_commerce_tender_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE
+ v_new text := NEW.snapshot->>'payment_processor';
+ v_old text := CASE WHEN TG_OP = 'UPDATE' THEN OLD.snapshot->>'payment_processor' END;
+BEGIN
+ IF v_new IS NOT DISTINCT FROM v_old THEN RETURN NEW; END IF;
+ -- mp_commerce_ingest writes INSERT .. ON CONFLICT DO UPDATE: for an admitted order the update is judged, not the insert.
+ IF TG_OP = 'INSERT' AND EXISTS (SELECT 1 FROM public.mp_commerce_orders o
+     WHERE (o.provider, o.site_key, o.external_order_id) = (NEW.provider, NEW.site_key, NEW.external_order_id)) THEN
+  RETURN NEW;
+ END IF;
+ IF coalesce(v_old, 'manual_unpaid') <> 'manual_unpaid' THEN
+  RAISE EXCEPTION 'The payment method changed from % to % after admission. Reconcile the payments before continuing.',
+   v_old, coalesce(v_new, 'none');
+ END IF;
+ IF v_new NOT IN ('cash', 'manual_unpaid', 'no_payment_required')
+    AND NOT v_new = ANY (public.mp_commerce_capture_processors()) THEN
+  RAISE EXCEPTION 'Payments of processor % are not accepted here', v_new;
+ END IF;
+ RETURN NEW;
+END $$;
+
+
+--
 -- Name: mp_commerce_unpick(jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -8574,6 +8683,117 @@ BEGIN
   RETURN public.mp_ensure_personnel_subject(p_operator);
 END;
 $$;
+
+
+--
+-- Name: mp_delivery_photo(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_delivery_photo(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+ act text := coalesce(p->>'action', ''); who text := nullif(btrim(p->>'operator'), '');
+ b public.mp_shipping_boxes%ROWTYPE; photo public.mp_delivery_photos%ROWTYPE; source bytea; clean record;
+BEGIN
+ IF who IS NULL THEN RAISE EXCEPTION 'Authenticated operator required'; END IF;
+ IF act NOT IN ('status', 'upload', 'remove', 'view') THEN RAISE EXCEPTION 'Unknown photo action'; END IF;
+ -- The package and its order are both required, so a photo cannot reach or leave another order.
+ SELECT * INTO b FROM public.mp_shipping_boxes WHERE id = (p->>'box_id')::uuid AND site_key = p->>'site_key'
+  AND external_order_id = p->>'external_order_id' FOR UPDATE;
+ IF b.id IS NULL THEN RAISE EXCEPTION 'This package does not belong to the selected order'; END IF;
+ SELECT * INTO photo FROM public.mp_delivery_photos WHERE box_id = b.id AND removed_at IS NULL;
+
+ IF act = 'upload' THEN
+  IF length(coalesce(p->>'jpeg_base64', '')) NOT BETWEEN 1 AND 8400000 THEN RAISE EXCEPTION 'The photo must not be empty or larger than 6 MB'; END IF;
+  BEGIN source := decode(p->>'jpeg_base64', 'base64');
+  EXCEPTION WHEN invalid_parameter_value THEN RAISE EXCEPTION 'The photo was not received correctly. Try again.'; END;
+  -- The same upload again after a lost answer, also when the delivery was completed in between.
+  IF EXISTS (SELECT FROM public.mp_delivery_photos WHERE box_id = b.id AND reference = p->>'reference') THEN
+   IF photo.reference IS DISTINCT FROM p->>'reference' OR photo.source_sha256 <> encode(sha256(source), 'hex') THEN
+    RAISE EXCEPTION 'This upload was already used. Choose the photo again.';
+   END IF;
+  ELSE
+   IF b.method <> 'local_delivery' THEN RAISE EXCEPTION 'A delivery photo is only for local delivery'; END IF;
+   IF b.delivered_at IS NOT NULL THEN RAISE EXCEPTION 'This delivery is already completed. Its evidence cannot be changed.'; END IF;
+   IF b.handover_at IS NULL THEN RAISE EXCEPTION 'Start the local delivery before adding a photo'; END IF;
+   SELECT * INTO clean FROM public.mp_jpeg_clean(source);
+   UPDATE public.mp_delivery_photos SET removed_at = now() WHERE id = photo.id;
+   INSERT INTO public.mp_delivery_photos(box_id, reference, source_sha256, jpeg, sha256, width, height, send_to_customer, customer_note, uploaded_by)
+    VALUES (b.id, coalesce(p->>'reference', ''), encode(sha256(source), 'hex'), clean.jpeg, encode(sha256(clean.jpeg), 'hex'), clean.width, clean.height,
+     coalesce((p->>'send_to_customer')::boolean, false), nullif(btrim(p->>'customer_note'), ''), who) RETURNING * INTO photo;
+   INSERT INTO public.mp_shipping_audit(box_id, action, operator, detail)
+    VALUES (b.id, 'delivery_photo_upload', who, jsonb_build_object('photo_id', photo.id, 'sha256', photo.sha256, 'send_to_customer', photo.send_to_customer));
+  END IF;
+ ELSIF act = 'remove' THEN
+  IF b.delivered_at IS NOT NULL THEN RAISE EXCEPTION 'This delivery is already completed. Its evidence cannot be changed.'; END IF;
+  IF photo.id IS NOT NULL THEN
+   IF photo.id::text IS DISTINCT FROM p->>'photo_id' THEN RAISE EXCEPTION 'The photo changed. Refresh and check it again.'; END IF;
+   UPDATE public.mp_delivery_photos SET removed_at = now(), purged_at = now(), jpeg = NULL WHERE id = photo.id;
+   INSERT INTO public.mp_shipping_audit(box_id, action, operator, detail) VALUES (b.id, 'delivery_photo_remove', who, jsonb_build_object('photo_id', photo.id));
+   photo := NULL;
+  END IF;
+ ELSIF act = 'view' THEN
+  IF photo.jpeg IS NULL THEN RAISE EXCEPTION 'There is no photo for this package'; END IF;
+  INSERT INTO public.mp_shipping_audit(box_id, action, operator, detail) VALUES (b.id, 'delivery_photo_view', who, jsonb_build_object('photo_id', photo.id));
+  RETURN jsonb_build_object('photo_id', photo.id, 'sha256', photo.sha256, 'jpeg_base64', replace(encode(photo.jpeg, 'base64'), E'\n', ''));
+ END IF;
+ RETURN jsonb_build_object('ok', true, 'photo', CASE WHEN photo.id IS NOT NULL THEN jsonb_build_object('id', photo.id, 'sha256', photo.sha256,
+  'width', photo.width, 'height', photo.height, 'bytes', octet_length(photo.jpeg), 'send_to_customer', photo.send_to_customer,
+  'customer_note', photo.customer_note, 'uploaded_by', photo.uploaded_by, 'uploaded_at', photo.uploaded_at,
+  'final', photo.delivered_at IS NOT NULL, 'purged', photo.purged_at IS NOT NULL) END,
+  'can_change', b.method = 'local_delivery' AND b.handover_at IS NOT NULL AND b.delivered_at IS NULL);
+END $$;
+
+
+--
+-- Name: mp_delivery_photo_bind(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_delivery_photo_bind() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+ UPDATE public.mp_delivery_photos SET delivered_at = NEW.delivered_at WHERE box_id = NEW.id AND removed_at IS NULL;
+ RETURN NULL;
+END $$;
+
+
+--
+-- Name: mp_delivery_photo_immutable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_delivery_photo_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+ IF TG_OP = 'DELETE' OR (to_jsonb(NEW) - '{jpeg,removed_at,delivered_at,purged_at}'::text[]) IS DISTINCT FROM (to_jsonb(OLD) - '{jpeg,removed_at,delivered_at,purged_at}'::text[])
+    OR (NEW.jpeg IS DISTINCT FROM OLD.jpeg AND NEW.purged_at IS NULL) OR (OLD.delivered_at IS NOT NULL AND NEW.delivered_at IS DISTINCT FROM OLD.delivered_at) THEN
+  RAISE EXCEPTION 'A delivery photo cannot be changed';
+ END IF;
+ RETURN NEW;
+END $$;
+
+
+--
+-- Name: mp_delivery_photo_purge(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_delivery_photo_purge(keep_days integer) RETURNS bigint
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE erased bigint;
+BEGIN
+ IF keep_days IS NULL OR keep_days < 1 THEN RAISE EXCEPTION 'Keep photos for at least one day'; END IF;
+ UPDATE public.mp_delivery_photos SET jpeg = NULL, purged_at = now()
+  WHERE jpeg IS NOT NULL AND coalesce(removed_at, delivered_at) < now() - make_interval(days => keep_days);
+ GET DIAGNOSTICS erased = ROW_COUNT;
+ RETURN erased;
+END $$;
 
 
 --
@@ -9597,6 +9817,298 @@ $$;
 
 
 --
+-- Name: mp_forecast_cohort_statistic(numeric[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_forecast_cohort_statistic(p_days numeric[]) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_n integer := COALESCE(array_length(p_days, 1), 0);
+  v_median numeric;
+  v_p25 numeric;
+  v_p75 numeric;
+  v_iqr numeric;
+  v_relative numeric;
+  v_support integer;
+  v_penalty integer;
+BEGIN
+  IF v_n = 0 THEN
+    RETURN jsonb_build_object('sample_count', 0);
+  END IF;
+
+  SELECT
+    percentile_cont(0.5) WITHIN GROUP (ORDER BY d),
+    percentile_cont(0.25) WITHIN GROUP (ORDER BY d),
+    percentile_cont(0.75) WITHIN GROUP (ORDER BY d)
+  INTO v_median, v_p25, v_p75
+  FROM unnest(p_days) AS d;
+
+  v_iqr := v_p75 - v_p25;
+  -- Relative spread against the median, with a floor so a near-zero median
+  -- cannot produce an unbounded ratio.
+  v_relative := v_iqr / greatest(v_median, 1.0);
+  v_support := least(15, round(15.0 * ln(1 + v_n) / ln(1 + 8.0))::integer);
+  v_penalty := least(25, round(25.0 * least(1.0, v_relative))::integer);
+
+  RETURN jsonb_build_object(
+    'sample_count', v_n,
+    'median_days', round(v_median, 3),
+    'p25_days', round(v_p25, 3),
+    'p75_days', round(v_p75, 3),
+    'iqr_days', round(v_iqr, 3),
+    'relative_dispersion', round(v_relative, 4),
+    'support_points', v_support,
+    'dispersion_penalty', v_penalty
+  );
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_forecast_cohort_statistic(p_days numeric[]); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_forecast_cohort_statistic(p_days numeric[]) IS 'Issue #90 historical_cohort_v1: median, quartiles, saturating sample support and robust dispersion penalty of one cohort of durations.';
+
+
+--
+-- Name: mp_forecast_duration(bigint, text, timestamp without time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_forecast_duration(p_lot_nocopk bigint, p_duration_kind text, p_as_of timestamp without time zone DEFAULT NULL::timestamp without time zone) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_kind text := lower(btrim(COALESCE(p_duration_kind, '')));
+  v_enabled boolean := public.mp_setting_get_boolean('forecasting.enabled', true);
+  v_min_obs integer;
+  v_min_conf integer := public.mp_setting_get_integer('forecasting.minimum_confidence_to_display', 0);
+  v_window integer := public.mp_setting_get_integer('forecasting.history_window_days', 0);
+  v_target record;
+  v_as_of timestamp without time zone;
+  v_window_from timestamp without time zone;
+  v_tier text;
+  v_tiers text[] := ARRAY[
+    'strain+medium+components+source_medium+vendor+ancestor+source_lot',
+    'strain+medium+components+source_medium+vendor+ancestor',
+    'strain+medium+components+source_medium+vendor',
+    'strain+medium+components+source_medium',
+    'strain+medium+components',
+    'strain+medium'
+  ];
+  v_days numeric[];
+  v_stat jsonb;
+  v_chosen_tier text;
+  v_chosen_days numeric[];
+  v_chosen_stat jsonb;
+  v_confidence integer;
+  v_excluded bigint;
+  v_settings jsonb;
+  v_reasons text[] := '{}'::text[];
+  v_result jsonb;
+BEGIN
+  IF v_kind NOT IN ('inoculation_to_colonization', 'spawn_to_colonization', 'fruiting_to_first_harvest') THEN
+    RAISE EXCEPTION 'Unsupported forecast duration %', COALESCE(NULLIF(v_kind, ''), '(blank)')
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_min_obs := CASE WHEN v_kind = 'fruiting_to_first_harvest'
+                    THEN public.mp_setting_get_integer('forecasting.first_flush_min_observations', 1)
+                    ELSE public.mp_setting_get_integer('forecasting.colonization_min_observations', 1) END;
+
+  v_settings := jsonb_build_object(
+    'enabled', v_enabled,
+    'min_observations', v_min_obs,
+    'minimum_confidence_to_display', v_min_conf,
+    'history_window_days', v_window
+  );
+
+  SELECT * INTO v_target FROM public.v_forecasting_lot_identity WHERE lot_nocopk = p_lot_nocopk;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Lot % does not exist', p_lot_nocopk USING ERRCODE = '22023';
+  END IF;
+
+  v_as_of := COALESCE(
+    p_as_of,
+    CASE v_kind
+      WHEN 'inoculation_to_colonization' THEN v_target.inoculated_at
+      WHEN 'spawn_to_colonization' THEN v_target.spawned_at
+      ELSE v_target.spawned_at
+    END,
+    localtimestamp);
+  v_window_from := CASE WHEN v_window > 0 THEN v_as_of - make_interval(days => v_window) END;
+
+  IF NOT v_enabled THEN
+    RETURN jsonb_build_object(
+      'model', 'historical_cohort_v1', 'duration_kind', v_kind, 'lot_nocopk', p_lot_nocopk,
+      'status', 'disabled', 'predicted_days', NULL, 'anticipated_date', NULL, 'confidence', NULL,
+      'sample_count', 0, 'match_tier', NULL, 'reasons', to_jsonb(ARRAY['forecasting_disabled']),
+      'settings', v_settings, 'as_of', v_as_of);
+  END IF;
+
+  -- Strain is part of every tier. A mixed-strain output has no single strain
+  -- and therefore no defensible base cohort.
+  IF v_target.strain_nocopk IS NULL THEN
+    v_reasons := v_reasons || 'no_single_target_strain'::text;
+  END IF;
+  IF v_target.item_nocopk IS NULL THEN
+    v_reasons := v_reasons || 'no_target_medium'::text;
+  END IF;
+
+  IF array_length(v_reasons, 1) IS NULL THEN
+    FOREACH v_tier IN ARRAY v_tiers LOOP
+      -- Each tier adds one requirement. A dimension the target does not have
+      -- cannot match, so that tier is simply empty and the next one is tried.
+      SELECT array_agg(o.duration_days ORDER BY o.duration_days, o.lot_nocopk) INTO v_days
+      FROM public.v_forecasting_lot_observations o
+      WHERE o.duration_kind = v_kind
+        AND o.lot_nocopk <> p_lot_nocopk
+        AND o.strain_nocopk IS NOT DISTINCT FROM v_target.strain_nocopk
+        AND o.item_nocopk IS NOT DISTINCT FROM v_target.item_nocopk
+        AND (v_window_from IS NULL OR o.started_at >= v_window_from)
+        AND o.started_at <= v_as_of
+        AND (v_tier NOT LIKE '%components%'
+             OR (v_target.component_signature IS NOT NULL
+                 AND o.component_signature IS NOT DISTINCT FROM v_target.component_signature))
+        AND (v_tier NOT LIKE '%source_medium%'
+             OR (v_target.source_item_nocopk IS NOT NULL
+                 AND o.source_item_nocopk IS NOT DISTINCT FROM v_target.source_item_nocopk))
+        AND (v_tier NOT LIKE '%vendor%'
+             OR (v_target.vendor_name IS NOT NULL
+                 AND lower(o.vendor_name) IS NOT DISTINCT FROM lower(v_target.vendor_name)))
+        AND (v_tier NOT LIKE '%ancestor%'
+             OR (v_target.ancestor_nocopks <> '{}'::bigint[]
+                 AND o.ancestor_nocopks && v_target.ancestor_nocopks))
+        AND (v_tier NOT LIKE '%source_lot%'
+             OR (v_target.source_lot_nocopk IS NOT NULL
+                 AND o.source_lot_nocopk IS NOT DISTINCT FROM v_target.source_lot_nocopk))
+        -- Spawn forecasts compare the explicit grain and substrate inputs, not
+        -- only the resulting block Item.
+        AND (v_kind = 'inoculation_to_colonization'
+             OR (o.grain_item_nocopks @> v_target.grain_item_nocopks
+                 AND o.grain_item_nocopks <@ v_target.grain_item_nocopks
+                 AND o.substrate_item_nocopks @> v_target.substrate_item_nocopks
+                 AND o.substrate_item_nocopks <@ v_target.substrate_item_nocopks));
+
+      IF COALESCE(array_length(v_days, 1), 0) >= v_min_obs THEN
+        v_chosen_tier := v_tier;
+        v_chosen_days := v_days;
+        EXIT;
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF v_chosen_tier IS NULL THEN
+    IF array_length(v_reasons, 1) IS NULL THEN
+      v_reasons := v_reasons || 'insufficient_comparable_history'::text;
+    END IF;
+    RETURN jsonb_build_object(
+      'model', 'historical_cohort_v1', 'duration_kind', v_kind, 'lot_nocopk', p_lot_nocopk,
+      'status', 'unknown', 'predicted_days', NULL, 'anticipated_date', NULL, 'confidence', NULL,
+      'sample_count', 0, 'match_tier', NULL, 'reasons', to_jsonb(v_reasons),
+      'settings', v_settings, 'as_of', v_as_of);
+  END IF;
+
+  v_chosen_stat := public.mp_forecast_cohort_statistic(v_chosen_days);
+  v_confidence := greatest(0, least(100,
+      public.mp_forecast_tier_weight(v_chosen_tier)
+    + (v_chosen_stat ->> 'support_points')::integer
+    - (v_chosen_stat ->> 'dispersion_penalty')::integer));
+
+  -- How many otherwise comparable lots a #208 state correction took out of the
+  -- cohort, so the forecast can explain its own support.
+  SELECT count(*) INTO v_excluded
+  FROM public.v_forecasting_lot_identity i
+  JOIN public.v_reporting_lot_timestamp_provenance p ON p.lot_nocopk = i.lot_nocopk
+  WHERE i.lot_nocopk <> p_lot_nocopk
+    AND i.strain_nocopk IS NOT DISTINCT FROM v_target.strain_nocopk
+    AND i.item_nocopk IS NOT DISTINCT FROM v_target.item_nocopk
+    -- Only lots a state correction took out of the cohort, never lots that
+    -- simply never reached the milestone.
+    AND CASE v_kind
+          WHEN 'inoculation_to_colonization' THEN p.inoculation_to_colonization_exclusion_reason
+          WHEN 'spawn_to_colonization' THEN p.spawn_to_colonization_exclusion_reason
+          ELSE p.fruiting_to_first_harvest_exclusion_reason
+        END LIKE '%unknown_after_state_correction';
+
+  v_result := jsonb_build_object(
+    'model', 'historical_cohort_v1',
+    'duration_kind', v_kind,
+    'lot_nocopk', p_lot_nocopk,
+    'status', 'forecast',
+    'predicted_days', (v_chosen_stat ->> 'median_days')::numeric,
+    'confidence', v_confidence,
+    'match_tier', v_chosen_tier,
+    'tier_weight', public.mp_forecast_tier_weight(v_chosen_tier),
+    'excluded_unreliable_count', v_excluded,
+    'settings', v_settings,
+    'as_of', v_as_of,
+    'reasons', '[]'::jsonb
+  ) || v_chosen_stat;
+
+  -- The anticipated milestone date exists only for the colonization forecasts;
+  -- first flush stays a duration measured from an actual Fruiting Start.
+  IF v_kind <> 'fruiting_to_first_harvest' THEN
+    v_result := v_result || jsonb_build_object(
+      'anticipated_date', (v_as_of + make_interval(days => floor((v_chosen_stat ->> 'median_days')::numeric)::integer,
+                                                   secs => ((v_chosen_stat ->> 'median_days')::numeric - floor((v_chosen_stat ->> 'median_days')::numeric)) * 86400))::date);
+  ELSE
+    v_result := v_result || jsonb_build_object('anticipated_date', NULL);
+  END IF;
+
+  IF v_confidence < v_min_conf THEN
+    v_result := v_result || jsonb_build_object(
+      'status', 'unknown',
+      'predicted_days', NULL,
+      'anticipated_date', NULL,
+      'confidence', NULL,
+      'calculated_confidence', v_confidence,
+      'reasons', to_jsonb(ARRAY['below_minimum_confidence']));
+  END IF;
+
+  RETURN v_result;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_forecast_duration(p_lot_nocopk bigint, p_duration_kind text, p_as_of timestamp without time zone); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_forecast_duration(p_lot_nocopk bigint, p_duration_kind text, p_as_of timestamp without time zone) IS 'Issue #90 historical_cohort_v1: deterministic median forecast of one cultivation duration for one lot, with explainable confidence, match tier, sample support, dispersion and the settings it used. Returns an explicit unknown when the evidence is insufficient. Reads only.';
+
+
+--
+-- Name: mp_forecast_tier_weight(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_forecast_tier_weight(p_tier text) RETURNS integer
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT CASE p_tier
+    WHEN 'strain+medium' THEN 45
+    WHEN 'strain+medium+components' THEN 55
+    WHEN 'strain+medium+components+source_medium' THEN 63
+    WHEN 'strain+medium+components+source_medium+vendor' THEN 70
+    WHEN 'strain+medium+components+source_medium+vendor+ancestor' THEN 80
+    WHEN 'strain+medium+components+source_medium+vendor+ancestor+source_lot' THEN 85
+    ELSE 0
+  END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_forecast_tier_weight(p_tier text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_forecast_tier_weight(p_tier text) IS 'Issue #90 historical_cohort_v1: specificity weight of a cumulative cohort match tier. Versioned model code, deliberately not an administrator setting.';
+
+
+--
 -- Name: mp_fulfillment_assign(text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -10094,7 +10606,10 @@ BEGIN
   ELSIF v_mixed THEN
     v_treatment := NULL;
     v_source := 'unresolved_mixed';
-  ELSIF v_item.category IN ('casing', 'substrate', 'cordyceps_substrate', 'grain',
+  ELSIF v_item.category = 'casing' THEN
+    v_treatment := 'Pasteurize';
+    v_source := 'fallback';
+  ELSIF v_item.category IN ('substrate', 'cordyceps_substrate', 'grain',
                             'all_in_one_bag', 'agar_flask', 'lc_flask') THEN
     v_treatment := 'Sterilize';
     v_source := 'fallback';
@@ -10361,6 +10876,514 @@ $$;
 --
 
 COMMENT ON FUNCTION public.mp_ingredient_admin_save(p_nocopk bigint, p_ingredient_id text, p_name text, p_category text, p_default_unit text, p_preferred_vendor text, p_active boolean, p_notes text) IS 'Create/update an ingredient master row.';
+
+
+--
+-- Name: mp_ingredient_link_item(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_link_item(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_op text := public.mp_ingredient_purchasing_operator(p->>'operator');
+  v_ingredient bigint := (p->>'ingredient_id')::bigint;
+  v_item text := btrim(COALESCE(p->>'erp_item_code', ''));
+  v_uom text := p->>'canonical_uom';
+  v_reason text := btrim(COALESCE(p->>'reason', ''));
+  v_link public.mp_ingredient_erp_items%ROWTYPE;
+  v_changed boolean := false;
+BEGIN
+  IF v_reason = '' THEN RAISE EXCEPTION 'A reason is required'; END IF;
+  PERFORM 1 FROM public.ingredients WHERE nocopk = v_ingredient FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Ingredient does not exist'; END IF;
+  SELECT * INTO v_link FROM public.mp_ingredient_erp_items WHERE ingredient_id = v_ingredient AND unlinked_at IS NULL;
+
+  IF p->>'action' = 'unlink' THEN
+    IF v_link.link_id IS NOT NULL THEN
+      UPDATE public.mp_ingredient_erp_items SET unlinked_at = now(), unlinked_by = v_op, unlink_reason = v_reason
+        WHERE link_id = v_link.link_id;
+      INSERT INTO public.mp_ingredient_receipt_events (event, actor, ingredient_id, detail)
+        VALUES ('item_unlinked', v_op, v_ingredient, jsonb_build_object('erp_item_code', v_link.erp_item_code, 'reason', v_reason));
+      v_changed := true;
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'changed', v_changed, 'linked', false);
+  ELSIF p->>'action' IS DISTINCT FROM 'link' THEN
+    RAISE EXCEPTION 'Action must be link or unlink';
+  END IF;
+
+  IF v_item = '' OR v_uom IS NULL OR v_uom NOT IN ('g', 'mL', 'each') THEN
+    RAISE EXCEPTION 'An ERPNext Item code and the unit g, mL or each are required';
+  END IF;
+  IF v_link.link_id IS NULL OR v_link.erp_item_code <> v_item OR v_link.canonical_uom <> v_uom THEN
+    IF v_link.link_id IS NOT NULL THEN
+      RAISE EXCEPTION 'Ingredient is already linked to ERPNext Item % in %; unlink it first', v_link.erp_item_code, v_link.canonical_uom;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.mp_ingredient_erp_items WHERE erp_item_code = v_item AND unlinked_at IS NULL) THEN
+      RAISE EXCEPTION 'ERPNext Item % is already linked to another Ingredient', v_item;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.mp_ingredient_receipts WHERE ingredient_id = v_ingredient AND canonical_uom <> v_uom) THEN
+      RAISE EXCEPTION 'Received inventory of this Ingredient already uses another unit';
+    END IF;
+    INSERT INTO public.mp_ingredient_erp_items (ingredient_id, erp_item_code, canonical_uom, linked_by, reason)
+      VALUES (v_ingredient, v_item, v_uom, v_op, v_reason);
+    INSERT INTO public.mp_ingredient_receipt_events (event, actor, ingredient_id, detail)
+      VALUES ('item_linked', v_op, v_ingredient, jsonb_build_object('erp_item_code', v_item, 'canonical_uom', v_uom, 'reason', v_reason));
+    v_changed := true;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'changed', v_changed, 'linked', true, 'erp_item_code', v_item, 'canonical_uom', v_uom);
+END;
+$$;
+
+
+--
+-- Name: mp_ingredient_purchasing_operator(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_purchasing_operator(p_operator text) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NOT public.mp_setting_has_permission(p_operator, 'settings.write') THEN
+    RAISE EXCEPTION 'Operator is not permitted to manage ingredient purchasing' USING ERRCODE = '42501';
+  END IF;
+  RETURN lower(public.mp_normalize_operator_identity(p_operator));
+END;
+$$;
+
+
+--
+-- Name: mp_ingredient_receipt_accept_source(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_receipt_accept_source(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_op text := public.mp_ingredient_purchasing_operator(p->>'operator');
+  v_reason text := btrim(COALESCE(p->>'reason', ''));
+  v_names text[] := ARRAY['item_code', 'supplier', 'warehouse'];
+  r public.mp_ingredient_receipts%ROWTYPE;
+BEGIN
+  IF v_reason = '' THEN RAISE EXCEPTION 'A reason is required'; END IF;
+  SELECT * INTO r FROM public.mp_ingredient_receipts WHERE source_key = p->>'source_key' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Receipt line does not exist'; END IF;
+  IF r.observed_facts = r.facts THEN RETURN jsonb_build_object('ok', true, 'changed', false); END IF;
+  IF r.observed_facts - v_names <> r.facts - v_names THEN
+    RAISE EXCEPTION 'Quantity, unit, batch or time changed in ERPNext; cancel and amend the receipt there';
+  END IF;
+  UPDATE public.mp_ingredient_receipts SET facts = r.observed_facts, erp_item_code = r.observed_facts->>'item_code',
+      erp_supplier = r.observed_facts->>'supplier', erp_warehouse = r.observed_facts->>'warehouse', updated_at = now()
+    WHERE receipt_id = r.receipt_id;
+  INSERT INTO public.mp_ingredient_receipt_events (event, actor, receipt_id, ingredient_id, detail)
+    VALUES ('source_accepted', v_op, r.receipt_id, r.ingredient_id,
+            jsonb_build_object('before', r.facts, 'after', r.observed_facts, 'reason', v_reason));
+  -- The next refresh evaluates the line again and releases the hold.
+  RETURN jsonb_build_object('ok', true, 'changed', true);
+END;
+$$;
+
+
+--
+-- Name: mp_ingredient_receipt_evaluate(bigint, uuid, text, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_receipt_evaluate(p_receipt bigint, p_run uuid, p_actor text, p_missing boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  r public.mp_ingredient_receipts%ROWTYPE;
+  v_link public.mp_ingredient_erp_items%ROWTYPE;
+  v_factor numeric;
+  v_quantity numeric;
+  v_batches jsonb;
+  v_code text;
+  v_detail text;
+BEGIN
+  SELECT * INTO r FROM public.mp_ingredient_receipts WHERE receipt_id = p_receipt;
+  v_batches := r.facts->'batches';
+  IF r.canonical_quantity IS NULL THEN
+    SELECT * INTO v_link FROM public.mp_ingredient_erp_items WHERE erp_item_code = r.erp_item_code AND unlinked_at IS NULL;
+    SELECT factor INTO v_factor FROM public.mp_ingredient_uom_conversions
+      WHERE source_uom = r.stock_uom AND canonical_uom = v_link.canonical_uom AND ended_at IS NULL
+        AND (ingredient_id IS NULL OR ingredient_id = v_link.ingredient_id);
+    v_quantity := round(r.stock_quantity * v_factor, 3);
+  END IF;
+
+  IF r.erp_docstatus = 2 THEN
+    v_code := 'erp_cancelled'; v_detail := 'The Purchase Receipt was cancelled in ERPNext';
+  ELSIF p_missing THEN
+    v_code := 'erp_missing'; v_detail := 'ERPNext no longer returns this line; the receipt was deleted or the Item was renamed';
+  ELSIF r.observed_facts <> r.facts THEN
+    v_code := 'source_changed';
+    SELECT 'Changed in ERPNext: ' || string_agg(key, ', ' ORDER BY key) INTO v_detail
+      FROM jsonb_each(r.observed_facts) WHERE value IS DISTINCT FROM r.facts->key;
+  ELSIF r.erp_returned_quantity > 0 THEN
+    v_code := 'erp_return'; v_detail := format('%s %s were returned to the supplier', r.erp_returned_quantity, r.received_uom);
+  ELSIF r.canonical_quantity IS NULL THEN
+    -- ERPNext rounds to its own precision, at least 2 decimals.
+    IF v_link.link_id IS NULL THEN
+      v_code := 'item_not_linked'; v_detail := format('ERPNext Item %s is not linked to an Ingredient', r.erp_item_code);
+    ELSIF abs(r.received_quantity * r.erp_conversion_factor - r.stock_quantity) > 0.005 THEN
+      v_code := 'erp_quantity_mismatch'; v_detail := 'Quantity x conversion factor is not the ERPNext stock quantity';
+    ELSIF jsonb_array_length(v_batches) > 0
+          AND abs((SELECT sum((b->>'stock_qty')::numeric) FROM jsonb_array_elements(v_batches) b) - r.stock_quantity) > 0.005 THEN
+      v_code := 'batch_quantity_mismatch'; v_detail := 'The batches do not add up to the ERPNext stock quantity';
+    ELSIF v_factor IS NULL THEN
+      v_code := 'uom_conversion_missing'; v_detail := format('No conversion from %s to %s', r.stock_uom, v_link.canonical_uom);
+    ELSIF v_quantity <= 0 OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_batches) b
+                                     WHERE round((b->>'stock_qty')::numeric * v_factor, 3) <= 0) THEN
+      v_code := 'quantity_too_small'; v_detail := 'A quantity is 0 after rounding to 3 decimals';
+    ELSE
+      UPDATE public.mp_ingredient_receipts SET ingredient_id = v_link.ingredient_id, canonical_uom = v_link.canonical_uom,
+          canonical_factor = v_factor, canonical_quantity = v_quantity WHERE receipt_id = p_receipt;
+      -- One container for each ERP batch. The last one carries the rounding difference, so the sum is exact.
+      INSERT INTO public.mp_ingredient_inventory (receipt_id, container_no, erp_batch_no, vendor_lot_no, quantity, created_by)
+      SELECT p_receipt, n, batch, r.facts->>'vendor_lot',
+             CASE WHEN n = count(*) OVER () THEN v_quantity - (sum(part) OVER () - part) ELSE part END, p_actor
+      FROM (SELECT b->>'batch_no' AS batch, n, round((b->>'stock_qty')::numeric * v_factor, 3) AS part
+            FROM jsonb_array_elements(CASE WHEN jsonb_array_length(v_batches) > 0 THEN v_batches
+              ELSE jsonb_build_array(jsonb_build_object('stock_qty', r.stock_quantity::text)) END) WITH ORDINALITY AS t(b, n)) parts;
+      INSERT INTO public.mp_ingredient_receipt_events (event, actor, run_id, receipt_id, ingredient_id, detail)
+        VALUES ('received', p_actor, p_run, p_receipt, v_link.ingredient_id,
+                jsonb_build_object('stock_quantity', r.stock_quantity, 'stock_uom', r.stock_uom, 'factor', v_factor,
+                                   'quantity', v_quantity, 'canonical_uom', v_link.canonical_uom));
+    END IF;
+  END IF;
+
+  IF v_code IS DISTINCT FROM r.hold_code OR v_detail IS DISTINCT FROM r.hold_detail
+     OR (v_code IS NULL) <> (r.state = 'ready') THEN
+    UPDATE public.mp_ingredient_receipts SET state = CASE WHEN v_code IS NULL THEN 'ready' ELSE 'held' END,
+        hold_code = v_code, hold_detail = v_detail, updated_at = now() WHERE receipt_id = p_receipt;
+    IF v_code IS NOT NULL OR r.hold_code <> 'new' THEN
+      INSERT INTO public.mp_ingredient_receipt_events (event, actor, run_id, receipt_id, ingredient_id, detail)
+        VALUES (CASE WHEN v_code IS NULL THEN 'released' ELSE 'held' END, p_actor, p_run, p_receipt, r.ingredient_id,
+                jsonb_build_object('code', v_code, 'detail', v_detail, 'previous', NULLIF(r.hold_code, 'new')));
+    END IF;
+  END IF;
+END;
+$$;
+
+
+--
+-- Name: mp_ingredient_receipt_events_append_only(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_receipt_events_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only audit history', TG_TABLE_NAME;
+END;
+$$;
+
+
+--
+-- Name: mp_ingredient_receipt_run_begin(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_receipt_run_begin(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_op text := public.mp_ingredient_purchasing_operator(p->>'operator');
+  v_company text := btrim(COALESCE(p->>'erp_company', ''));
+  v_from date := (p->>'posted_from')::date;
+  v_to date := (p->>'posted_to')::date;
+  v_items text[];
+  v_run public.mp_ingredient_receipt_runs%ROWTYPE;
+BEGIN
+  IF v_company = '' OR btrim(COALESCE(p->>'request_key', '')) = '' OR v_from IS NULL OR v_to IS NULL
+     OR v_to < v_from OR v_to - v_from >= 92 THEN
+    RAISE EXCEPTION 'A request key, one company and a posting window of 1 to 92 days are required';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('mp_ingredient_receipts:' || v_company, 0));
+  SELECT * INTO v_run FROM public.mp_ingredient_receipt_runs WHERE request_key = p->>'request_key' FOR UPDATE;
+  IF v_run.run_id IS NOT NULL AND (v_run.erp_company, v_run.posted_from, v_run.posted_to) IS DISTINCT FROM (v_company, v_from, v_to) THEN
+    RAISE EXCEPTION 'Request key was already used for another company or window';
+  END IF;
+  IF v_run.status IN ('succeeded', 'attention') THEN
+    RETURN jsonb_build_object('replayed', true, 'run_id', v_run.run_id, 'result', v_run.result);
+  END IF;
+  -- Linked Items, and Items of lines already received in this window, so that a later unlink does not hide a cancellation.
+  SELECT array_agg(code ORDER BY code) INTO v_items FROM (
+    SELECT erp_item_code FROM public.mp_ingredient_erp_items WHERE unlinked_at IS NULL
+    UNION SELECT erp_item_code FROM public.mp_ingredient_receipts
+      WHERE erp_company = v_company AND posting_date BETWEEN v_from AND v_to) AS t(code);
+  IF v_items IS NULL THEN RAISE EXCEPTION 'No Ingredient is linked to an ERPNext Item'; END IF;
+  IF cardinality(v_items) > 200 THEN RAISE EXCEPTION 'More than 200 ERPNext Items; the read contract needs paging first'; END IF;
+  IF v_run.run_id IS NULL THEN
+    INSERT INTO public.mp_ingredient_receipt_runs (request_key, erp_company, posted_from, posted_to, item_codes, requested_by)
+      VALUES (p->>'request_key', v_company, v_from, v_to, v_items, v_op) RETURNING * INTO v_run;
+  ELSE
+    -- A lost attempt is replaced; its late answer no longer matches the attempt number.
+    UPDATE public.mp_ingredient_receipt_runs SET status = 'running', attempts = attempts + 1, item_codes = v_items,
+        started_at = now(), finished_at = NULL, last_error = NULL, requested_by = v_op
+      WHERE run_id = v_run.run_id RETURNING * INTO v_run;
+  END IF;
+  RETURN jsonb_build_object('replayed', false, 'run_id', v_run.run_id, 'attempt', v_run.attempts,
+    'correlation_id', replace(v_run.run_id::text, '-', ''),
+    'request', jsonb_build_object('company', v_run.erp_company, 'posted_from', v_run.posted_from, 'posted_to', v_run.posted_to,
+                                  'item_codes', to_jsonb(v_run.item_codes)));
+END;
+$$;
+
+
+--
+-- Name: mp_ingredient_receipt_run_fail(uuid, integer, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_receipt_run_fail(p_run uuid, p_attempt integer, p_error text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_run public.mp_ingredient_receipt_runs%ROWTYPE;
+  v_error text := left(COALESCE(NULLIF(btrim(p_error), ''), 'Unknown error'), 500);
+BEGIN
+  UPDATE public.mp_ingredient_receipt_runs SET status = 'failed', last_error = v_error, finished_at = now()
+    WHERE run_id = p_run AND attempts = p_attempt AND status = 'running' RETURNING * INTO v_run;
+  IF v_run.run_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'status', 'ignored', 'run_id', p_run,
+      'error', 'This attempt was already finished or replaced');
+  END IF;
+  INSERT INTO public.mp_ingredient_receipt_events (event, actor, run_id, detail)
+    VALUES ('run_failed', v_run.requested_by, p_run, jsonb_build_object('attempt', p_attempt, 'error', v_error));
+  RETURN jsonb_build_object('ok', false, 'status', 'failed', 'run_id', p_run, 'attempt', p_attempt, 'error', v_error,
+    'retry', 'Send the same request key again');
+END;
+$$;
+
+
+--
+-- Name: mp_ingredient_receipt_split(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_receipt_split(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_op text := public.mp_ingredient_purchasing_operator(p->>'operator');
+  v_receipt public.mp_ingredient_receipts%ROWTYPE;
+  v_old public.mp_ingredient_inventory%ROWTYPE;
+  v_parts jsonb;
+  v_existing jsonb;
+  v_next integer;
+BEGIN
+  SELECT r.* INTO v_receipt FROM public.mp_ingredient_receipts r
+    JOIN public.mp_ingredient_inventory c ON c.receipt_id = r.receipt_id
+    WHERE c.inventory_id = (p->>'inventory_id')::bigint FOR UPDATE OF r;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Container does not exist'; END IF;
+  SELECT * INTO v_old FROM public.mp_ingredient_inventory WHERE inventory_id = (p->>'inventory_id')::bigint;
+  IF jsonb_typeof(p->'parts') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'parts') NOT BETWEEN 1 AND 200 THEN
+    RAISE EXCEPTION 'A split needs 1 to 200 parts';
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p->'parts') x
+             WHERE (x->>'quantity') IS NULL OR (x->>'quantity')::numeric <= 0
+                OR (x->>'quantity')::numeric <> round((x->>'quantity')::numeric, 3)) THEN
+    RAISE EXCEPTION 'Each part needs a positive quantity with at most 3 decimals';
+  END IF;
+  SELECT jsonb_agg(jsonb_build_array((x->>'quantity')::numeric(18,3), COALESCE(NULLIF(btrim(x->>'vendor_lot_no'), ''), v_old.vendor_lot_no)) ORDER BY n)
+    INTO v_parts FROM jsonb_array_elements(p->'parts') WITH ORDINALITY AS t(x, n);
+
+  IF v_old.split_at IS NOT NULL THEN
+    SELECT jsonb_agg(jsonb_build_array(quantity, vendor_lot_no) ORDER BY container_no) INTO v_existing
+      FROM public.mp_ingredient_inventory WHERE split_from = v_old.inventory_id;
+    IF v_existing IS DISTINCT FROM v_parts THEN RAISE EXCEPTION 'Container was already split differently'; END IF;
+  ELSE
+    IF v_receipt.state <> 'ready' THEN RAISE EXCEPTION 'Receipt line is held: %', v_receipt.hold_code; END IF;
+    IF (SELECT sum((x->>0)::numeric) FROM jsonb_array_elements(v_parts) x) <> v_old.quantity THEN
+      RAISE EXCEPTION 'The parts must add up to exactly % %', v_old.quantity, v_receipt.canonical_uom;
+    END IF;
+    SELECT max(container_no) INTO v_next FROM public.mp_ingredient_inventory WHERE receipt_id = v_receipt.receipt_id;
+    UPDATE public.mp_ingredient_inventory SET split_at = now() WHERE inventory_id = v_old.inventory_id;
+    INSERT INTO public.mp_ingredient_inventory (receipt_id, container_no, split_from, erp_batch_no, vendor_lot_no, quantity, created_by)
+      SELECT v_receipt.receipt_id, v_next + n, v_old.inventory_id, v_old.erp_batch_no, x->>1, (x->>0)::numeric, v_op
+      FROM jsonb_array_elements(v_parts) WITH ORDINALITY AS t(x, n);
+    INSERT INTO public.mp_ingredient_receipt_events (event, actor, receipt_id, ingredient_id, detail)
+      VALUES ('container_split', v_op, v_receipt.receipt_id, v_receipt.ingredient_id,
+              jsonb_build_object('inventory_id', v_old.inventory_id, 'parts', v_parts));
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'replayed', v_old.split_at IS NOT NULL, 'containers',
+    (SELECT jsonb_agg(jsonb_build_object('inventory_id', inventory_id, 'quantity', quantity, 'vendor_lot_no', vendor_lot_no) ORDER BY container_no)
+     FROM public.mp_ingredient_inventory WHERE split_from = v_old.inventory_id));
+END;
+$$;
+
+
+--
+-- Name: mp_ingredient_receipts_project(uuid, integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_receipts_project(p_run uuid, p_attempt integer, p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  v_run public.mp_ingredient_receipt_runs%ROWTYPE;
+  v_seen timestamptz;
+  v_zone text := p->'source'->>'time_zone';
+  x jsonb;
+  f jsonb;
+  r public.mp_ingredient_receipts%ROWTYPE;
+  v_id bigint;
+  v_ids bigint[] := '{}';
+  v_keys text[] := '{}';
+  v_new integer := 0;
+  v_stale integer := 0;
+  v_ignored integer := 0;
+  v_holds jsonb;
+  v_result jsonb;
+BEGIN
+  SELECT * INTO v_run FROM public.mp_ingredient_receipt_runs WHERE run_id = p_run;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Receipt run does not exist'; END IF;
+  -- Same order as begin: company first, then the run.
+  PERFORM pg_advisory_xact_lock(hashtextextended('mp_ingredient_receipts:' || v_run.erp_company, 0));
+  SELECT * INTO v_run FROM public.mp_ingredient_receipt_runs WHERE run_id = p_run FOR UPDATE;
+  IF v_run.attempts <> p_attempt THEN RAISE EXCEPTION 'This attempt was replaced by a newer one'; END IF;
+  IF v_run.status IN ('succeeded', 'attention') THEN RETURN v_run.result || '{"replayed": true}'::jsonb; END IF;
+  IF v_run.status <> 'running' THEN RAISE EXCEPTION 'This attempt already failed; start it again'; END IF;
+
+  IF p->>'contract' IS DISTINCT FROM 'rootedops.purchase_receipt_lines' OR p->'version' IS DISTINCT FROM '1'::jsonb
+     OR p->'source'->>'system' IS DISTINCT FROM 'erpnext' OR p->'complete' IS DISTINCT FROM 'true'::jsonb
+     OR jsonb_typeof(p->'lines') IS DISTINCT FROM 'array' OR COALESCE(v_zone, '') = '' THEN
+    RAISE EXCEPTION 'The answer is not a complete version 1 purchase receipt snapshot';
+  END IF;
+  IF p->'query'->>'company' IS DISTINCT FROM v_run.erp_company
+     OR (p->'query'->>'posted_from')::date IS DISTINCT FROM v_run.posted_from
+     OR (p->'query'->>'posted_to')::date IS DISTINCT FROM v_run.posted_to
+     OR (SELECT array_agg(c ORDER BY c) FROM jsonb_array_elements_text(p->'query'->'item_codes') c)
+        IS DISTINCT FROM (SELECT array_agg(c ORDER BY c) FROM unnest(v_run.item_codes) c) THEN
+    RAISE EXCEPTION 'The answer belongs to another request';
+  END IF;
+  IF COALESCE(p->>'observed_at', '') !~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$' THEN
+    RAISE EXCEPTION 'The snapshot time must be UTC';
+  END IF;
+  v_seen := (p->>'observed_at')::timestamptz;
+  IF v_seen > clock_timestamp() + interval '5 minutes' THEN RAISE EXCEPTION 'The snapshot time is in the future'; END IF;
+
+  FOR x IN SELECT value FROM jsonb_array_elements(p->'lines') ORDER BY value->>'source_key' LOOP
+    IF EXISTS (SELECT 1 FROM unnest(ARRAY['receipt', 'row', 'item_code', 'supplier', 'uom', 'stock_uom', 'posting_date']) k
+               WHERE btrim(COALESCE(x->>k, '')) = '')
+       OR x->>'source_key' IS DISTINCT FROM 'erpnext:' || v_run.erp_company || ':Purchase Receipt:' || (x->>'receipt') || ':' || (x->>'row')
+       OR COALESCE(x->>'docstatus', '') NOT IN ('1', '2') OR jsonb_typeof(x->'batches') IS DISTINCT FROM 'array'
+       OR NOT (x->>'item_code') = ANY (v_run.item_codes)
+       OR NOT (x->>'posting_date')::date BETWEEN v_run.posted_from AND v_run.posted_to
+       OR COALESCE(x->>'received_at', '') !~ 'Z$' OR COALESCE(x->>'modified_at', '') !~ 'Z$'
+       OR EXISTS (SELECT 1 FROM unnest(ARRAY['qty', 'rejected_qty', 'returned_qty', 'conversion_factor', 'stock_qty']) k
+                  WHERE jsonb_typeof(x->k) IS DISTINCT FROM 'string' OR x->>k !~ '^\d+(\.\d+)?$')
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(x->'batches') b
+                  WHERE COALESCE(b->>'batch_no', '') = '' OR COALESCE(b->>'stock_qty', '') !~ '^\d+(\.\d+)?$') THEN
+      RAISE EXCEPTION 'Invalid receipt line %', COALESCE(x->>'source_key', '(no source key)');
+    END IF;
+    IF x->>'source_key' = ANY (v_keys) THEN RAISE EXCEPTION 'Receipt line % was sent twice', x->>'source_key'; END IF;
+    v_keys := v_keys || (x->>'source_key');
+
+    -- Everything that decides identity, quantity or traceability. Display names and the ERP status may change.
+    f := jsonb_build_object('item_code', x->'item_code', 'supplier', x->'supplier', 'warehouse', COALESCE(x->>'warehouse', ''),
+      'qty', (x->>'qty')::numeric, 'uom', x->'uom', 'conversion_factor', (x->>'conversion_factor')::numeric,
+      'stock_qty', (x->>'stock_qty')::numeric, 'stock_uom', x->'stock_uom', 'vendor_lot', NULLIF(x->>'vendor_lot', ''),
+      'purchase_order', NULLIF(x->>'purchase_order', ''), 'received_at', x->'received_at', 'posting_date', x->'posting_date',
+      'batches', (SELECT COALESCE(jsonb_agg(jsonb_build_object('batch_no', b->'batch_no', 'stock_qty', (b->>'stock_qty')::numeric)
+                                            ORDER BY b->>'batch_no'), '[]'::jsonb) FROM jsonb_array_elements(x->'batches') b));
+    SELECT * INTO r FROM public.mp_ingredient_receipts WHERE source_key = x->>'source_key' FOR UPDATE;
+    IF NOT FOUND THEN
+      -- Cancelled before we ever saw it, or a line with only rejected goods: nothing was received.
+      IF x->>'docstatus' = '2' OR (x->>'qty')::numeric = 0 THEN v_ignored := v_ignored + 1; CONTINUE; END IF;
+      INSERT INTO public.mp_ingredient_receipts (erp_company, erp_receipt, erp_receipt_row, source_key, facts, erp_item_code,
+          erp_supplier, erp_warehouse, received_quantity, received_uom, erp_conversion_factor, stock_quantity, stock_uom,
+          posting_date, received_at, observed_facts, observed_at, erp_docstatus, erp_modified_at, erp_time_zone,
+          state, hold_code, first_run_id, last_run_id)
+        VALUES (v_run.erp_company, x->>'receipt', x->>'row', x->>'source_key', f, x->>'item_code', x->>'supplier',
+          COALESCE(x->>'warehouse', ''), (x->>'qty')::numeric, x->>'uom', (x->>'conversion_factor')::numeric,
+          (x->>'stock_qty')::numeric, x->>'stock_uom', (x->>'posting_date')::date, (x->>'received_at')::timestamptz, f, v_seen,
+          1, (x->>'modified_at')::timestamptz, v_zone, 'held', 'new', p_run, p_run)
+        RETURNING receipt_id INTO v_id;
+      v_new := v_new + 1;
+    ELSIF v_seen < r.observed_at THEN
+      v_stale := v_stale + 1;
+      CONTINUE;
+    ELSE
+      v_id := r.receipt_id;
+    END IF;
+    UPDATE public.mp_ingredient_receipts SET observed_facts = f, observed_at = v_seen, erp_docstatus = (x->>'docstatus')::smallint,
+        erp_status = x->>'erp_status', erp_item_name = x->>'item_name', erp_description = x->>'description',
+        erp_supplier_name = x->>'supplier_name', erp_rejected_quantity = (x->>'rejected_qty')::numeric,
+        erp_returned_quantity = (x->>'returned_qty')::numeric, erp_modified_at = (x->>'modified_at')::timestamptz,
+        erp_time_zone = v_zone, last_run_id = p_run, updated_at = now()
+      WHERE receipt_id = v_id;
+    PERFORM public.mp_ingredient_receipt_evaluate(v_id, p_run, v_run.requested_by, false);
+    v_ids := v_ids || v_id;
+  END LOOP;
+
+  -- Known lines of the same window that a newer complete snapshot no longer contains.
+  FOR v_id IN SELECT receipt_id FROM public.mp_ingredient_receipts
+      WHERE erp_company = v_run.erp_company AND posting_date BETWEEN v_run.posted_from AND v_run.posted_to
+        AND erp_item_code = ANY (v_run.item_codes) AND observed_at <= v_seen AND NOT source_key = ANY (v_keys)
+      ORDER BY receipt_id LOOP
+    PERFORM public.mp_ingredient_receipt_evaluate(v_id, p_run, v_run.requested_by, true);
+    v_ids := v_ids || v_id;
+  END LOOP;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('source_key', source_key, 'code', hold_code, 'detail', hold_detail) ORDER BY source_key), '[]'::jsonb)
+    INTO v_holds FROM public.mp_ingredient_receipts WHERE receipt_id = ANY (v_ids) AND state = 'held';
+  v_result := jsonb_build_object('ok', true, 'run_id', p_run, 'attempt', p_attempt,
+    'status', CASE WHEN v_holds = '[]'::jsonb THEN 'succeeded' ELSE 'attention' END,
+    'lines', cardinality(v_keys), 'new', v_new, 'stale', v_stale, 'ignored', v_ignored,
+    'ready', cardinality(v_ids) - jsonb_array_length(v_holds), 'held', v_holds, 'observed_at', v_seen);
+  UPDATE public.mp_ingredient_receipt_runs SET status = v_result->>'status', finished_at = now(), result = v_result WHERE run_id = p_run;
+  RETURN v_result;
+END;
+$_$;
+
+
+--
+-- Name: mp_ingredient_set_conversion(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_ingredient_set_conversion(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_op text := public.mp_ingredient_purchasing_operator(p->>'operator');
+  v_ingredient bigint := (p->>'ingredient_id')::bigint;
+  v_source text := btrim(COALESCE(p->>'source_uom', ''));
+  v_factor numeric := (p->>'factor')::numeric;
+  v_uom text;
+  v_old public.mp_ingredient_uom_conversions%ROWTYPE;
+BEGIN
+  PERFORM 1 FROM public.ingredients WHERE nocopk = v_ingredient FOR UPDATE;
+  SELECT canonical_uom INTO v_uom FROM public.mp_ingredient_erp_items WHERE ingredient_id = v_ingredient AND unlinked_at IS NULL;
+  IF v_uom IS NULL THEN RAISE EXCEPTION 'Link the Ingredient to an ERPNext Item first'; END IF;
+  IF v_source = '' OR v_factor IS NULL OR NOT (v_factor > 0 AND v_factor < 1e12) OR btrim(COALESCE(p->>'basis', '')) = '' THEN
+    RAISE EXCEPTION 'A unit, a positive factor and its basis are required';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.mp_ingredient_uom_conversions
+             WHERE ingredient_id IS NULL AND source_uom = v_source AND ended_at IS NULL) THEN
+    RAISE EXCEPTION 'Unit % has an exact definition and cannot be redefined', v_source;
+  END IF;
+  SELECT * INTO v_old FROM public.mp_ingredient_uom_conversions
+    WHERE ingredient_id = v_ingredient AND source_uom = v_source AND canonical_uom = v_uom AND ended_at IS NULL;
+  IF v_old.factor = v_factor THEN
+    RETURN jsonb_build_object('ok', true, 'changed', false, 'canonical_uom', v_uom, 'factor', v_factor);
+  END IF;
+  UPDATE public.mp_ingredient_uom_conversions SET ended_at = now(), ended_by = v_op WHERE conversion_id = v_old.conversion_id;
+  INSERT INTO public.mp_ingredient_uom_conversions (ingredient_id, source_uom, canonical_uom, factor, basis, created_by)
+    VALUES (v_ingredient, v_source, v_uom, v_factor, btrim(p->>'basis'), v_op);
+  INSERT INTO public.mp_ingredient_receipt_events (event, actor, ingredient_id, detail)
+    VALUES ('conversion_set', v_op, v_ingredient, jsonb_build_object('source_uom', v_source, 'canonical_uom', v_uom,
+      'factor', v_factor, 'previous_factor', v_old.factor, 'basis', btrim(p->>'basis')));
+  RETURN jsonb_build_object('ok', true, 'changed', true, 'canonical_uom', v_uom, 'factor', v_factor);
+END;
+$$;
 
 
 --
@@ -10963,6 +11986,74 @@ $$;
 --
 
 COMMENT ON FUNCTION public.mp_item_recipe_component_admin_save(p_nocopk bigint, p_item_id bigint, p_component_set text, p_recipe_id bigint, p_component_role text, p_unit_size_lb numeric, p_default_weight_lb numeric, p_default_percent numeric, p_sort_order numeric, p_active boolean, p_notes text) IS 'Create/update allowed/default item recipe component plans; does not modify actual lot_recipe_components history.';
+
+
+--
+-- Name: mp_jpeg_clean(bytea); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_jpeg_clean(source bytea, OUT jpeg bytea, OUT width integer, OUT height integer) RETURNS record
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+ total integer := octet_length(source); at integer := 2; marker integer; size integer; segment bytea; picture bytea; ending integer;
+ orientation integer := 1; tiff bytea; big boolean; entry integer; entries integer; i integer; kept bytea := ''; components integer;
+BEGIN
+ IF source IS NULL OR total < 100 OR substr(source, 1, 3) <> '\xffd8ff' THEN RAISE EXCEPTION 'The photo must be a JPEG'; END IF;
+ LOOP
+  IF at + 4 > total OR get_byte(source, at) <> 255 THEN RAISE EXCEPTION 'The photo is damaged'; END IF;
+  marker := get_byte(source, at + 1);
+  IF marker = 255 THEN at := at + 1; CONTINUE; END IF; -- fill byte
+  size := get_byte(source, at + 2) * 256 + get_byte(source, at + 3);
+  IF size < 2 OR at + 2 + size > total THEN RAISE EXCEPTION 'The photo is damaged'; END IF;
+  segment := substr(source, at + 1, size + 2);
+  IF marker IN (192, 193) THEN
+   IF width IS NOT NULL OR size < 11 THEN RAISE EXCEPTION 'The photo is damaged'; END IF;
+   height := get_byte(segment, 5) * 256 + get_byte(segment, 6); width := get_byte(segment, 7) * 256 + get_byte(segment, 8);
+   components := get_byte(segment, 9);
+   IF get_byte(segment, 4) <> 8 OR components NOT IN (1, 3) OR width NOT BETWEEN 1 AND 12000 OR height NOT BETWEEN 1 AND 12000 THEN
+    RAISE EXCEPTION 'This kind or size of JPEG is not supported';
+   END IF;
+   kept := kept || segment;
+  ELSIF marker IN (196, 219, 221) THEN kept := kept || segment; -- tables of the picture
+  ELSIF marker = 238 AND size = 14 AND substr(segment, 5, 5) = 'Adobe'::bytea THEN kept := kept || segment; -- colour transform
+  ELSIF marker = 225 AND substr(segment, 5, 6) = '\x457869660000' AND size >= 16 THEN
+   tiff := substr(segment, 11); big := substr(tiff, 1, 2) = '\x4d4d';
+   -- A damaged EXIF block only loses the orientation.
+   IF octet_length(tiff) >= 10 THEN
+    entry := CASE WHEN big THEN get_byte(tiff, 6) * 256 + get_byte(tiff, 7) ELSE get_byte(tiff, 5) * 256 + get_byte(tiff, 4) END;
+    IF entry + 2 <= octet_length(tiff) THEN
+     entries := CASE WHEN big THEN get_byte(tiff, entry) * 256 + get_byte(tiff, entry + 1) ELSE get_byte(tiff, entry + 1) * 256 + get_byte(tiff, entry) END;
+     FOR i IN 0 .. least(entries, 200) - 1 LOOP
+      EXIT WHEN entry + 2 + (i + 1) * 12 > octet_length(tiff);
+      IF substr(tiff, entry + 3 + i * 12, 2) = (CASE WHEN big THEN '\x0112'::bytea ELSE '\x1201'::bytea END) THEN
+       orientation := get_byte(tiff, entry + 2 + i * 12 + CASE WHEN big THEN 9 ELSE 8 END);
+      END IF;
+     END LOOP;
+    END IF;
+   END IF;
+  ELSIF marker = 218 THEN
+   IF width IS NULL THEN RAISE EXCEPTION 'The photo is damaged'; END IF;
+   picture := substr(source, at + 1); -- scan header and picture data up to the first end marker
+   ending := position('\xffd9'::bytea IN picture);
+   IF ending < size + 2 THEN RAISE EXCEPTION 'The photo is incomplete'; END IF;
+   picture := substr(picture, 1, ending + 1);
+   -- Nothing that could carry text may follow the scan header.
+   FOR i IN 224 .. 239 LOOP
+    IF position(set_byte('\xff00'::bytea, 1, i) IN substr(picture, size + 3)) > 0 THEN RAISE EXCEPTION 'This kind or size of JPEG is not supported'; END IF;
+   END LOOP;
+   IF position('\xfffe'::bytea IN substr(picture, size + 3)) > 0 THEN RAISE EXCEPTION 'This kind or size of JPEG is not supported'; END IF;
+   EXIT;
+  ELSIF marker BETWEEN 224 AND 239 OR marker = 254 THEN NULL; -- other metadata is dropped
+  ELSE RAISE EXCEPTION 'This kind or size of JPEG is not supported'; -- progressive, lossless, arithmetic
+  END IF;
+  at := at + 2 + size;
+ END LOOP;
+ jpeg := '\xffd8'::bytea || CASE WHEN orientation BETWEEN 2 AND 8 THEN
+   '\xffe100224578696600004d4d002a00000008000101120003000000010000000000000000'::bytea ELSE ''::bytea END || kept || picture;
+ IF orientation BETWEEN 2 AND 8 THEN jpeg := set_byte(jpeg, 31, orientation); END IF;
+END $$;
 
 
 --
@@ -15028,6 +16119,17 @@ $$;
 --
 
 CREATE FUNCTION public.mp_lots_modify(p_lot_ids bigint[], p_actions text[], p_operator text, p_station text DEFAULT 'Dark Room'::text, p_timestamp timestamp without time zone DEFAULT NULL::timestamp without time zone, p_note text DEFAULT NULL::text) RETURNS integer
+    LANGUAGE sql
+    AS $$
+  SELECT public.mp_lots_modify_with_casing(p_lot_ids, p_actions, p_operator, p_station, p_timestamp, p_note, NULL::bigint);
+$$;
+
+
+--
+-- Name: mp_lots_modify_with_casing(bigint[], text[], text, text, timestamp without time zone, text, bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_lots_modify_with_casing(p_lot_ids bigint[], p_actions text[], p_operator text, p_station text DEFAULT 'Dark Room'::text, p_timestamp timestamp without time zone DEFAULT NULL::timestamp without time zone, p_note text DEFAULT NULL::text, p_casing_lot_id bigint DEFAULT NULL::bigint) RETURNS integer
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -15041,9 +16143,30 @@ DECLARE
   v_counter integer := 0;
   v_item_category text;
   v_lot_display_id text;
+  v_previous_casing_lot_id bigint;
+  v_casing_code text;
+  v_casing_item_id bigint;
+  v_issue text;
 BEGIN
   IF p_lot_ids IS NULL OR array_length(p_lot_ids, 1) IS NULL THEN
     RETURN 0;
+  END IF;
+
+  IF p_casing_lot_id IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM unnest(COALESCE(p_actions, ARRAY[]::text[])) a WHERE btrim(a) = 'ApplyCasing') THEN
+      RAISE EXCEPTION 'A casing source lot can be recorded only with Apply Casing';
+    END IF;
+    -- Same lock as order picking, so the source cannot be reserved meanwhile.
+    PERFORM pg_advisory_xact_lock(520052);
+    PERFORM 1 FROM public.lots l
+    WHERE l.nocopk = ANY(p_lot_ids) OR l.nocopk = p_casing_lot_id
+    ORDER BY l.nocopk FOR UPDATE;
+    v_issue := public.mp_casing_source_issue(p_casing_lot_id);
+    IF v_issue IS NOT NULL THEN
+      RAISE EXCEPTION 'Casing source lot % cannot be used: %',
+        COALESCE((SELECT l.lot_id FROM public.lots l WHERE l.nocopk = p_casing_lot_id), p_casing_lot_id::text), v_issue;
+    END IF;
+    SELECT l.lot_id, l.item_id INTO v_casing_code, v_casing_item_id FROM public.lots l WHERE l.nocopk = p_casing_lot_id;
   END IF;
 
   v_ts := COALESCE(p_timestamp, now())::timestamp without time zone;
@@ -15052,8 +16175,9 @@ BEGIN
   FOREACH v_lot_id IN ARRAY p_lot_ids LOOP
     SELECT
       lower(COALESCE(NULLIF(btrim(l.item_category_mat), ''), NULLIF(btrim(i.category), ''), '')),
-      COALESCE(NULLIF(btrim(l.lot_id), ''), v_lot_id::text)
-    INTO v_item_category, v_lot_display_id
+      COALESCE(NULLIF(btrim(l.lot_id), ''), v_lot_id::text),
+      l.casing_lot_id
+    INTO v_item_category, v_lot_display_id, v_previous_casing_lot_id
     FROM public.lots l
     LEFT JOIN public.items i ON i.nocopk = l.item_id
     WHERE l.nocopk = v_lot_id;
@@ -15091,9 +16215,15 @@ BEGIN
         END IF;
 
         v_fields := v_fields || jsonb_build_object(
-          'casing_lot_id', NULL,
-          'casing_item_id', NULL
+          'casing_lot_id', p_casing_lot_id,
+          'casing_item_id', v_casing_item_id
         );
+        IF p_casing_lot_id IS NOT NULL THEN
+          v_fields := v_fields || jsonb_build_object(
+            'casing_lot_code', v_casing_code,
+            'previous_casing_lot_id', v_previous_casing_lot_id
+          );
+        END IF;
       END IF;
 
       BEGIN
@@ -15112,6 +16242,8 @@ BEGIN
         UPDATE public.lots
         SET
           casing_applied_at = v_ts,
+          -- An application without a source keeps the lineage already recorded.
+          casing_lot_id = COALESCE(p_casing_lot_id, casing_lot_id),
           casing_notes = CASE
             WHEN p_note IS NULL OR btrim(p_note) = '' THEN casing_notes
             WHEN casing_notes IS NULL OR casing_notes = '' THEN p_note
@@ -16988,6 +18120,781 @@ COMMENT ON FUNCTION public.mp_lots_spawn_to_bulk(p_grain_lot_ids bigint[], p_sub
 
 
 --
+-- Name: mp_material_append_only(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only; reverse the transformation instead', TG_TABLE_NAME;
+END $$;
+
+
+--
+-- Name: mp_material_guard_lot(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_guard_lot() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF coalesce(current_setting('mushroomprocess.material_transformation', true), '') <> 'on'
+     AND (EXISTS (SELECT 1 FROM public.mp_material_transformation_outputs o WHERE o.lot_id = OLD.nocopk)
+          OR EXISTS (SELECT 1 FROM public.mp_material_transformation_inputs i WHERE i.lot_id = OLD.nocopk)) THEN
+    RAISE EXCEPTION 'The quantity and material class of Lot % change only through a material transformation', OLD.lot_id;
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: mp_material_lot_detail(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_lot_detail(p_lot_id text) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+  SELECT jsonb_build_object(
+    'lot', to_jsonb(m),
+    'next_types', CASE WHEN m.is_terminal THEN '[]'::jsonb ELSE
+      (SELECT coalesce(jsonb_agg(jsonb_build_object('type', t.type_key, 'name', t.display_name, 'balance_rule', t.balance_rule,
+          'allows_additions', t.allows_additions, 'output_kind', t.output_kind,
+          'outputs', (SELECT coalesce(jsonb_agg(jsonb_build_object('class', c.class_key, 'name', c.display_name, 'unit', c.unit)
+                        ORDER BY c.sort_order), '[]')
+                      FROM public.mp_transformation_type_classes r JOIN public.mp_material_classes c USING (class_key)
+                      WHERE r.type_key = t.type_key AND r.direction = 'output'
+                        AND (NOT t.same_class OR c.class_key = m.class_key))) ORDER BY t.sort_order), '[]')
+       FROM public.mp_transformation_types t JOIN public.mp_transformation_type_classes i USING (type_key)
+       WHERE t.active AND i.direction = 'input' AND i.class_key = m.class_key) END,
+    'transformations', (SELECT coalesce(jsonb_agg(public.mp_material_transformation_result(x.id) ORDER BY x.id), '[]') FROM (
+        SELECT transformation_id id FROM public.mp_material_transformation_inputs WHERE lot_id = m.lot_nocopk
+        UNION SELECT transformation_id FROM public.mp_material_transformation_outputs WHERE lot_id = m.lot_nocopk) x),
+    'upstream', (SELECT coalesce(jsonb_agg(to_jsonb(u)), '[]') FROM public.mp_material_trace('lot', m.lot_nocopk, 'upstream') u),
+    'downstream', (SELECT coalesce(jsonb_agg(to_jsonb(d)), '[]') FROM public.mp_material_trace('lot', m.lot_nocopk, 'downstream') d))
+  FROM public.v_material_lots m WHERE m.lot_id = btrim(p_lot_id);
+$$;
+
+
+--
+-- Name: mp_material_lot_refs(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_lot_refs(p_json text) RETURNS SETOF bigint
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+  SELECT DISTINCT l.nocopk
+  FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(public.mp_reporting_try_jsonb(p_json)) = 'array'
+                                      THEN public.mp_reporting_try_jsonb(p_json) ELSE '[]'::jsonb END) ref(v)
+  JOIN public.lots l ON l.lot_id = ref.v OR l.airtable_id = ref.v OR l.nocopk::text = ref.v;
+$$;
+
+
+--
+-- Name: mp_material_move_to_freeze_dryer(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_move_to_freeze_dryer(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_operator text := public.mp_normalize_operator_identity(p->>'operator');
+  v_location bigint := NULLIF(p->>'location_id', '')::bigint;
+  v_name text;
+  v_lot public.lots%ROWTYPE;
+  v_from text;
+  v_event bigint;
+BEGIN
+  IF v_operator IS NULL THEN RAISE EXCEPTION 'The operator is required'; END IF;
+  SELECT name INTO v_name FROM public.locations WHERE nocopk = v_location AND coalesce(active, true) AND lower(name) LIKE '%freeze dryer%';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Selected location is not an active Freeze Dryer location'; END IF;
+  SELECT * INTO v_lot FROM public.lots WHERE nocopk = NULLIF(p->>'lot_nocopk', '')::bigint FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Lot not found'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.mp_transformation_type_classes
+                 WHERE type_key = 'drying' AND direction = 'input' AND class_key = v_lot.item_category_mat) THEN
+    RAISE EXCEPTION 'Lot % is not a liquid extract that can be dried', v_lot.lot_id;
+  END IF;
+  IF public.mp_lifecycle_is_terminal_status(v_lot.status) THEN RAISE EXCEPTION 'Lot % is no longer active (%)', v_lot.lot_id, v_lot.status; END IF;
+  IF EXISTS (SELECT 1 FROM public.strains s WHERE s.nocopk = v_lot.strain_id AND s.regulated) THEN
+    RAISE EXCEPTION 'Lot % is regulated material; transformations cover lawful gourmet and functional food material only', v_lot.lot_id;
+  END IF;
+  IF v_lot.location_id = v_location AND v_lot.process_stage = 'freeze_drying' THEN
+    RETURN jsonb_build_object('lot_nocopk', v_lot.nocopk, 'lot_id', v_lot.lot_id, 'location', v_name, 'replayed', true);
+  END IF;
+  SELECT name INTO v_from FROM public.locations WHERE nocopk = v_lot.location_id;
+  UPDATE public.lots SET process_stage = 'freeze_drying' WHERE nocopk = v_lot.nocopk;
+  PERFORM public.mp_lot_set_location(v_lot.nocopk, v_location);
+  v_event := public.mp_events_insert(v_lot.nocopk, NULL, 'MovedToFreezeDryer', now()::timestamp, v_operator,
+    coalesce(NULLIF(btrim(p->>'station'), ''), 'Extraction'),
+    jsonb_build_object('previous_process_stage', v_lot.process_stage, 'previous_storage_location', v_from,
+      'new_storage_location_id', v_location, 'new_storage_location', v_name, 'note', NULLIF(btrim(p->>'notes'), '')));
+  PERFORM public.mp_events_link_lot(v_event, v_lot.nocopk);
+  RETURN jsonb_build_object('lot_nocopk', v_lot.nocopk, 'lot_id', v_lot.lot_id, 'location', v_name, 'replayed', false, 'event_id', v_event);
+END $$;
+
+
+--
+-- Name: mp_material_origin_lots(text, bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_origin_lots(p_kind text, p_id bigint) RETURNS SETOF bigint
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+  SELECT m.lots_id FROM public._m2m_products_lots_origin_lots m WHERE p_kind = 'product' AND m.products_id = p_id
+  UNION
+  SELECT r FROM public.products p, public.mp_material_lot_refs(p.origin_lot_ids_json) r
+  WHERE p_kind = 'product' AND p.nocopk = p_id
+  UNION
+  SELECT r FROM public.lots l, public.mp_material_lot_refs(l.parents_json) r WHERE p_kind = 'lot' AND l.nocopk = p_id;
+$$;
+
+
+--
+-- Name: mp_material_quantity(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_quantity(p_value text, p_label text) RETURNS numeric
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE v numeric;
+BEGIN
+  BEGIN v := btrim(p_value)::numeric;
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN v := NULL; END;
+  IF v IS NULL OR v = 'NaN' OR v <= 0 OR v > 1000000000 THEN
+    RAISE EXCEPTION '% must be a measured quantity greater than zero', p_label;
+  END IF;
+  IF v <> round(v, 4) THEN RAISE EXCEPTION '% has more than four decimal places', p_label; END IF;
+  RETURN trim_scale(v);
+END $$;
+
+
+--
+-- Name: mp_material_reverse(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_reverse(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_key text := NULLIF(btrim(p->>'idempotency_key'), '');
+  v_operator text := public.mp_normalize_operator_identity(p->>'operator');
+  v_reason text := NULLIF(btrim(p->>'reason'), '');
+  v_fingerprint text := md5('reverse:' || (p - 'idempotency_key')::text);
+  v_target bigint := NULLIF(p->>'transformation_id', '')::bigint;
+  v_now timestamp := now()::timestamp;
+  v_prior public.mp_material_transformations%ROWTYPE;
+  v_done public.mp_material_transformations%ROWTYPE;
+  v_line record;
+  v_remaining numeric;
+  v_id bigint;
+  v_event bigint;
+  v_consumed bigint;
+BEGIN
+  IF v_key IS NULL OR v_operator IS NULL OR v_reason IS NULL OR v_target IS NULL THEN
+    RAISE EXCEPTION 'A reversal needs a transformation, an operator, a reason and an idempotency key';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('mp_material:' || v_key, 0));
+  SELECT * INTO v_prior FROM public.mp_material_transformations WHERE idempotency_key = v_key;
+  IF FOUND THEN
+    IF v_prior.request_fingerprint <> v_fingerprint THEN
+      RAISE EXCEPTION 'This idempotency key was already used for a different request';
+    END IF;
+    RETURN public.mp_material_transformation_result(v_prior.transformation_id, true);
+  END IF;
+  SELECT * INTO v_done FROM public.mp_material_transformations WHERE transformation_id = v_target FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Transformation not found: %', v_target; END IF;
+  IF v_done.reverses_id IS NOT NULL THEN RAISE EXCEPTION 'A reversal cannot be reversed; record the transformation again'; END IF;
+  IF EXISTS (SELECT 1 FROM public.mp_material_transformations WHERE reverses_id = v_target) THEN
+    RAISE EXCEPTION 'Transformation % is already reversed', v_target;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.mp_material_transformation_outputs WHERE transformation_id = v_target AND product_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'Packaged Products are corrected through Products and reconciliation, not by reversal';
+  END IF;
+
+  PERFORM 1 FROM public.lots WHERE nocopk IN (
+    SELECT lot_id FROM public.mp_material_transformation_inputs WHERE transformation_id = v_target
+    UNION SELECT lot_id FROM public.mp_material_transformation_outputs WHERE transformation_id = v_target) ORDER BY nocopk FOR UPDATE;
+  PERFORM 1 FROM public.products WHERE nocopk IN (
+    SELECT product_id FROM public.mp_material_transformation_inputs WHERE transformation_id = v_target) ORDER BY nocopk FOR UPDATE;
+  SELECT nocopk INTO v_consumed FROM public.locations WHERE lower(btrim(name)) = 'consumed'
+    ORDER BY CASE WHEN coalesce(active, false) THEN 0 ELSE 1 END, nocopk LIMIT 1;
+
+  FOR v_line IN SELECT m.lot_id code, m.status, m.initial_quantity, m.remaining_quantity, m.is_terminal
+                FROM public.mp_material_transformation_outputs o JOIN public.v_material_lots m ON m.lot_nocopk = o.lot_id
+                WHERE o.transformation_id = v_target LOOP
+    IF v_line.is_terminal OR v_line.remaining_quantity <> v_line.initial_quantity THEN
+      RAISE EXCEPTION 'Lot % was already used or retired (%); reverse the later steps first', v_line.code, v_line.status;
+    END IF;
+  END LOOP;
+
+  PERFORM set_config('mushroomprocess.material_transformation', 'on', true);
+  v_id := nextval('public.mp_material_transformations_transformation_id_seq');
+  v_event := public.mp_events_insert(
+    (SELECT lot_id FROM public.mp_material_transformation_inputs WHERE transformation_id = v_target AND line_no = 1),
+    (SELECT product_id FROM public.mp_material_transformation_inputs WHERE transformation_id = v_target AND line_no = 1),
+    'MaterialTransformationReversed', v_now, v_operator, v_done.station,
+    jsonb_build_object('transformation_id', v_id, 'reverses_id', v_target, 'transformation_type', v_done.type_key, 'reason', v_reason));
+
+  FOR v_line IN SELECT i.*, l.lot_id code, l.status, l.remaining_weight_g, l.remaining_volume_ml, pr.product_id product_code,
+                       pr.tray_state, pr.net_weight_g, pr.storage_location_id
+                FROM public.mp_material_transformation_inputs i LEFT JOIN public.lots l ON l.nocopk = i.lot_id
+                LEFT JOIN public.products pr ON pr.nocopk = i.product_id WHERE i.transformation_id = v_target ORDER BY i.line_no LOOP
+    IF v_line.lot_id IS NOT NULL THEN
+      v_remaining := CASE v_line.unit WHEN 'g' THEN v_line.remaining_weight_g ELSE v_line.remaining_volume_ml END;
+      IF public.mp_lifecycle_is_terminal_status(v_line.status) AND v_remaining > 0 THEN
+        RAISE EXCEPTION 'Lot % was retired after this transformation', v_line.code;
+      END IF;
+      UPDATE public.lots SET
+        remaining_weight_g = CASE v_line.unit WHEN 'g' THEN v_remaining + v_line.quantity ELSE remaining_weight_g END,
+        remaining_volume_ml = CASE v_line.unit WHEN 'ml' THEN v_remaining + v_line.quantity ELSE remaining_volume_ml END,
+        status = CASE WHEN v_remaining = 0 THEN v_line.source_before->>'status' ELSE status END,
+        retired_at = CASE WHEN v_remaining = 0 THEN NULL ELSE retired_at END
+      WHERE nocopk = v_line.lot_id;
+      IF v_remaining = 0 THEN
+        PERFORM public.mp_lot_set_location(v_line.lot_id, (v_line.source_before->>'location_id')::bigint);
+      END IF;
+      PERFORM public.mp_events_link_lot(v_event, v_line.lot_id);
+    ELSE
+      IF v_line.tray_state <> 'empty_tray' OR v_line.net_weight_g <> 0 OR v_line.storage_location_id IS DISTINCT FROM v_consumed THEN
+        RAISE EXCEPTION 'Product % changed after this transformation', v_line.product_code;
+      END IF;
+      UPDATE public.products SET net_weight_g = (v_line.source_before->>'net_weight_g')::numeric,
+        net_weight_oz = (v_line.source_before->>'net_weight_oz')::numeric, tray_state = v_line.source_before->>'tray_state'
+      WHERE nocopk = v_line.product_id;
+      PERFORM public.mp_product_set_storage_location(v_line.product_id, (v_line.source_before->>'location_id')::bigint);
+      PERFORM public.mp_events_link_product(v_event, v_line.product_id);
+    END IF;
+  END LOOP;
+  -- The Lots this step created stay as history, with nothing left in them.
+  FOR v_line IN SELECT o.lot_id, o.unit FROM public.mp_material_transformation_outputs o
+                WHERE o.transformation_id = v_target AND o.lot_id IS NOT NULL LOOP
+    UPDATE public.lots SET remaining_weight_g = CASE v_line.unit WHEN 'g' THEN 0 ELSE remaining_weight_g END,
+      remaining_volume_ml = CASE v_line.unit WHEN 'ml' THEN 0 ELSE remaining_volume_ml END,
+      status = 'Retired', retired_at = v_now WHERE nocopk = v_line.lot_id;
+    PERFORM public.mp_lot_set_location(v_line.lot_id, v_consumed);
+    PERFORM public.mp_events_link_lot(v_event, v_line.lot_id);
+  END LOOP;
+
+  INSERT INTO public.mp_material_transformations(transformation_id, idempotency_key, request_fingerprint, type_key, reverses_id,
+    input_unit, input_total, strain_id, provenance_ambiguous, operator, station, occurred_at, notes, event_id)
+  VALUES (v_id, v_key, v_fingerprint, v_done.type_key, v_target, v_done.input_unit, v_done.input_total, v_done.strain_id,
+    v_done.provenance_ambiguous, v_operator, v_done.station, v_now, v_reason, v_event);
+  PERFORM set_config('mushroomprocess.material_transformation', '', true);
+  RETURN public.mp_material_transformation_result(v_id);
+END $$;
+
+
+--
+-- Name: FUNCTION mp_material_reverse(p jsonb); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_material_reverse(p jsonb) IS 'Undoes one transformation whose outputs are untouched, with a reason. History is kept; the created Lots are retired empty.';
+
+
+--
+-- Name: mp_material_trace(text, bigint, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_trace(p_kind text, p_id bigint, p_direction text DEFAULT 'upstream'::text) RETURNS TABLE(source_kind text, source_id bigint, source_code text, target_kind text, target_id bigint, target_code text, relationship text, transformation_id bigint)
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+BEGIN
+  IF p_kind IS NULL OR p_kind NOT IN ('lot', 'product') OR p_direction IS NULL OR p_direction NOT IN ('upstream', 'downstream') THEN
+    RAISE EXCEPTION 'Trace needs kind lot or product and direction upstream or downstream';
+  END IF;
+  RETURN QUERY
+  WITH RECURSIVE reached(kind, id) AS (
+    SELECT p_kind, p_id
+    UNION
+    SELECT CASE p_direction WHEN 'upstream' THEN e.source_kind ELSE e.target_kind END,
+           CASE p_direction WHEN 'upstream' THEN e.source_id ELSE e.target_id END
+    FROM reached r JOIN public.v_material_lineage_edges e
+      ON (p_direction = 'upstream' AND e.target_kind = r.kind AND e.target_id = r.id)
+      OR (p_direction = 'downstream' AND e.source_kind = r.kind AND e.source_id = r.id))
+  SELECT e.source_kind, e.source_id, coalesce(sl.lot_id, sp.product_id),
+         e.target_kind, e.target_id, coalesce(tl.lot_id, tp.product_id), e.relationship, e.transformation_id
+  FROM reached r JOIN public.v_material_lineage_edges e
+    ON (p_direction = 'upstream' AND e.target_kind = r.kind AND e.target_id = r.id)
+    OR (p_direction = 'downstream' AND e.source_kind = r.kind AND e.source_id = r.id)
+  LEFT JOIN public.lots sl ON e.source_kind = 'lot' AND sl.nocopk = e.source_id
+  LEFT JOIN public.products sp ON e.source_kind = 'product' AND sp.nocopk = e.source_id
+  LEFT JOIN public.lots tl ON e.target_kind = 'lot' AND tl.nocopk = e.target_id
+  LEFT JOIN public.products tp ON e.target_kind = 'product' AND tp.nocopk = e.target_id
+  ORDER BY e.transformation_id NULLS FIRST, e.source_kind, e.source_id, e.target_kind, e.target_id;
+END $$;
+
+
+--
+-- Name: mp_material_transform(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_transform(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_key text := NULLIF(btrim(p->>'idempotency_key'), '');
+  v_operator text := public.mp_normalize_operator_identity(p->>'operator');
+  v_station text := coalesce(NULLIF(btrim(p->>'station'), ''), 'Extraction');
+  v_notes text := NULLIF(btrim(p->>'notes'), '');
+  v_at timestamp := coalesce(NULLIF(p->>'occurred_at', '')::timestamptz, now())::timestamp;
+  v_fingerprint text := md5('transform:' || (p - 'idempotency_key')::text);
+  v_type public.mp_transformation_types%ROWTYPE;
+  v_prior public.mp_material_transformations%ROWTYPE;
+  v_class public.mp_material_classes%ROWTYPE;
+  v_lot public.lots%ROWTYPE;
+  v_product public.products%ROWTYPE;
+  v_form record;
+  v_line jsonb;
+  v_inputs jsonb := '[]';
+  v_outputs jsonb := '[]';
+  v_additions jsonb := '[]';
+  v_id bigint;
+  v_ref bigint;
+  v_n integer;
+  v_count integer;
+  v_units integer;
+  v_qty numeric;
+  v_remaining numeric;
+  v_expected numeric;
+  v_unit text;
+  v_in numeric := 0;
+  v_out numeric := 0;
+  v_loss numeric := 0;
+  v_loss_reason text := NULLIF(btrim(p->'loss'->>'reason'), '');
+  v_removed numeric;
+  v_disposition text;
+  v_strain bigint;
+  v_strain_name text;
+  v_missing_strain boolean;
+  v_vendor text;
+  v_batch text;
+  v_input_strain bigint;
+  v_use_by date;
+  v_cap date;
+  v_location bigint;
+  v_consumed bigint;
+  v_storage bigint;
+  v_origins bigint[] := '{}';
+  v_ancestors bigint[] := '{}';
+  v_parents text;
+  v_event bigint;
+  v_new bigint;
+  v_strains bigint[] := '{}';
+  v_vendors text[] := '{}';
+  v_batches text[] := '{}';
+  v_lot_inputs bigint[] := '{}';
+  v_product_inputs bigint[] := '{}';
+  v_package_class text;
+  v_in_class text;
+BEGIN
+  IF v_key IS NULL THEN RAISE EXCEPTION 'An idempotency key is required'; END IF;
+  IF v_operator IS NULL THEN RAISE EXCEPTION 'The operator is required'; END IF;
+  IF v_at > now()::timestamp + interval '5 minutes' THEN RAISE EXCEPTION 'A transformation cannot be recorded in the future'; END IF;
+
+  -- A repeated request returns the first result; the same key cannot mean something else.
+  PERFORM pg_advisory_xact_lock(hashtextextended('mp_material:' || v_key, 0));
+  SELECT * INTO v_prior FROM public.mp_material_transformations WHERE idempotency_key = v_key;
+  IF FOUND THEN
+    IF v_prior.request_fingerprint <> v_fingerprint THEN
+      RAISE EXCEPTION 'This idempotency key was already used for a different request';
+    END IF;
+    RETURN public.mp_material_transformation_result(v_prior.transformation_id, true);
+  END IF;
+
+  SELECT * INTO v_type FROM public.mp_transformation_types WHERE type_key = p->>'type' AND active;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Unknown or inactive transformation type: %', coalesce(p->>'type', '(none)'); END IF;
+  IF jsonb_typeof(p->'inputs') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'inputs') = 0 THEN
+    RAISE EXCEPTION 'At least one input is required';
+  END IF;
+
+  -- Inputs. Lock every source in one order before reading any balance.
+  FOR v_line IN SELECT value FROM jsonb_array_elements(p->'inputs') LOOP
+    IF num_nonnulls(NULLIF(v_line->>'lot_nocopk', ''), NULLIF(v_line->>'product_nocopk', '')) <> 1 THEN
+      RAISE EXCEPTION 'Each input names exactly one Lot or one Product';
+    END IF;
+    IF NULLIF(v_line->>'lot_nocopk', '') IS NOT NULL THEN
+      v_lot_inputs := v_lot_inputs || (v_line->>'lot_nocopk')::bigint;
+    ELSE v_product_inputs := v_product_inputs || (v_line->>'product_nocopk')::bigint; END IF;
+  END LOOP;
+  IF (SELECT count(DISTINCT x) FROM unnest(v_lot_inputs) x) <> cardinality(v_lot_inputs)
+     OR (SELECT count(DISTINCT x) FROM unnest(v_product_inputs) x) <> cardinality(v_product_inputs) THEN
+    RAISE EXCEPTION 'An input may be listed only once';
+  END IF;
+  PERFORM 1 FROM public.lots WHERE nocopk = ANY(v_lot_inputs) ORDER BY nocopk FOR UPDATE;
+  PERFORM 1 FROM public.products WHERE nocopk = ANY(v_product_inputs) ORDER BY nocopk FOR UPDATE;
+
+  v_n := 0;
+  FOR v_line IN SELECT value FROM jsonb_array_elements(p->'inputs') LOOP
+    v_n := v_n + 1;
+    IF NULLIF(v_line->>'lot_nocopk', '') IS NOT NULL THEN
+      v_ref := (v_line->>'lot_nocopk')::bigint;
+      SELECT * INTO v_lot FROM public.lots WHERE nocopk = v_ref;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Input Lot not found: %', v_ref; END IF;
+      SELECT * INTO v_class FROM public.mp_material_classes WHERE class_key = v_lot.item_category_mat AND source_kind = 'lot';
+      IF NOT FOUND THEN RAISE EXCEPTION 'Lot % is not a material Lot', v_lot.lot_id; END IF;
+      IF public.mp_lifecycle_is_terminal_status(v_lot.status) OR v_lot.retired_at IS NOT NULL THEN
+        RAISE EXCEPTION 'Lot % is no longer active (%)', v_lot.lot_id, v_lot.status;
+      END IF;
+      v_remaining := CASE v_class.unit WHEN 'g' THEN coalesce(v_lot.remaining_weight_g, v_lot.material_weight_g)
+                                       ELSE coalesce(v_lot.remaining_volume_ml, v_lot.total_volume_ml) END;
+      IF v_remaining IS NULL THEN RAISE EXCEPTION 'Lot % has no measured quantity', v_lot.lot_id; END IF;
+      v_input_strain := v_lot.strain_id;
+      v_vendors := v_vendors || NULLIF(btrim(coalesce(v_lot.vendor_name_mat, v_lot.vendor_name)), '');
+      v_batches := v_batches || NULLIF(btrim(v_lot.vendor_batch), '');
+      -- Starting an extraction does not copy a tray's use-by date to the batch, so read it here.
+      v_cap := least(v_cap, v_lot.use_by, (SELECT s.use_by FROM public.products s WHERE s.nocopk = v_lot.source_product_id));
+      v_origins := v_origins || ARRAY(SELECT public.mp_material_origin_lots('lot', v_ref));
+      v_ancestors := v_ancestors || v_ref || ARRAY(SELECT DISTINCT e.source_id FROM public.mp_material_trace('lot', v_ref) e
+                                                   WHERE e.source_kind = 'lot');
+      v_line := v_line || jsonb_build_object('code', v_lot.lot_id, 'before', jsonb_build_object(
+        'status', v_lot.status, 'location_id', v_lot.location_id));
+    ELSE
+      v_ref := (v_line->>'product_nocopk')::bigint;
+      SELECT * INTO v_product FROM public.products WHERE nocopk = v_ref;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Input Product not found: %', v_ref; END IF;
+      SELECT * INTO v_class FROM public.mp_material_classes WHERE class_key = v_product.item_category_mat AND source_kind = 'product';
+      IF NOT FOUND THEN RAISE EXCEPTION 'Product % is not a material source', v_product.product_id; END IF;
+      v_remaining := v_product.net_weight_g;
+      IF coalesce(v_remaining, 0) <= 0
+         OR lower(coalesce(v_product.tray_state, '')) NOT IN ('freezer_tray', 'freeze_drying') THEN
+        RAISE EXCEPTION 'Product % is not an active tray with a recorded weight', v_product.product_id;
+      END IF;
+      SELECT coalesce(v_product.strain_id, CASE WHEN count(DISTINCT l.strain_id) = 1 AND count(*) = count(l.strain_id)
+                                                THEN min(l.strain_id) END),
+             CASE WHEN count(DISTINCT x.vendor) = 1 AND count(*) = count(x.vendor) THEN min(x.vendor) END,
+             CASE WHEN count(DISTINCT x.batch) = 1 AND count(*) = count(x.batch) THEN min(x.batch) END
+        INTO v_input_strain, v_vendor, v_batch
+        FROM public.mp_material_origin_lots('product', v_ref) r JOIN public.lots l ON l.nocopk = r
+        CROSS JOIN LATERAL (SELECT NULLIF(btrim(coalesce(l.vendor_name_mat, l.vendor_name)), '') vendor,
+                                   NULLIF(btrim(l.vendor_batch), '') batch) x;
+      v_vendors := v_vendors || v_vendor;
+      v_batches := v_batches || v_batch;
+      v_cap := least(v_cap, v_product.use_by);
+      v_origins := v_origins || ARRAY(SELECT public.mp_material_origin_lots('product', v_ref));
+      v_line := v_line || jsonb_build_object('code', v_product.product_id, 'before', jsonb_build_object(
+        'tray_state', v_product.tray_state, 'location_id', v_product.storage_location_id,
+        'net_weight_g', v_product.net_weight_g, 'net_weight_oz', v_product.net_weight_oz));
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM public.mp_transformation_type_classes
+                   WHERE type_key = v_type.type_key AND direction = 'input' AND class_key = v_class.class_key) THEN
+      RAISE EXCEPTION '% does not accept % as input', v_type.display_name, v_class.display_name;
+    END IF;
+    IF v_unit IS NOT NULL AND v_unit <> v_class.unit THEN
+      RAISE EXCEPTION 'Inputs measured in g and ml cannot be added together';
+    END IF;
+    v_unit := v_class.unit;
+    IF v_type.same_class OR v_type.output_kind = 'product' THEN
+      IF v_in_class IS NOT NULL AND v_in_class <> v_class.class_key THEN
+        RAISE EXCEPTION 'Inputs must all be the same material class; blending is not supported';
+      END IF;
+    END IF;
+    v_in_class := v_class.class_key;
+    IF v_type.type_key <> 'disposal' THEN
+      IF v_cap < current_date THEN RAISE EXCEPTION '% is past its use-by date', v_line->>'code'; END IF;
+      IF EXISTS (SELECT 1 FROM public.strains s WHERE s.nocopk = v_input_strain AND s.regulated) THEN
+        RAISE EXCEPTION '% is regulated material; transformations cover lawful gourmet and functional food material only',
+          v_line->>'code';
+      END IF;
+    END IF;
+
+    v_qty := public.mp_material_quantity(v_line->>'quantity', 'Input quantity');
+    IF NULLIF(v_line->>'expected_remaining', '') IS NOT NULL THEN
+      v_expected := (v_line->>'expected_remaining')::numeric;
+      IF v_expected <> v_remaining THEN
+        RAISE EXCEPTION '% changed: % % remain, not %. Refresh and try again',
+          v_line->>'code', trim_scale(v_remaining), v_unit, v_expected;
+      END IF;
+    END IF;
+    IF v_qty > v_remaining THEN
+      RAISE EXCEPTION '% has % % left; % was requested', v_line->>'code', trim_scale(v_remaining), v_unit, v_qty;
+    END IF;
+    IF v_class.source_kind = 'product' AND v_qty <> v_remaining THEN
+      RAISE EXCEPTION 'A tray is used whole: % holds % g', v_line->>'code', trim_scale(v_remaining);
+    END IF;
+    v_in := v_in + v_qty;
+    v_strains := v_strains || coalesce(v_input_strain, 0);
+    v_inputs := v_inputs || jsonb_build_array(v_line || jsonb_build_object('line', v_n, 'class', v_class.class_key,
+      'quantity', v_qty, 'remaining', v_remaining));
+  END LOOP;
+
+  -- Provenance: one strain or none, never an arbitrary pick.
+  IF (SELECT count(DISTINCT x) FROM unnest(v_strains) x WHERE x <> 0) > 1 THEN
+    RAISE EXCEPTION 'The inputs have different strains; blending is not supported';
+  END IF;
+  v_missing_strain := 0 = ANY(v_strains);
+  IF NOT v_missing_strain THEN v_strain := v_strains[1]; END IF;
+  SELECT species_strain INTO v_strain_name FROM public.strains WHERE nocopk = v_strain;
+  v_vendor := NULL; v_batch := NULL;
+  IF cardinality(v_vendors) = v_n AND (SELECT count(DISTINCT x) = 1 AND count(x) = v_n FROM unnest(v_vendors) x) THEN
+    v_vendor := v_vendors[1];
+  END IF;
+  IF cardinality(v_batches) = v_n AND (SELECT count(DISTINCT x) = 1 AND count(x) = v_n FROM unnest(v_batches) x) THEN
+    v_batch := v_batches[1];
+  END IF;
+  SELECT coalesce(jsonb_agg(coalesce(NULLIF(btrim(l.lot_id), ''), l.nocopk::text) ORDER BY l.nocopk), '[]')::text
+    INTO v_parents FROM public.lots l WHERE l.nocopk = ANY(v_origins);
+
+  SELECT nocopk INTO v_consumed FROM public.locations WHERE lower(btrim(name)) = 'consumed'
+    ORDER BY CASE WHEN coalesce(active, false) THEN 0 ELSE 1 END, nocopk LIMIT 1;
+  SELECT nocopk INTO v_storage FROM public.locations WHERE lower(btrim(name)) IN ('products storage', 'product storage')
+    ORDER BY CASE WHEN coalesce(active, false) THEN 0 ELSE 1 END, nocopk LIMIT 1;
+  IF v_consumed IS NULL OR v_storage IS NULL THEN
+    RAISE EXCEPTION 'The Consumed and Products Storage locations are required';
+  END IF;
+
+  -- Additions are described, not interpreted.
+  IF jsonb_typeof(p->'additions') = 'array' AND jsonb_array_length(p->'additions') > 0 THEN
+    IF NOT v_type.allows_additions THEN RAISE EXCEPTION '% does not take added material', v_type.display_name; END IF;
+    FOR v_line IN SELECT value FROM jsonb_array_elements(p->'additions') LOOP
+      IF NULLIF(btrim(v_line->>'description'), '') IS NULL OR coalesce(v_line->>'unit', '') NOT IN ('g', 'ml') THEN
+        RAISE EXCEPTION 'Each addition needs a description and a unit of g or ml';
+      END IF;
+      v_additions := v_additions || jsonb_build_array(jsonb_build_object('description', btrim(v_line->>'description'),
+        'unit', v_line->>'unit', 'quantity', public.mp_material_quantity(v_line->>'quantity', 'Added quantity')));
+    END LOOP;
+  END IF;
+
+  -- Outputs: validate and total everything before anything is written.
+  IF v_type.output_kind = 'none' THEN
+    IF jsonb_typeof(p->'outputs') = 'array' AND jsonb_array_length(p->'outputs') > 0 THEN
+      RAISE EXCEPTION '% has no outputs', v_type.display_name;
+    END IF;
+    IF v_notes IS NULL THEN RAISE EXCEPTION 'A reason in notes is required to dispose of material'; END IF;
+    SELECT jsonb_agg(jsonb_build_object('class', i->>'class', 'disposition', 'disposed', 'quantity', i->'quantity'))
+      INTO v_outputs FROM jsonb_array_elements(v_inputs) i;
+    v_out := v_in;
+  ELSE
+    IF jsonb_typeof(p->'outputs') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'outputs') = 0 THEN
+      RAISE EXCEPTION 'At least one measured output is required';
+    END IF;
+    FOR v_line IN SELECT value FROM jsonb_array_elements(p->'outputs') LOOP
+      v_disposition := coalesce(NULLIF(v_line->>'disposition', ''), 'retained');
+      IF v_disposition NOT IN ('retained', 'disposed') THEN RAISE EXCEPTION 'An output is either retained or disposed'; END IF;
+      v_use_by := NULLIF(v_line->>'use_by', '')::date;
+      v_location := coalesce(NULLIF(v_line->>'location_id', '')::bigint, v_storage);
+      PERFORM 1 FROM public.locations WHERE nocopk = v_location AND coalesce(active, true)
+        AND NOT public.mp_lifecycle_is_terminal_location(name);
+      IF NOT FOUND THEN RAISE EXCEPTION 'Output location % is not an active storage location', v_location; END IF;
+
+      IF v_type.output_kind = 'product' THEN
+        IF v_disposition <> 'retained' THEN RAISE EXCEPTION 'Record material lost while packaging as loss'; END IF;
+        SELECT k.class_key, k.package_form, i.name, i.category INTO v_form
+          FROM public.mp_material_package_items k JOIN public.items i ON i.nocopk = k.item_id
+          WHERE k.item_id = NULLIF(v_line->>'package_item_id', '')::bigint AND k.active AND coalesce(i.active, true);
+        IF NOT FOUND THEN RAISE EXCEPTION 'Choose an active powder or capsule package Item'; END IF;
+        IF v_form.class_key <> v_in_class THEN
+          RAISE EXCEPTION '% cannot be filled from %', v_form.name, v_in_class;
+        END IF;
+        v_count := coalesce(NULLIF(v_line->>'package_count', '')::integer, 1);
+        IF v_count NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'Package count must be between 1 and 500'; END IF;
+        v_units := NULLIF(v_line->>'unit_count', '')::integer;
+        IF v_form.package_form = 'capsule' AND coalesce(v_units, 0) < 1 THEN
+          RAISE EXCEPTION 'A capsule package needs the number of capsules';
+        ELSIF v_form.package_form = 'powder' AND v_units IS NOT NULL THEN
+          RAISE EXCEPTION 'Only capsule packages have a capsule count';
+        END IF;
+        IF v_use_by IS NULL THEN RAISE EXCEPTION 'A package needs a use-by date'; END IF;
+        IF v_use_by < v_at::date THEN RAISE EXCEPTION 'The use-by date is before the packaging date'; END IF;
+        v_package_class := initcap(coalesce(NULLIF(btrim(v_line->>'package_class'), ''), 'Retail'));
+        IF v_package_class NOT IN ('Retail', 'Sample') THEN RAISE EXCEPTION 'Package class must be Retail or Sample'; END IF;
+        v_qty := public.mp_material_quantity(v_line->>'net_weight_g', 'Net weight per package');
+        v_out := v_out + v_qty * v_count;
+        v_line := jsonb_build_object('class', v_in_class, 'disposition', 'retained', 'quantity', v_qty, 'count', v_count,
+          'units', v_units, 'form', v_form.package_form, 'item_id', v_line->'package_item_id', 'name', v_form.name,
+          'category', v_form.category, 'package_class', v_package_class);
+      ELSE
+        SELECT c.* INTO v_class FROM public.mp_material_classes c JOIN public.mp_transformation_type_classes r USING (class_key)
+          WHERE c.class_key = v_line->>'class' AND r.type_key = v_type.type_key AND r.direction = 'output';
+        IF NOT FOUND THEN
+          RAISE EXCEPTION '% does not produce %', v_type.display_name, coalesce(v_line->>'class', '(no class)');
+        END IF;
+        IF v_type.same_class AND v_class.class_key <> v_in_class THEN
+          RAISE EXCEPTION '% keeps the material class %', v_type.display_name, v_in_class;
+        END IF;
+        IF v_line ? 'unit' AND v_line->>'unit' IS DISTINCT FROM v_class.unit THEN
+          RAISE EXCEPTION '% is measured in %', v_class.display_name, v_class.unit;
+        END IF;
+        v_qty := public.mp_material_quantity(v_line->>'quantity', v_class.display_name);
+        IF v_class.unit = v_unit THEN v_out := v_out + v_qty; END IF;
+        v_line := jsonb_build_object('class', v_class.class_key, 'disposition', v_disposition, 'quantity', v_qty,
+          'notes', NULLIF(btrim(v_line->>'notes'), ''));
+      END IF;
+      -- An output may expire earlier than its inputs, never later.
+      IF v_use_by > v_cap THEN
+        RAISE EXCEPTION 'The use-by date % is later than the input material allows (%)', v_use_by, v_cap;
+      END IF;
+      v_outputs := v_outputs || jsonb_build_array(v_line || jsonb_build_object('location_id', v_location,
+        'use_by', coalesce(v_use_by, v_cap)));
+    END LOOP;
+  END IF;
+
+  -- Conservation.
+  IF NULLIF(p->'loss'->>'quantity', '') IS NOT NULL AND (p->'loss'->>'quantity')::numeric <> 0 THEN
+    IF v_type.output_kind = 'none' THEN RAISE EXCEPTION 'Disposal records the whole quantity; it has no separate loss'; END IF;
+    v_loss := public.mp_material_quantity(p->'loss'->>'quantity', 'Loss');
+    IF v_loss_reason IS NULL THEN RAISE EXCEPTION 'A loss needs a reason'; END IF;
+    IF v_loss > v_in THEN RAISE EXCEPTION 'The loss is greater than the input'; END IF;
+  ELSE v_loss_reason := NULL; END IF;
+  IF v_type.balance_rule = 'conserved' AND v_in <> v_out + v_loss THEN
+    RAISE EXCEPTION 'Quantities do not balance: input % %, outputs %, loss %', v_in, v_unit, v_out, v_loss;
+  ELSIF v_type.balance_rule = 'reducing' THEN
+    v_removed := v_in - v_out - v_loss;
+    IF v_removed < 0 THEN
+      RAISE EXCEPTION 'Quantities do not balance: outputs % and loss % exceed the input % %', v_out, v_loss, v_in, v_unit;
+    END IF;
+  END IF;
+
+  -- Write. Output Lots first, so the event can name them.
+  PERFORM set_config('mushroomprocess.material_transformation', 'on', true);
+  v_id := nextval('public.mp_material_transformations_transformation_id_seq');
+  v_event := public.mp_events_insert(
+    v_lot_inputs[1], v_product_inputs[1], 'MaterialTransformation', v_at, v_operator, v_station,
+    jsonb_build_object('action', v_type.display_name, 'transformation_id', v_id, 'transformation_type', v_type.type_key,
+      'input_codes', (SELECT jsonb_agg(i->>'code') FROM jsonb_array_elements(v_inputs) i),
+      'input_total', v_in, 'input_unit', v_unit, 'loss_quantity', v_loss, 'loss_reason', v_loss_reason,
+      'removed_quantity', v_removed, 'note', v_notes));
+  INSERT INTO public.mp_material_transformations(transformation_id, idempotency_key, request_fingerprint, type_key, input_unit,
+    input_total, loss_quantity, loss_reason, removed_quantity, strain_id, provenance_ambiguous, operator, station, occurred_at,
+    notes, event_id)
+  VALUES (v_id, v_key, v_fingerprint, v_type.type_key, v_unit, v_in, v_loss, v_loss_reason, v_removed, v_strain,
+    v_missing_strain, v_operator, v_station, v_at, v_notes, v_event);
+
+  INSERT INTO public.mp_material_transformation_additions(transformation_id, line_no, description, quantity, unit)
+  SELECT v_id, n, a->>'description', (a->>'quantity')::numeric, a->>'unit'
+  FROM jsonb_array_elements(v_additions) WITH ORDINALITY x(a, n);
+
+  FOR v_line IN SELECT value FROM jsonb_array_elements(v_inputs) LOOP
+    v_qty := (v_line->>'quantity')::numeric;
+    v_remaining := (v_line->>'remaining')::numeric - v_qty;
+    INSERT INTO public.mp_material_transformation_inputs(transformation_id, line_no, lot_id, product_id, class_key, quantity,
+      unit, remaining_before, remaining_after, source_before)
+    VALUES (v_id, (v_line->>'line')::integer, NULLIF(v_line->>'lot_nocopk', '')::bigint,
+      NULLIF(v_line->>'product_nocopk', '')::bigint, v_line->>'class', v_qty, v_unit,
+      (v_line->>'remaining')::numeric, v_remaining, v_line->'before');
+    IF NULLIF(v_line->>'lot_nocopk', '') IS NOT NULL THEN
+      v_ref := (v_line->>'lot_nocopk')::bigint;
+      UPDATE public.lots SET
+        remaining_weight_g = CASE v_unit WHEN 'g' THEN v_remaining ELSE remaining_weight_g END,
+        remaining_volume_ml = CASE v_unit WHEN 'ml' THEN v_remaining ELSE remaining_volume_ml END,
+        status = CASE WHEN v_remaining > 0 THEN status WHEN v_type.output_kind = 'none' THEN 'Retired' ELSE 'Consumed' END,
+        retired_at = CASE WHEN v_remaining = 0 AND v_type.output_kind = 'none' THEN v_at ELSE retired_at END
+      WHERE nocopk = v_ref;
+      IF v_remaining = 0 THEN PERFORM public.mp_lot_set_location(v_ref, v_consumed); END IF;
+      PERFORM public.mp_events_link_lot(v_event, v_ref);
+    ELSE
+      v_ref := (v_line->>'product_nocopk')::bigint;
+      UPDATE public.products SET net_weight_g = 0, net_weight_oz = 0, tray_state = 'empty_tray' WHERE nocopk = v_ref;
+      PERFORM public.mp_product_set_storage_location(v_ref, v_consumed);
+      PERFORM public.mp_events_link_product(v_event, v_ref);
+    END IF;
+  END LOOP;
+
+  v_n := 0;
+  FOR v_line IN SELECT value FROM jsonb_array_elements(v_outputs) LOOP
+    v_qty := (v_line->>'quantity')::numeric;
+    IF v_line->>'disposition' = 'disposed' THEN
+      v_n := v_n + 1;
+      INSERT INTO public.mp_material_transformation_outputs(transformation_id, line_no, disposition, class_key, quantity, unit)
+      SELECT v_id, v_n, 'disposed', c.class_key, v_qty, c.unit FROM public.mp_material_classes c WHERE c.class_key = v_line->>'class';
+    ELSIF v_type.output_kind = 'product' THEN
+      FOR v_count IN 1..(v_line->>'count')::integer LOOP
+        v_n := v_n + 1;
+        INSERT INTO public.products(item_id, name_mat, item_category_mat, net_weight_g, net_weight_oz, pack_date, use_by,
+          package_class, package_item_id, package_size, package_count, storage_location_id, origin_lot_ids_json, strain_id, notes, operator)
+        SELECT (v_line->>'item_id')::bigint, v_line->>'name', v_line->>'category', v_qty, v_qty / 28.349523125, v_at::date,
+          (v_line->>'use_by')::date, v_line->>'package_class', (v_line->>'item_id')::bigint,
+          CASE v_line->>'form' WHEN 'capsule' THEN (v_line->>'units') || ' capsules' ELSE v_qty::text || ' g' END, 1,
+          (v_line->>'location_id')::bigint,
+          (SELECT coalesce(jsonb_agg(l.lot_id ORDER BY l.nocopk), '[]')::text FROM public.lots l
+            WHERE l.nocopk = ANY(v_origins || v_ancestors)), v_strain, v_notes, v_operator
+        RETURNING nocopk INTO v_new;
+        -- Every upstream material Lot and harvest origin stays visible on the package itself.
+        INSERT INTO public._m2m_products_lots_origin_lots(products_id, lots_id)
+        SELECT v_new, x FROM (SELECT DISTINCT unnest(v_origins || v_ancestors) x) a ON CONFLICT DO NOTHING;
+        PERFORM public.mp_product_set_storage_location(v_new, (v_line->>'location_id')::bigint);
+        INSERT INTO public.mp_material_transformation_outputs(transformation_id, line_no, disposition, product_id, class_key,
+          quantity, unit, package_form, unit_count)
+        VALUES (v_id, v_n, 'retained', v_new, v_line->>'class', v_qty, 'g', v_line->>'form', (v_line->>'units')::integer);
+        PERFORM public.mp_events_link_product(v_event, v_new);
+      END LOOP;
+    ELSE
+      v_n := v_n + 1;
+      SELECT * INTO v_class FROM public.mp_material_classes WHERE class_key = v_line->>'class';
+      INSERT INTO public.lots(lot_id, item_id, item_name_mat, item_category_mat, strain_id, strain_species_strain_mat,
+        vendor_name_mat, vendor_name, vendor_batch, qty, status, location_id, operator, created_at, use_by, process_stage,
+        material_state, material_weight_g, remaining_weight_g, total_volume_ml, remaining_volume_ml, source_lot_id,
+        parents_json, notes)
+      SELECT public.mp_generate_lot_id(), i.nocopk, i.name, v_class.class_key, v_strain, v_strain_name, v_vendor, v_vendor,
+        v_batch, 1, v_class.lot_status, (v_line->>'location_id')::bigint, v_operator, v_at, (v_line->>'use_by')::date,
+        v_type.type_key, v_class.material_state,
+        CASE v_class.unit WHEN 'g' THEN v_qty END, CASE v_class.unit WHEN 'g' THEN v_qty END,
+        CASE v_class.unit WHEN 'ml' THEN v_qty END, CASE v_class.unit WHEN 'ml' THEN v_qty END,
+        -- source_lot_id is a single direct parent; a merge has several and keeps them in the ledger.
+        CASE WHEN cardinality(v_lot_inputs) = 1 THEN v_lot_inputs[1] END, v_parents, v_line->>'notes'
+      FROM public.items i WHERE i.nocopk = v_class.item_id
+      RETURNING nocopk INTO v_new;
+      PERFORM public.mp_lot_set_location(v_new, (v_line->>'location_id')::bigint);
+      INSERT INTO public.mp_material_transformation_outputs(transformation_id, line_no, disposition, lot_id, class_key, quantity, unit)
+      VALUES (v_id, v_n, 'retained', v_new, v_class.class_key, v_qty, v_class.unit);
+      PERFORM public.mp_events_link_lot(v_event, v_new);
+    END IF;
+  END LOOP;
+  PERFORM set_config('mushroomprocess.material_transformation', '', true);
+  RETURN public.mp_material_transformation_result(v_id);
+END $$;
+
+
+--
+-- Name: FUNCTION mp_material_transform(p jsonb); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_material_transform(p jsonb) IS 'Records one measured material transformation atomically and idempotently (#98-#101): locks and draws down the inputs, creates Lots or powder Products, records loss and disposal, and writes one event.';
+
+
+--
+-- Name: mp_material_transformation_result(bigint, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_material_transformation_result(p_id bigint, p_replayed boolean DEFAULT false) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+  SELECT jsonb_build_object(
+    'transformation_id', t.transformation_id, 'type', t.type_key, 'reverses_id', t.reverses_id, 'replayed', p_replayed,
+    'event_id', t.event_id, 'operator', t.operator, 'occurred_at', t.occurred_at, 'notes', t.notes,
+    'input_total', t.input_total, 'input_unit', t.input_unit, 'loss_quantity', t.loss_quantity, 'loss_reason', t.loss_reason,
+    'removed_quantity', t.removed_quantity, 'provenance_ambiguous', t.provenance_ambiguous,
+    'reversed_by', (SELECT r.transformation_id FROM public.mp_material_transformations r WHERE r.reverses_id = t.transformation_id),
+    'inputs', coalesce((SELECT jsonb_agg(jsonb_build_object('lot_nocopk', i.lot_id, 'product_nocopk', i.product_id,
+        'code', coalesce(l.lot_id, p.product_id), 'class', i.class_key, 'quantity', i.quantity, 'unit', i.unit,
+        'remaining_after', i.remaining_after) ORDER BY i.line_no)
+      FROM public.mp_material_transformation_inputs i LEFT JOIN public.lots l ON l.nocopk = i.lot_id
+      LEFT JOIN public.products p ON p.nocopk = i.product_id WHERE i.transformation_id = t.transformation_id), '[]'),
+    'additions', coalesce((SELECT jsonb_agg(jsonb_build_object('description', a.description, 'quantity', a.quantity,
+        'unit', a.unit) ORDER BY a.line_no)
+      FROM public.mp_material_transformation_additions a WHERE a.transformation_id = t.transformation_id), '[]'),
+    'outputs', coalesce((SELECT jsonb_agg(jsonb_build_object('lot_nocopk', o.lot_id, 'product_nocopk', o.product_id,
+        'code', coalesce(l.lot_id, p.product_id), 'class', o.class_key, 'disposition', o.disposition, 'quantity', o.quantity,
+        'unit', o.unit, 'package_form', o.package_form, 'unit_count', o.unit_count) ORDER BY o.line_no)
+      FROM public.mp_material_transformation_outputs o LEFT JOIN public.lots l ON l.nocopk = o.lot_id
+      LEFT JOIN public.products p ON p.nocopk = o.product_id WHERE o.transformation_id = t.transformation_id), '[]'))
+  FROM public.mp_material_transformations t WHERE t.transformation_id = p_id;
+$$;
+
+
+--
 -- Name: mp_normalize_gtin_text(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -17095,6 +19002,548 @@ BEGIN
   RETURN v;
 END;
 $$;
+
+
+--
+-- Name: mp_packing_slip(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE act text := coalesce(p->>'action', ''); who text := nullif(btrim(p->>'operator'), ''); why text := nullif(btrim(p->>'reason'), ''); ref text := nullif(btrim(p->>'reference'), '');
+ o public.mp_commerce_orders%ROWTYPE; s public.mp_packing_slips%ROWTYPE; j public.mp_packing_slip_jobs%ROWTYPE; facts jsonb; slip uuid;
+BEGIN
+ IF who IS NULL THEN RAISE EXCEPTION 'Authenticated operator required'; END IF;
+ IF act <> 'status' AND act <> 'pdf' THEN PERFORM pg_advisory_xact_lock(520052); END IF;
+ SELECT * INTO o FROM public.mp_commerce_orders WHERE provider = coalesce(p->>'provider', 'woocommerce') AND site_key = p->>'site_key' AND external_order_id = p->>'external_order_id';
+ IF NOT FOUND THEN
+  IF act = 'status' THEN RETURN jsonb_build_object('slips', '[]'::jsonb, 'jobs', '[]'::jsonb, 'boxes', '[]'::jsonb); END IF;
+  RAISE EXCEPTION 'This order has not been received yet';
+ END IF;
+ IF act = 'status' THEN
+  RETURN jsonb_build_object('printing', public.mp_packing_slip_printing(), 'open', public.mp_packing_slip_open(o),
+   'request', (SELECT jsonb_build_object('at', requested_at, 'error', last_error, 'stopped', attempts >= 20) FROM public.mp_packing_slip_requests WHERE (provider, site_key, external_order_id) = (o.provider, o.site_key, o.external_order_id)),
+   'slips', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'box_id', x.box_id, 'box', b.reference, 'revision', x.revision, 'created_at', x.created_at) ORDER BY x.box_id NULLS FIRST, x.revision DESC), '[]')
+     FROM public.mp_packing_slips x LEFT JOIN public.mp_shipping_boxes b ON b.id = x.box_id WHERE (x.provider, x.site_key, x.external_order_id) = (o.provider, o.site_key, o.external_order_id)),
+   'boxes', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'reference', b.reference) ORDER BY b.created_at), '[]') FROM public.mp_shipping_boxes b
+     WHERE (b.provider, b.site_key, b.external_order_id) = (o.provider, o.site_key, o.external_order_id) AND b.preparation <> 'cancelled' AND EXISTS (SELECT FROM public.mp_shipping_box_units u WHERE u.box_id = b.id)),
+   'jobs', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'slip_id', q.slip_id, 'state', q.state, 'automatic', q.automatic_order IS NOT NULL, 'by', q.requested_by, 'at', q.created_at, 'claimed_at', q.claimed_at, 'error', q.error) ORDER BY q.id DESC), '[]')
+     FROM public.mp_packing_slip_jobs q JOIN public.mp_packing_slips x ON x.id = q.slip_id WHERE (x.provider, x.site_key, x.external_order_id) = (o.provider, o.site_key, o.external_order_id)));
+ ELSIF act = 'prepare' THEN
+  INSERT INTO public.mp_packing_slip_requests(provider, site_key, external_order_id, requested_by) VALUES (o.provider, o.site_key, o.external_order_id, who)
+   ON CONFLICT (provider, site_key, external_order_id) DO UPDATE SET attempts = 0, next_attempt_at = now(), last_error = NULL;
+  RETURN jsonb_build_object('ok', true);
+ ELSIF act = 'package' THEN
+  SELECT content->'facts' || jsonb_build_object('lines', (SELECT jsonb_agg(v - 'each') FROM jsonb_array_elements(content->'lines') v)) INTO facts FROM public.mp_packing_slips
+   WHERE (provider, site_key, external_order_id) = (o.provider, o.site_key, o.external_order_id) AND box_id IS NULL ORDER BY revision DESC LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Prepare the packing slip of the order first'; END IF;
+  IF NOT EXISTS (SELECT FROM public.mp_shipping_boxes b JOIN public.mp_shipping_box_units u ON u.box_id = b.id WHERE b.id = (p->>'box_id')::uuid AND b.preparation <> 'cancelled'
+    AND (b.provider, b.site_key, b.external_order_id) = (o.provider, o.site_key, o.external_order_id)) THEN RAISE EXCEPTION 'Choose a package of this order that has units'; END IF;
+  RETURN jsonb_build_object('ok', true, 'slip_id', public.mp_packing_slip_save(o, (p->>'box_id')::uuid, facts, who));
+ ELSIF act IN ('confirm', 'recover') THEN
+  SELECT q.* INTO j FROM public.mp_packing_slip_jobs q JOIN public.mp_packing_slips x ON x.id = q.slip_id
+   WHERE q.id = (p->>'job_id')::bigint AND (x.provider, x.site_key, x.external_order_id) = (o.provider, o.site_key, o.external_order_id) FOR UPDATE OF q;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Choose a print of this order'; END IF;
+  IF act = 'confirm' THEN
+   IF j.state = 'confirmed' THEN RETURN jsonb_build_object('ok', true, 'duplicate', true); END IF;
+   IF j.state NOT IN ('submitted', 'printing') THEN RAISE EXCEPTION 'Only a sent copy can be confirmed'; END IF;
+   UPDATE public.mp_packing_slip_jobs SET state = 'confirmed', finished_at = now(), reason = concat_ws('; ', reason, 'confirmed by ' || who) WHERE id = j.id;
+  ELSE
+   IF j.state <> 'printing' OR j.claimed_at > now() - interval '2 minutes' THEN RAISE EXCEPTION 'Only a print without an answer for two minutes can be closed'; END IF;
+   IF why IS NULL THEN RAISE EXCEPTION 'Enter what you found at the printer'; END IF;
+   UPDATE public.mp_packing_slip_jobs SET state = 'failed', finished_at = now(), error = 'No answer from the printer service', reason = concat_ws('; ', reason, why || ' (' || who || ')') WHERE id = j.id;
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+ END IF;
+ SELECT * INTO s FROM public.mp_packing_slips WHERE id = (p->>'slip_id')::uuid AND (provider, site_key, external_order_id) = (o.provider, o.site_key, o.external_order_id);
+ IF NOT FOUND THEN RAISE EXCEPTION 'Choose a packing slip of this order'; END IF;
+ IF act = 'pdf' THEN
+  RETURN jsonb_build_object('pdf_base64', translate(encode(s.pdf, 'base64'), E'\n', ''), 'sha256', s.pdf_sha256,
+   'name', regexp_replace('packing-slip-' || (s.content->'facts'->>'order_number') || coalesce('-' || (s.content->'box'->>'reference'), '') || '-r' || s.revision, '[^A-Za-z0-9._-]+', '-', 'g') || '.pdf');
+ ELSIF act = 'print' THEN
+  IF ref IS NULL THEN RAISE EXCEPTION 'A reference for this print is required'; END IF;
+  SELECT * INTO j FROM public.mp_packing_slip_jobs WHERE reference = ref;
+  IF FOUND THEN RETURN jsonb_build_object('ok', true, 'duplicate', true, 'job_id', j.id); END IF;
+  IF NOT public.mp_packing_slip_printing() THEN RAISE EXCEPTION 'Printing is not set up on this installation. Open the PDF and print it from the browser'; END IF;
+  IF EXISTS (SELECT FROM public.mp_packing_slip_jobs WHERE slip_id = s.id AND state IN ('queued', 'printing')) THEN RAISE EXCEPTION 'A copy of this packing slip is already waiting for the printer'; END IF;
+  INSERT INTO public.mp_packing_slip_jobs(slip_id, reference, requested_by, reason) VALUES (s.id, ref, who, why) RETURNING * INTO j;
+  RETURN jsonb_build_object('ok', true, 'job_id', j.id);
+ END IF;
+ RAISE EXCEPTION 'Unsupported packing slip action';
+END $$;
+
+
+--
+-- Name: mp_packing_slip_configure(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_configure(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE logo bytea := decode(nullif(p->>'logo_base64', ''), 'base64'); at integer := 2; marker integer; w integer; h integer; c integer;
+BEGIN
+ IF logo IS NOT NULL THEN
+  IF substr(logo, 1, 2) <> '\xffd8'::bytea THEN RAISE EXCEPTION 'The logo must be a JPEG'; END IF;
+  WHILE at + 9 < octet_length(logo) LOOP
+   marker := get_byte(logo, at + 1);
+   IF get_byte(logo, at) <> 255 THEN EXIT; END IF;
+   IF marker IN (192, 193) THEN h := get_byte(logo, at+5)*256 + get_byte(logo, at+6); w := get_byte(logo, at+7)*256 + get_byte(logo, at+8); c := get_byte(logo, at+9); EXIT; END IF;
+   at := at + 2 + get_byte(logo, at+2)*256 + get_byte(logo, at+3);
+  END LOOP;
+  IF coalesce(w, 0) = 0 OR coalesce(h, 0) = 0 OR c NOT IN (1, 3) THEN RAISE EXCEPTION 'The logo must be a baseline gray or RGB JPEG'; END IF;
+ END IF;
+ PERFORM now() AT TIME ZONE coalesce(p->>'timezone', 'America/Denver');
+ INSERT INTO public.mp_packing_slip_settings AS x(installation, automatic, merchant, contact, timezone, logo_jpeg, logo_width, logo_height, logo_components)
+  VALUES (public.mp_packing_slip_installation(), coalesce((p->>'automatic')::boolean, false), p->>'merchant',
+   ARRAY(SELECT jsonb_array_elements_text(coalesce(p->'contact', '[]'))), coalesce(p->>'timezone', 'America/Denver'), logo, w, h, c)
+  ON CONFLICT (only_row) DO UPDATE SET installation = excluded.installation, automatic = excluded.automatic, merchant = excluded.merchant, contact = excluded.contact,
+   timezone = excluded.timezone, logo_jpeg = excluded.logo_jpeg, logo_width = excluded.logo_width, logo_height = excluded.logo_height, logo_components = excluded.logo_components, updated_at = now();
+ RETURN (SELECT to_jsonb(x) - 'logo_jpeg' FROM public.mp_packing_slip_settings x);
+END $$;
+
+
+--
+-- Name: mp_packing_slip_installation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_installation() RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+ SELECT (SELECT system_identifier::text FROM pg_control_system()) || '/' || current_database()
+$$;
+
+
+--
+-- Name: mp_commerce_orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_commerce_orders (
+    provider text NOT NULL,
+    site_key text NOT NULL,
+    external_order_id text NOT NULL,
+    revision bigint NOT NULL,
+    status text NOT NULL,
+    snapshot jsonb NOT NULL,
+    fulfilled boolean DEFAULT false NOT NULL,
+    inventory_committed boolean DEFAULT false NOT NULL,
+    fulfillment_reference text,
+    reservation_confirmed boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: mp_packing_slip_open(public.mp_commerce_orders); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_open(o public.mp_commerce_orders) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+ SELECT o.status NOT IN ('cancelled', 'failed', 'refunded') AND coalesce(jsonb_array_length(o.snapshot->'refunds'), 0) = 0
+$$;
+
+
+--
+-- Name: mp_packing_slip_order_ready(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_order_ready() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+ BEGIN
+  IF public.mp_packing_slip_printing() AND (SELECT automatic FROM public.mp_packing_slip_settings) AND public.mp_packing_slip_open(NEW) AND NOT NEW.fulfilled THEN
+   INSERT INTO public.mp_packing_slip_requests(provider, site_key, external_order_id, automatic, requested_by)
+    VALUES (NEW.provider, NEW.site_key, NEW.external_order_id, true, 'automatic')
+    ON CONFLICT (provider, site_key, external_order_id) DO UPDATE SET automatic = true;
+  END IF;
+ EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Packing slip request failed: %', SQLSTATE;
+ END;
+ RETURN NULL;
+END $$;
+
+
+--
+-- Name: mp_packing_slip_payment(public.mp_commerce_orders); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_payment(o public.mp_commerce_orders) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE total numeric := (o.snapshot->>'total')::numeric; seen jsonb; due numeric;
+BEGIN
+ IF total = 0 THEN RETURN jsonb_build_object('text', 'No payment required', 'paid', NULL, 'due', NULL); END IF;
+ SELECT evidence INTO seen FROM public.mp_commerce_payment_matches WHERE (provider, site_key, external_order_id) = (o.provider, o.site_key, o.external_order_id);
+ IF seen->>'state' = 'captured' AND (seen->>'refunded_amount')::numeric = 0 AND (seen->>'captured_amount')::numeric = total THEN
+  RETURN jsonb_build_object('text', 'Paid in full', 'paid', to_char(total, 'FM999999990.00'), 'due', '0.00'); END IF;
+ SELECT amount_due INTO due FROM public.mp_commerce_cash_deferrals WHERE (provider, site_key, external_order_id) = (o.provider, o.site_key, o.external_order_id);
+ IF public.mp_commerce_cash_received(o.provider, o.site_key, o.external_order_id) THEN
+  RETURN jsonb_build_object('text', 'Cash received', 'paid', to_char(total, 'FM999999990.00'), 'due', '0.00'); END IF;
+ IF due IS NOT NULL THEN RETURN jsonb_build_object('text', 'Cash due at handover', 'paid', '0.00', 'due', to_char(due, 'FM999999990.00')); END IF;
+ RETURN jsonb_build_object('text', 'Payment not verified here', 'paid', NULL, 'due', NULL);
+END $$;
+
+
+--
+-- Name: mp_packing_slip_print(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_print(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE j public.mp_packing_slip_jobs%ROWTYPE; s public.mp_packing_slips%ROWTYPE; claim uuid;
+BEGIN
+ IF coalesce(p->>'daemon', '') = '' THEN RAISE EXCEPTION 'Daemon identity required'; END IF;
+ PERFORM pg_advisory_xact_lock(520052);
+ IF p->>'action' = 'claim' THEN
+  IF NOT public.mp_packing_slip_printing() THEN RETURN '{}'; END IF;
+  -- A cancelled or refunded order is not printed automatically any more.
+  UPDATE public.mp_packing_slip_jobs q SET state = 'void', finished_at = now(), error = 'Order cancelled or refunded before printing'
+   FROM public.mp_packing_slips x JOIN public.mp_commerce_orders o USING (provider, site_key, external_order_id)
+   WHERE q.state = 'queued' AND q.automatic_order IS NOT NULL AND x.id = q.slip_id AND NOT public.mp_packing_slip_open(o);
+  SELECT * INTO j FROM public.mp_packing_slip_jobs WHERE state = 'queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1;
+  IF NOT FOUND THEN RETURN '{}'; END IF;
+  claim := gen_random_uuid();
+  UPDATE public.mp_packing_slip_jobs SET state = 'printing', token = claim, claimed_by = p->>'daemon', claimed_at = now() WHERE id = j.id;
+  SELECT * INTO STRICT s FROM public.mp_packing_slips WHERE id = j.slip_id;
+  RETURN jsonb_build_object('job_id', j.id, 'token', claim, 'pdf_base64', encode(s.pdf, 'base64'), 'sha256', s.pdf_sha256);
+ END IF;
+ SELECT * INTO STRICT j FROM public.mp_packing_slip_jobs WHERE id = (p->>'job_id')::bigint AND token = (p->>'token')::uuid AND claimed_by = p->>'daemon' FOR UPDATE;
+ IF p->>'action' IS DISTINCT FROM 'result' OR coalesce(p->>'result', '') NOT IN ('submitted', 'failed') THEN RAISE EXCEPTION 'Print result required'; END IF;
+ IF j.state <> 'printing' THEN RETURN jsonb_build_object('ok', true, 'duplicate', true); END IF;
+ UPDATE public.mp_packing_slip_jobs SET state = p->>'result', error = nullif(left(p->>'error', 500), ''), finished_at = now() WHERE id = j.id;
+ RETURN jsonb_build_object('ok', true);
+END $$;
+
+
+--
+-- Name: mp_packing_slip_printing(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_printing() RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+ SELECT coalesce((SELECT installation = public.mp_packing_slip_installation() FROM public.mp_packing_slip_settings), false)
+$$;
+
+
+--
+-- Name: mp_packing_slip_render(jsonb, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_render(d jsonb, revision integer) RETURNS bytea
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+ s public.mp_packing_slip_settings%ROWTYPE; pages text[] := '{}'; page text := ''; y numeric; top numeric; l jsonb; t text; i integer;
+ boxed boolean := d->'box' <> 'null'::jsonb; names text[]; skus text[]; rows integer; heading text; facts jsonb := d->'facts';
+ money_rows text[][]; scale numeric; columns text := '';
+BEGIN
+ SELECT * INTO s FROM public.mp_packing_slip_settings;
+ heading := 'Order ' || (facts->>'order_number');
+ -- Letterhead
+ IF s.logo_jpeg IS NOT NULL THEN
+  scale := least(200.0 / s.logo_width, 52.0 / s.logo_height);
+  page := format(E'q %s 0 0 %s 45 %s cm /L Do Q\n', round(s.logo_width * scale, 2), round(s.logo_height * scale, 2), round(752 - s.logo_height * scale, 2));
+ ELSIF s.merchant IS NOT NULL THEN page := public.mp_pdf_text(45, 732, 18, true, s.merchant);
+ END IF;
+ y := 742;
+ IF s.merchant IS NOT NULL THEN
+  page := page || public.mp_pdf_text(567, y, 10, true, s.merchant, 1); y := y - 13;
+  FOREACH t IN ARRAY s.contact LOOP page := page || public.mp_pdf_text(567, y, 9, false, t, 1); y := y - 12; END LOOP;
+ END IF;
+ y := least(y, 690) - 12;
+ page := page || public.mp_pdf_text(45, y, 20, true, 'Packing slip') || public.mp_pdf_text(567, y, 16, true, heading, 1);
+ y := y - 16;
+ FOREACH t IN ARRAY public.mp_pdf_wrap(CASE WHEN boxed THEN 'Contents of package ' || (d->'box'->>'reference')
+   ELSE 'Order reference for picking and packing. It lists what was ordered, not what was packed.' END, 9.5, 522) LOOP
+  page := page || public.mp_pdf_text(45, y, 9.5, false, t); y := y - 12;
+ END LOOP;
+ y := y - 10; top := y;
+ -- Who and where
+ page := page || public.mp_pdf_text(45, y, 9, true, CASE facts->>'method' WHEN 'pickup' THEN 'PICKUP BY' WHEN 'local_delivery' THEN 'DELIVER TO' ELSE 'SHIP TO' END);
+ y := y - 14;
+ FOR t IN SELECT w FROM (SELECT 0 AS k, facts->>'recipient' AS v UNION ALL SELECT ordinality, value FROM jsonb_array_elements_text(facts->'address') WITH ORDINALITY) a,
+   LATERAL unnest(public.mp_pdf_wrap(v, 11, 260)) WITH ORDINALITY u(w, o) ORDER BY k, o LOOP
+  page := page || public.mp_pdf_text(45, y, 11, false, t); y := y - 14;
+ END LOOP;
+ -- Dates, method and payment
+ FOR l IN SELECT jsonb_build_object('k', k, 'v', w, 'first', o = 1) FROM (VALUES
+    (1, 'Ordered', to_char((facts->>'ordered_at')::timestamptz AT TIME ZONE coalesce(s.timezone, 'UTC'), 'YYYY-MM-DD HH24:MI') || ' ' || coalesce(s.timezone, 'UTC')),
+    (2, 'Paid', to_char((facts->>'paid_at')::timestamptz AT TIME ZONE coalesce(s.timezone, 'UTC'), 'YYYY-MM-DD HH24:MI') || ' ' || coalesce(s.timezone, 'UTC')),
+    (3, 'Method', facts->>'method_title'), (4, 'Payment', CASE WHEN NOT boxed THEN d->'payment'->>'text' END)) v(n, k, v),
+   LATERAL unnest(public.mp_pdf_wrap(v, 9.5, 180)) WITH ORDINALITY u(w, o) WHERE v IS NOT NULL ORDER BY n, o LOOP
+  IF (l->>'first')::boolean THEN page := page || public.mp_pdf_text(335, top, 9.5, true, l->>'k'); END IF;
+  page := page || public.mp_pdf_text(387, top, 9.5, false, l->>'v'); top := top - 13;
+ END LOOP;
+ y := least(y, top) - 12;
+ columns := CASE WHEN boxed THEN
+   public.mp_pdf_text(45, 0, 9, true, 'Item') || public.mp_pdf_text(300, 0, 9, true, 'SKU') || public.mp_pdf_text(425, 0, 9, true, 'Ordered', 1)
+   || public.mp_pdf_text(480, 0, 9, true, 'This box', 1) || public.mp_pdf_text(522, 0, 9, true, 'Other', 1) || public.mp_pdf_text(567, 0, 9, true, 'To follow', 1)
+  ELSE public.mp_pdf_text(45, 0, 9, true, 'Packed') || public.mp_pdf_text(115, 0, 9, true, 'Qty', 1) || public.mp_pdf_text(128, 0, 9, true, 'Item')
+   || public.mp_pdf_text(355, 0, 9, true, 'SKU') || public.mp_pdf_text(500, 0, 9, true, 'Each', 1) || public.mp_pdf_text(567, 0, 9, true, 'Amount', 1) END;
+ page := page || format(E'q 1 0 0 1 0 %s cm %s Q\n45 %s 522 0.8 re f\n', y, columns, y - 5); y := y - 19;
+ -- Lines
+ FOR l IN SELECT value FROM jsonb_array_elements(d->'lines') LOOP
+  names := public.mp_pdf_wrap(l->>'name', 10, CASE WHEN boxed THEN 245 ELSE 217 END);
+  skus := public.mp_pdf_wrap(coalesce(nullif(l->>'sku', ''), 'No SKU'), 8.5, CASE WHEN boxed THEN 85 ELSE 100 END);
+  rows := greatest(cardinality(names), cardinality(skus));
+  IF y - rows * 12 < 70 THEN
+   pages := pages || page;
+   page := public.mp_pdf_text(45, 742, 12, true, heading || ', continued') || format(E'q 1 0 0 1 0 718 cm %s Q\n45 713 522 0.8 re f\n', columns); y := 699;
+  END IF;
+  FOR i IN 1..cardinality(names) LOOP page := page || public.mp_pdf_text(CASE WHEN boxed THEN 45 ELSE 128 END, y - (i-1)*12, 10, false, names[i]); END LOOP;
+  FOR i IN 1..cardinality(skus) LOOP page := page || public.mp_pdf_text(CASE WHEN boxed THEN 300 ELSE 355 END, y - (i-1)*12, 8.5, false, skus[i]); END LOOP;
+  IF boxed THEN
+   page := page || public.mp_pdf_text(425, y, 10, false, l->>'quantity', 1) || public.mp_pdf_text(480, y, 11, true, l->>'packed', 1)
+    || public.mp_pdf_text(522, y, 10, false, l->>'elsewhere', 1) || public.mp_pdf_text(567, y, 10, false, l->>'outstanding', 1);
+  ELSE
+   page := page || format(E'0.8 w 47 %s 20 11 re S\n', y - 2) || public.mp_pdf_text(115, y, 11, true, l->>'quantity', 1)
+    || public.mp_pdf_text(500, y, 10, false, l->>'each', 1) || public.mp_pdf_text(567, y, 10, false, l->>'subtotal', 1);
+  END IF;
+  y := y - rows * 12 - 3;
+  page := page || format(E'0.75 g 45 %s 522 0.4 re f 0 g\n', y + 6); y := y - 9;
+ END LOOP;
+ -- Totals, or what is still to follow
+ IF boxed THEN
+  t := CASE WHEN (SELECT sum((v->>'outstanding')::integer) FROM jsonb_array_elements(d->'lines') v) > 0
+   THEN 'This package does not complete the order. The items under "To follow" are not in a package yet.'
+   WHEN (SELECT sum((v->>'elsewhere')::integer) FROM jsonb_array_elements(d->'lines') v) > 0
+   THEN 'The items under "Other" are in another package of this order.' ELSE 'This package contains the complete order.' END;
+  IF y < 90 THEN pages := pages || page; page := public.mp_pdf_text(45, 742, 12, true, heading || ', continued'); y := 715; END IF;
+  page := page || public.mp_pdf_text(45, y - 8, 10, true, t);
+ ELSE
+  SELECT array_agg(ARRAY[k, v] ORDER BY n, o) INTO money_rows FROM (
+   SELECT 1 n, 0::bigint o, 'Subtotal' k, facts->>'subtotal' v
+   UNION ALL SELECT 2, ordinality, 'Discount ' || (value->>'label'), '-' || (value->>'amount') FROM jsonb_array_elements(facts->'discounts') WITH ORDINALITY
+   UNION ALL SELECT 3, 0, 'Shipping', facts->>'shipping'
+   UNION ALL SELECT 4, ordinality, value->>'label', value->>'amount' FROM jsonb_array_elements(facts->'fees') WITH ORDINALITY
+   UNION ALL SELECT 5, 0, 'Tax', facts->>'tax' UNION ALL SELECT 6, 0, 'Total ' || (facts->>'currency'), facts->>'total'
+   UNION ALL SELECT 7, 0, 'Paid', d->'payment'->>'paid' UNION ALL SELECT 8, 0, 'Balance due', d->'payment'->>'due') q WHERE v IS NOT NULL;
+  IF y - array_length(money_rows, 1) * 14 < 60 THEN
+   pages := pages || page; page := public.mp_pdf_text(45, 742, 12, true, heading || ', continued'); y := 715;
+  END IF;
+  y := y - 4;
+  FOR i IN 1..array_length(money_rows, 1) LOOP
+   page := page || public.mp_pdf_text(492, y, 10, money_rows[i][1] ~ '^(Total|Balance)', (public.mp_pdf_wrap(money_rows[i][1], 10, 300))[1], 1)
+    || public.mp_pdf_text(567, y, 10, money_rows[i][1] ~ '^(Total|Balance)', money_rows[i][2], 1); y := y - 14;
+  END LOOP;
+ END IF;
+ pages := pages || page;
+ FOR i IN 1..cardinality(pages) LOOP
+  pages[i] := pages[i] || public.mp_pdf_text(45, 36, 8, false, 'Not a tax invoice or payment receipt.')
+   || public.mp_pdf_text(567, 36, 8, false, format('%s · revision %s · page %s of %s', heading, revision, i, cardinality(pages)), 1);
+ END LOOP;
+ RETURN public.mp_pdf_letter(pages, s.logo_jpeg, s.logo_width, s.logo_height, s.logo_components);
+END $$;
+
+
+--
+-- Name: mp_packing_slip_save(public.mp_commerce_orders, uuid, jsonb, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_save(o public.mp_commerce_orders, box uuid, facts jsonb, who text) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE d jsonb; lines jsonb; last public.mp_packing_slips%ROWTYPE; digest text; slip uuid; document bytea; brand text;
+BEGIN
+ SELECT jsonb_agg(value || jsonb_build_object(
+   'each', CASE WHEN mod((value->>'subtotal')::numeric * 100, (value->>'quantity')::numeric) = 0
+     THEN to_char((value->>'subtotal')::numeric / (value->>'quantity')::numeric, 'FM999999990.00') END)
+   || CASE WHEN box IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('packed', u.here, 'elsewhere', u.other,
+     'outstanding', greatest((value->>'quantity')::bigint - u.here - u.other, 0)) END ORDER BY ordinality)
+  INTO lines FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY,
+  LATERAL (SELECT count(*) FILTER (WHERE b.box_id = box) AS here, count(*) FILTER (WHERE b.box_id <> box) AS other
+    FROM public.mp_commerce_inventory_assignments a JOIN public.mp_shipping_box_units b ON (b.provider, b.site_key, b.assignment_reference) = (a.provider, a.site_key, a.reference)
+    WHERE (a.provider, a.site_key, a.external_order_id, a.line_id) = (o.provider, o.site_key, o.external_order_id, value->>'line_id')) u;
+ d := jsonb_build_object('facts', facts - 'lines', 'lines', lines, 'payment', public.mp_packing_slip_payment(o),
+  'box', (SELECT jsonb_build_object('id', x.id, 'reference', x.reference) FROM public.mp_shipping_boxes x WHERE x.id = box));
+ SELECT encode(sha256(convert_to(to_jsonb(s)::text, 'UTF8')), 'hex') INTO brand
+  FROM (SELECT merchant, contact, timezone, logo_jpeg FROM public.mp_packing_slip_settings) s;
+ digest := encode(sha256(convert_to(d::text || coalesce(brand, ''), 'UTF8')), 'hex');
+ SELECT * INTO last FROM public.mp_packing_slips WHERE (provider, site_key, external_order_id) = (o.provider, o.site_key, o.external_order_id)
+  AND box_id IS NOT DISTINCT FROM box ORDER BY revision DESC LIMIT 1;
+ IF last.content_sha256 = digest THEN RETURN last.id; END IF;
+ document := public.mp_packing_slip_render(d, coalesce(last.revision, 0) + 1);
+ INSERT INTO public.mp_packing_slips(provider, site_key, external_order_id, box_id, revision, content, content_sha256, pdf, pdf_sha256, created_by)
+  VALUES (o.provider, o.site_key, o.external_order_id, box, coalesce(last.revision, 0) + 1, d, digest, document, encode(sha256(document), 'hex'), who) RETURNING id INTO slip;
+ RETURN slip;
+END $$;
+
+
+--
+-- Name: mp_packing_slip_worker(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slip_worker(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE o public.mp_commerce_orders%ROWTYPE; r public.mp_packing_slip_requests%ROWTYPE; f jsonb := p->'facts'; slip uuid; bad text; money constant text := '^[0-9]{1,8}\.[0-9]{2}$';
+BEGIN
+ IF p->>'action' = 'pending' THEN
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('provider', q.provider, 'site_key', q.site_key, 'external_order_id', q.external_order_id)), '[]')
+   FROM (SELECT * FROM public.mp_packing_slip_requests WHERE next_attempt_at <= now() AND attempts < 20 AND provider = p->>'provider' ORDER BY requested_at LIMIT 10) q);
+ END IF;
+ PERFORM pg_advisory_xact_lock(520052);
+ SELECT * INTO r FROM public.mp_packing_slip_requests WHERE (provider, site_key, external_order_id) = (p->>'provider', p->>'site_key', p->>'external_order_id') FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok', true, 'duplicate', true); END IF;
+ IF p->>'action' = 'failed' THEN
+  UPDATE public.mp_packing_slip_requests SET attempts = attempts + 1, last_error = left(coalesce(p->>'error', 'unknown'), 200),
+    next_attempt_at = now() + make_interval(mins => least(60, (2 ^ least(attempts, 6))::integer))
+   WHERE (provider, site_key, external_order_id) = (r.provider, r.site_key, r.external_order_id);
+  RETURN jsonb_build_object('ok', true);
+ END IF;
+ IF p->>'action' IS DISTINCT FROM 'store' THEN RAISE EXCEPTION 'Unsupported packing slip action'; END IF;
+ SELECT * INTO STRICT o FROM public.mp_commerce_orders WHERE (provider, site_key, external_order_id) = (r.provider, r.site_key, r.external_order_id) FOR UPDATE;
+ -- The facts must describe exactly the admitted order, and their sums must be right.
+ BEGIN
+  bad := CASE
+   WHEN (f - ARRAY['order_number','ordered_at','paid_at','currency','method','method_title','recipient','address','lines','discounts','fees','subtotal','shipping','tax','total']) <> '{}'::jsonb THEN 'unexpected_field'
+   WHEN coalesce(btrim(f->>'order_number'), '') = '' OR coalesce(btrim(f->>'recipient'), '') = '' OR coalesce(f->>'method', '') NOT IN ('shipping','pickup','local_delivery') THEN 'incomplete'
+   WHEN f->>'currency' IS DISTINCT FROM o.snapshot->>'currency' THEN 'currency_differs'
+   WHEN NOT (f->>'subtotal' ~ money AND f->>'shipping' ~ money AND f->>'tax' ~ money AND f->>'total' ~ money) THEN 'invalid_amount'
+   WHEN EXISTS (SELECT FROM jsonb_array_elements((f->'lines') || (f->'discounts') || (f->'fees')) v WHERE coalesce(v->>'subtotal', v->>'amount', '') !~ money) THEN 'invalid_amount'
+   WHEN (f->>'total')::numeric <> (o.snapshot->>'total')::numeric THEN 'total_differs'
+   WHEN (SELECT jsonb_object_agg(v->>'line_id', (v->>'quantity')::bigint) FROM jsonb_array_elements(f->'lines') v)
+     IS DISTINCT FROM (SELECT jsonb_object_agg(v->>'line_id', (v->>'quantity')::bigint) FROM jsonb_array_elements(o.snapshot->'lines') v) THEN 'lines_differ'
+   WHEN (SELECT sum((v->>'subtotal')::numeric) FROM jsonb_array_elements(f->'lines') v) <> (f->>'subtotal')::numeric
+     OR (f->>'subtotal')::numeric - (SELECT coalesce(sum((v->>'amount')::numeric), 0) FROM jsonb_array_elements(f->'discounts') v) + (f->>'shipping')::numeric
+      + (SELECT coalesce(sum((v->>'amount')::numeric), 0) FROM jsonb_array_elements(f->'fees') v) + (f->>'tax')::numeric <> (f->>'total')::numeric THEN 'sum_differs' END;
+  IF bad IS NULL THEN PERFORM (f->>'ordered_at')::timestamptz, (f->>'paid_at')::timestamptz; END IF;
+ EXCEPTION WHEN data_exception THEN bad := 'invalid_facts';
+ END;
+ IF bad IS NOT NULL THEN
+  UPDATE public.mp_packing_slip_requests SET attempts = attempts + 1, last_error = bad, next_attempt_at = now() + interval '15 minutes'
+   WHERE (provider, site_key, external_order_id) = (r.provider, r.site_key, r.external_order_id);
+  RETURN jsonb_build_object('ok', false, 'error', bad);
+ END IF;
+ slip := public.mp_packing_slip_save(o, NULL, f, r.requested_by);
+ IF r.automatic AND public.mp_packing_slip_open(o) AND NOT o.fulfilled AND public.mp_packing_slip_printing() THEN
+  INSERT INTO public.mp_packing_slip_jobs(slip_id, automatic_order, requested_by) VALUES (slip, jsonb_build_array(o.provider, o.site_key, o.external_order_id)::text, 'automatic')
+   ON CONFLICT (automatic_order) DO NOTHING;
+ END IF;
+ DELETE FROM public.mp_packing_slip_requests WHERE (provider, site_key, external_order_id) = (r.provider, r.site_key, r.external_order_id);
+ RETURN jsonb_build_object('ok', true, 'slip_id', slip);
+END $_$;
+
+
+--
+-- Name: mp_packing_slips_immutable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_packing_slips_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+ RAISE EXCEPTION 'A packing slip revision cannot be changed';
+END $$;
+
+
+--
+-- Name: mp_pdf_letter(text[], bytea, integer, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_pdf_letter(pages text[], logo bytea, logo_w integer, logo_h integer, logo_c integer) RETURNS bytea
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE n integer := cardinality(pages); objects bytea[]; doc bytea := convert_to(E'%PDF-1.4\n', 'UTF8'); offsets integer[] := '{}'; i integer; stream bytea; xref integer;
+BEGIN
+ objects := ARRAY[convert_to('<< /Type /Catalog /Pages 2 0 R >>', 'UTF8'),
+  convert_to(format('<< /Type /Pages /Count %s /Kids [%s] >>', n, (SELECT string_agg(format('%s 0 R', 4 + 2*g), ' ' ORDER BY g) FROM generate_series(1, n) g)), 'UTF8'),
+  convert_to('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', 'UTF8'),
+  convert_to('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>', 'UTF8'),
+  CASE WHEN logo IS NULL THEN convert_to('null', 'UTF8') ELSE convert_to(format(
+   E'<< /Type /XObject /Subtype /Image /Width %s /Height %s /ColorSpace /%s /BitsPerComponent 8 /Filter /DCTDecode /Length %s >>\nstream\n',
+   logo_w, logo_h, CASE logo_c WHEN 1 THEN 'DeviceGray' ELSE 'DeviceRGB' END, octet_length(logo)), 'UTF8') || logo || convert_to(E'\nendstream', 'UTF8') END];
+ FOR i IN 1..n LOOP
+  stream := convert_to(pages[i], 'UTF8');
+  objects := objects || convert_to(format('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>%s >> /Contents %s 0 R >>',
+    CASE WHEN logo IS NULL THEN '' ELSE ' /XObject << /L 5 0 R >>' END, 5 + 2*i), 'UTF8')
+   || (convert_to(format(E'<< /Length %s >>\nstream\n', octet_length(stream)), 'UTF8') || stream || convert_to('endstream', 'UTF8'));
+ END LOOP;
+ FOR i IN 1..cardinality(objects) LOOP
+  offsets := offsets || octet_length(doc);
+  doc := doc || convert_to(format(E'%s 0 obj\n', i), 'UTF8') || objects[i] || convert_to(E'\nendobj\n', 'UTF8');
+ END LOOP;
+ xref := octet_length(doc);
+ RETURN doc || convert_to(format(E'xref\n0 %s\n0000000000 65535 f \n', cardinality(objects) + 1)
+  || (SELECT string_agg(lpad(o::text, 10, '0') || E' 00000 n \n', '' ORDER BY k) FROM unnest(offsets) WITH ORDINALITY u(o, k))
+  || format(E'trailer\n<< /Size %s /Root 1 0 R >>\nstartxref\n%s\n%%%%EOF\n', cardinality(objects) + 1, xref), 'UTF8');
+END $$;
+
+
+--
+-- Name: mp_pdf_text(numeric, numeric, numeric, boolean, text, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_pdf_text(x numeric, y numeric, size numeric, bold boolean, line text, align integer DEFAULT 0) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE c text; code integer; run text := '';
+BEGIN
+ line := coalesce(line, '');
+ IF line = '' THEN RETURN ''; END IF;
+ FOREACH c IN ARRAY regexp_split_to_array(line, '') LOOP
+  code := coalesce((ARRAY[150,151,145,146,147,148,149,133,128])[strpos('–—‘’“”•…€', c)], ascii(c));
+  run := run || CASE WHEN code BETWEEN 32 AND 126 AND code NOT IN (40, 41, 92) THEN chr(code)
+   WHEN code BETWEEN 32 AND 255 AND code NOT BETWEEN 127 AND 127 THEN '\' || lpad((code/64*100 + code/8%8*10 + code%8)::text, 3, '0') ELSE '?' END;
+ END LOOP;
+ RETURN format(E'BT /F%s %s Tf %s %s Td (%s) Tj ET\n', CASE WHEN bold THEN 2 ELSE 1 END, size,
+  round(x - CASE WHEN align = 1 THEN public.mp_pdf_width(line, size) * CASE WHEN bold AND line ~ '[A-Za-z]' THEN 1.06 ELSE 1 END ELSE 0 END, 2), round(y, 2), run);
+END $$;
+
+
+--
+-- Name: mp_pdf_width(text, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_pdf_width(line text, size numeric) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+ SELECT coalesce(sum(CASE WHEN ascii(c) BETWEEN 32 AND 126 THEN (ARRAY[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,
+   556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,
+   667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,
+   556,556,333,500,278,556,500,722,500,500,500,334,260,334,584])[ascii(c) - 31] WHEN c IN ('·', '’', '‘') THEN 278 ELSE 722 END), 0) * size / 1000
+ FROM regexp_split_to_table(line, '') c WHERE c <> ''
+$$;
+
+
+--
+-- Name: mp_pdf_wrap(text, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_pdf_wrap(content text, size numeric, width numeric) RETURNS text[]
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE word text; line text := ''; lines text[] := '{}';
+BEGIN
+ FOREACH word IN ARRAY regexp_split_to_array(btrim(regexp_replace(coalesce(content, ''), '\s+', ' ', 'g')), ' ') LOOP
+  IF line <> '' AND public.mp_pdf_width(line || ' ' || word, size) > width THEN lines := lines || line; line := ''; END IF;
+  WHILE public.mp_pdf_width(word, size) > width LOOP
+   FOR n IN REVERSE length(word) - 1 .. 1 LOOP
+    IF n = 1 OR public.mp_pdf_width(left(word, n), size) <= width THEN lines := lines || left(word, n); word := substr(word, n + 1); EXIT; END IF;
+   END LOOP;
+  END LOOP;
+  line := btrim(line || ' ' || word);
+ END LOOP;
+ RETURN lines || line;
+END $$;
 
 
 --
@@ -17596,6 +20045,55 @@ BEGIN
  RAISE EXCEPTION 'Unknown pickup worker action';
 END;
 $_$;
+
+
+--
+-- Name: mp_predict_colonization(bigint, text, timestamp without time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_predict_colonization(p_lot_nocopk bigint, p_basis text DEFAULT 'inoculation'::text, p_as_of timestamp without time zone DEFAULT NULL::timestamp without time zone) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_basis text := lower(btrim(COALESCE(p_basis, 'inoculation')));
+BEGIN
+  IF v_basis NOT IN ('inoculation', 'spawn') THEN
+    RAISE EXCEPTION 'Colonization forecast basis must be inoculation or spawn, not %', v_basis
+      USING ERRCODE = '22023';
+  END IF;
+  RETURN public.mp_forecast_duration(
+    p_lot_nocopk,
+    CASE v_basis WHEN 'inoculation' THEN 'inoculation_to_colonization' ELSE 'spawn_to_colonization' END,
+    p_as_of);
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_predict_colonization(p_lot_nocopk bigint, p_basis text, p_as_of timestamp without time zone); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_predict_colonization(p_lot_nocopk bigint, p_basis text, p_as_of timestamp without time zone) IS 'Issue #90: anticipated Fully Colonized forecast for one lot, from its inoculation or its Spawn to Bulk.';
+
+
+--
+-- Name: mp_predict_first_flush(bigint, timestamp without time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_predict_first_flush(p_lot_nocopk bigint, p_as_of timestamp without time zone DEFAULT NULL::timestamp without time zone) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+  SELECT public.mp_forecast_duration(p_lot_nocopk, 'fruiting_to_first_harvest', p_as_of);
+$$;
+
+
+--
+-- Name: FUNCTION mp_predict_first_flush(p_lot_nocopk bigint, p_as_of timestamp without time zone); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_predict_first_flush(p_lot_nocopk bigint, p_as_of timestamp without time zone) IS 'Issue #90: expected days from an actual Fruiting Start to the first Harvest for one fruiting block. A duration, never an absolute date.';
 
 
 --
@@ -18250,6 +20748,34 @@ BEGIN
  ELSE NEW.visibility := shared; END IF;
  RETURN NEW;
 END $$;
+
+
+--
+-- Name: mp_product_retire_issue(bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_product_retire_issue(p_product_id bigint) RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+  SELECT CASE
+    WHEN p.nocopk IS NULL THEN 'not found'
+    WHEN public.mp_lifecycle_is_terminal_location(loc.name) THEN 'already in ' || loc.name
+    WHEN EXISTS (SELECT 1 FROM regexp_split_to_table(COALESCE(p.tray_state, ''), '[,;|]+') s(state)
+                 WHERE public.mp_lifecycle_is_terminal_status(s.state)
+                    OR public.mp_lifecycle_normalize_token(s.state) = 'emptytray') THEN 'already ' || p.tray_state
+    WHEN EXISTS (SELECT 1 FROM public.mp_commerce_shipped_units x WHERE x.kind = 'product' AND x.unit_id = p.nocopk)
+      THEN 'already shipped'
+    WHEN EXISTS (SELECT 1 FROM public.mp_commerce_inventory_assignments x WHERE x.kind = 'product' AND x.unit_id = p.nocopk)
+      OR EXISTS (SELECT 1 FROM public.mp_commerce_picks x WHERE x.product_id = p.nocopk)
+      OR EXISTS (SELECT 1 FROM public.mp_fulfillment_allocations x WHERE x.product_id = p.nocopk AND x.dispatched_at IS NULL)
+      OR EXISTS (SELECT 1 FROM public.mp_lc_preparations x WHERE x.product_id = p.nocopk AND x.released_at IS NULL)
+      THEN 'held for an order; release it there first'
+  END
+  FROM (SELECT p_product_id AS id) q
+  LEFT JOIN public.products p ON p.nocopk = q.id
+  LEFT JOIN public.locations loc ON loc.nocopk = p.storage_location_id;
+$$;
 
 
 --
@@ -19382,6 +21908,132 @@ $$;
 
 
 --
+-- Name: mp_products_retire(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_products_retire(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_ids bigint[];
+  v_reason text := lower(btrim(COALESCE(p->>'reason', '')));
+  v_operator text := public.mp_normalize_operator_identity(p->>'operator');
+  v_station text := COALESCE(NULLIF(btrim(COALESCE(p->>'station', '')), ''), 'Products');
+  v_notes text := NULLIF(btrim(COALESCE(p->>'notes', '')), '');
+  v_ts timestamp without time zone := clock_timestamp()::timestamp without time zone;
+  v_event_type text;
+  v_names text[];
+  v_location record;
+  v_refused text;
+  v_row record;
+  v_event_id bigint;
+  v_tray_state text;
+  v_done jsonb := '[]'::jsonb;
+BEGIN
+  IF jsonb_typeof(p->'product_ids') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'product_ids') = 0 THEN
+    RAISE EXCEPTION 'Select at least one product';
+  END IF;
+  SELECT array_agg(DISTINCT value::bigint) INTO v_ids FROM jsonb_array_elements_text(p->'product_ids');
+  IF cardinality(v_ids) > 500 THEN
+    RAISE EXCEPTION 'Retire at most 500 products at once';
+  END IF;
+
+  SELECT r.event_type, r.names INTO v_event_type, v_names FROM (VALUES
+    ('retired',      'ProductRetired',      ARRAY['retired', 'consumed']),
+    ('spoiled',      'ProductSpoiled',      ARRAY['expired']),
+    ('expired',      'ProductExpired',      ARRAY['expired']),
+    ('contaminated', 'ProductContaminated', ARRAY['compost']),
+    ('compost',      'ProductComposted',    ARRAY['compost'])) r(reason, event_type, names)
+  WHERE r.reason = v_reason;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Reason must be retired, spoiled, expired, contaminated, or compost';
+  END IF;
+
+  -- The routine operator gate that reconciliation uses: a concrete identity
+  -- whose personnel record, when present, is active and may log in.
+  IF NOT public.mp_lifecycle_correction_is_authorized(v_operator, 'inventory_reconciliation', false) THEN
+    RAISE EXCEPTION 'Operator % is not authorized to retire products', COALESCE(NULLIF(v_operator, ''), '(blank)');
+  END IF;
+
+  SELECT l.nocopk, l.name INTO v_location FROM public.locations l
+  WHERE lower(btrim(l.name)) = ANY(v_names)
+  ORDER BY COALESCE(l.active, false) DESC, array_position(v_names, lower(btrim(l.name))), l.nocopk
+  LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Target location not found: %', array_to_string(v_names, ' or ');
+  END IF;
+
+  -- Order picking and assignment take the same lock, so stock cannot be
+  -- reserved between the checks and the movement.
+  PERFORM pg_advisory_xact_lock(520052);
+  PERFORM 1 FROM public.products x WHERE x.nocopk = ANY(v_ids) ORDER BY x.nocopk FOR UPDATE;
+
+  SELECT string_agg(COALESCE(x.product_id, i.id::text) || ' (' || i.issue || ')', ', ' ORDER BY i.id) INTO v_refused
+  FROM (SELECT id, public.mp_product_retire_issue(id) AS issue FROM unnest(v_ids) u(id)) i
+  LEFT JOIN public.products x ON x.nocopk = i.id
+  WHERE i.issue IS NOT NULL;
+  IF v_refused IS NOT NULL THEN
+    RAISE EXCEPTION 'No product was changed. Cannot retire: %', v_refused;
+  END IF;
+
+  FOR v_row IN
+    SELECT x.nocopk, x.product_id, x.item_category_mat, x.tray_state, x.storage_location_id, l.name AS location_name
+    FROM public.products x LEFT JOIN public.locations l ON l.nocopk = x.storage_location_id
+    WHERE x.nocopk = ANY(v_ids) ORDER BY x.nocopk
+  LOOP
+    -- tray_state describes trays only. Its readers know 'compost', not 'contaminated'.
+    v_tray_state := CASE WHEN v_row.item_category_mat IN ('fresh_tray', 'freezer_tray')
+      THEN CASE v_reason WHEN 'contaminated' THEN 'compost' ELSE v_reason END ELSE v_row.tray_state END;
+    PERFORM public.mp_product_set_storage_location(v_row.nocopk, v_location.nocopk);
+    UPDATE public.products x
+    SET tray_state = v_tray_state,
+        nc_updated_at = now(),
+        notes = CASE WHEN v_notes IS NULL THEN x.notes
+                     WHEN COALESCE(x.notes, '') = '' THEN v_notes
+                     ELSE x.notes || E'\n' || v_notes END
+    WHERE x.nocopk = v_row.nocopk;
+
+    v_event_id := public.mp_events_insert(
+      p_lot_id => NULL::bigint,
+      p_product_id => v_row.nocopk,
+      p_type => v_event_type,
+      p_timestamp => v_ts,
+      p_operator => v_operator,
+      p_station => v_station,
+      p_fields_json => jsonb_build_object(
+        'action', 'Retire Product',
+        'workflow', 'mp_products_retire',
+        'product_id', v_row.nocopk,
+        'product_code', v_row.product_id,
+        'item_category', v_row.item_category_mat,
+        'reason', v_reason,
+        'previous_tray_state', v_row.tray_state,
+        'new_tray_state', v_tray_state,
+        'previous_storage_location_id', v_row.storage_location_id,
+        'previous_storage_location', v_row.location_name,
+        'new_storage_location_id', v_location.nocopk,
+        'new_storage_location', v_location.name,
+        'operator', v_operator,
+        'notes', v_notes));
+    PERFORM public.mp_events_link_product(v_event_id, v_row.nocopk);
+    v_done := v_done || jsonb_build_object('nocopk', v_row.nocopk, 'product_id', v_row.product_id, 'event_id', v_event_id);
+  END LOOP;
+
+  RETURN jsonb_build_object('retired_count', jsonb_array_length(v_done), 'reason', v_reason,
+                            'storage_location', v_location.name, 'products', v_done);
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_products_retire(p jsonb); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_products_retire(p jsonb) IS 'Retires Products of any category (#82). All or nothing; refuses terminal, shipped and order-held Products. Origin lineage is kept.';
+
+
+--
 -- Name: mp_products_retire_trays(bigint[], text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -19714,6 +22366,572 @@ BEGIN
   RETURN v_lot_id;
 END;
 $$;
+
+
+--
+-- Name: mp_qr_analytics_breakdown(text, timestamp with time zone, timestamp with time zone, integer, text, text, text, text, text, text, text, boolean, text, text, text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_qr_analytics_breakdown(p_dimension text, p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_limit integer DEFAULT 20, p_entity_type text DEFAULT NULL::text, p_company text DEFAULT NULL::text, p_item text DEFAULT NULL::text, p_strain text DEFAULT NULL::text, p_inventory_id text DEFAULT NULL::text, p_route_kind text DEFAULT NULL::text, p_resolution_status text DEFAULT NULL::text, p_success boolean DEFAULT NULL::boolean, p_country text DEFAULT NULL::text, p_region text DEFAULT NULL::text, p_city text DEFAULT NULL::text, p_browser text DEFAULT NULL::text, p_os text DEFAULT NULL::text, p_device_type text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_dimension text := lower(btrim(COALESCE(p_dimension, '')));
+  v_limit integer := least(greatest(COALESCE(p_limit, 20), 1), 500);
+  v_min_group integer := public.mp_setting_get_integer('qr_analytics.min_geography_group_size', 1);
+  v_is_geography boolean;
+  v_suppressed bigint := 0;
+  v_suppressed_groups bigint := 0;
+  v_rows jsonb;
+BEGIN
+  IF v_dimension NOT IN ('entity_type', 'company', 'item', 'strain', 'inventory_id', 'route_kind',
+                         'resolution_status', 'provider', 'country', 'region', 'city', 'timezone',
+                         'browser', 'os', 'device_type') THEN
+    RAISE EXCEPTION 'Unsupported QR analytics dimension %', COALESCE(NULLIF(v_dimension, ''), '(blank)')
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_is_geography := v_dimension IN ('country', 'region', 'city', 'timezone');
+  IF NOT v_is_geography OR v_min_group < 1 THEN
+    v_min_group := 1;
+  END IF;
+
+  WITH grouped AS (
+    SELECT
+      COALESCE(NULLIF(btrim(CASE v_dimension
+        WHEN 'entity_type' THEN r.entity_type
+        WHEN 'company' THEN COALESCE(r.company_name, r.company_key)
+        WHEN 'item' THEN COALESCE(r.item_name, r.item_id)
+        WHEN 'strain' THEN COALESCE(r.strain_name, r.strain_id)
+        WHEN 'inventory_id' THEN r.inventory_id
+        WHEN 'route_kind' THEN r.route_kind
+        WHEN 'resolution_status' THEN r.resolution_status
+        WHEN 'provider' THEN r.provider
+        WHEN 'country' THEN r.cf_country
+        WHEN 'region' THEN COALESCE(r.cf_region, r.cf_region_code)
+        WHEN 'city' THEN r.cf_city
+        WHEN 'timezone' THEN r.cf_timezone
+        WHEN 'browser' THEN r.browser_name
+        WHEN 'os' THEN r.os_name
+        ELSE r.device_type
+      END), ''), 'Unknown') AS label,
+      count(*) AS scans,
+      count(*) FILTER (WHERE r.success) AS successful,
+      count(*) FILTER (WHERE NOT r.success) AS failed,
+      count(DISTINCT r.inventory_id) AS unique_identifiers
+    FROM public.mp_qr_analytics_rows(p_from, p_to, p_entity_type, p_company, p_item, p_strain,
+      p_inventory_id, p_route_kind, p_resolution_status, p_success, p_country, p_region, p_city,
+      p_browser, p_os, p_device_type) r
+    GROUP BY 1
+  ),
+  -- A place with very few scans is close to one visitor, so small geography
+  -- groups are reported together rather than individually.
+  kept AS (SELECT * FROM grouped WHERE scans >= v_min_group ORDER BY scans DESC, label LIMIT v_limit),
+  hidden AS (SELECT count(*) AS groups, COALESCE(sum(scans), 0) AS scans FROM grouped WHERE scans < v_min_group)
+  SELECT
+    COALESCE((SELECT jsonb_agg(jsonb_build_object(
+      'label', k.label, 'scans', k.scans, 'successful', k.successful,
+      'failed', k.failed, 'unique_identifiers', k.unique_identifiers)
+      ORDER BY k.scans DESC, k.label) FROM kept k), '[]'::jsonb),
+    (SELECT scans FROM hidden),
+    (SELECT groups FROM hidden)
+  INTO v_rows, v_suppressed, v_suppressed_groups;
+
+  RETURN jsonb_build_object(
+    'dimension', v_dimension,
+    'limit', v_limit,
+    'minimum_group_size', v_min_group,
+    'suppressed_scans', v_suppressed,
+    'suppressed_groups', v_suppressed_groups,
+    'rows', v_rows);
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_qr_analytics_breakdown(p_dimension text, p_from timestamp with time zone, p_to timestamp with time zone, p_limit integer, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_qr_analytics_breakdown(p_dimension text, p_from timestamp with time zone, p_to timestamp with time zone, p_limit integer, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text) IS 'Issue #81: QR scans grouped by one dimension for the selected population. Geography groups below the configured minimum are reported together as suppressed instead of individually.';
+
+
+--
+-- Name: mp_qr_analytics_recent(text, integer, boolean, timestamp with time zone, timestamp with time zone, text, text, text, text, text, text, text, boolean, text, text, text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_qr_analytics_recent(p_operator text DEFAULT NULL::text, p_limit integer DEFAULT NULL::integer, p_include_raw_ip boolean DEFAULT false, p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_entity_type text DEFAULT NULL::text, p_company text DEFAULT NULL::text, p_item text DEFAULT NULL::text, p_strain text DEFAULT NULL::text, p_inventory_id text DEFAULT NULL::text, p_route_kind text DEFAULT NULL::text, p_resolution_status text DEFAULT NULL::text, p_success boolean DEFAULT NULL::boolean, p_country text DEFAULT NULL::text, p_region text DEFAULT NULL::text, p_city text DEFAULT NULL::text, p_browser text DEFAULT NULL::text, p_os text DEFAULT NULL::text, p_device_type text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_max integer := public.mp_setting_get_integer('qr_analytics.detail_rows_max', 100);
+  v_limit integer := least(greatest(COALESCE(p_limit, v_max), 1), v_max);
+  v_raw boolean := COALESCE(p_include_raw_ip, false);
+  v_rows jsonb;
+BEGIN
+  -- Releasing the visitor address is an administrator action. Asking for it
+  -- without that boundary is refused, never quietly downgraded, so a caller
+  -- cannot believe it received addresses it did not.
+  IF v_raw AND NOT public.mp_setting_has_permission(p_operator, 'settings.write') THEN
+    RAISE EXCEPTION 'Operator % is not authorized to read raw QR visitor addresses',
+      COALESCE(NULLIF(btrim(COALESCE(p_operator, '')), ''), '(none)')
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(x.row ORDER BY x.requested_at DESC, x.nocopk DESC), '[]'::jsonb)
+    INTO v_rows
+  FROM (
+    SELECT r.nocopk, r.requested_at,
+      jsonb_build_object(
+        'requested_at', r.requested_at,
+        'inventory_id', r.inventory_id,
+        'entity_type', r.entity_type,
+        'resolution_status', r.resolution_status,
+        'route_kind', r.route_kind,
+        'response_code', r.response_code,
+        'success', r.success,
+        'company', r.company_name,
+        'item', r.item_name,
+        'strain', r.strain_name,
+        'location', r.location_name,
+        'entity_status', r.entity_status,
+        'country', r.cf_country,
+        'region', COALESCE(r.cf_region, r.cf_region_code),
+        'city', r.cf_city,
+        'browser', r.browser_name,
+        'os', r.os_name,
+        'device_type', r.device_type,
+        'client_network', r.client_network,
+        'client_ip', CASE WHEN v_raw THEN (SELECT host(q.client_ip) FROM public.qr_scan_log q
+                                           WHERE q.nocopk = r.nocopk) END
+      ) AS row
+    FROM public.mp_qr_analytics_rows(p_from, p_to, p_entity_type, p_company, p_item, p_strain,
+      p_inventory_id, p_route_kind, p_resolution_status, p_success, p_country, p_region, p_city,
+      p_browser, p_os, p_device_type) r
+    ORDER BY r.requested_at DESC, r.nocopk DESC
+    LIMIT v_limit
+  ) x;
+
+  RETURN jsonb_build_object(
+    'limit', v_limit,
+    'includes_raw_ip', v_raw,
+    'rows', v_rows,
+    'row_count', jsonb_array_length(v_rows));
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_qr_analytics_recent(p_operator text, p_limit integer, p_include_raw_ip boolean, p_from timestamp with time zone, p_to timestamp with time zone, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_qr_analytics_recent(p_operator text, p_limit integer, p_include_raw_ip boolean, p_from timestamp with time zone, p_to timestamp with time zone, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text) IS 'Issue #81: the most recent QR requests of one selection for troubleshooting, bounded by the configured maximum. A row carries the masked client network; the visitor address is released only to an operator with the administrator boundary, and refused otherwise.';
+
+
+--
+-- Name: mp_qr_mask_client_ip(inet); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_qr_mask_client_ip(p_ip inet) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT CASE
+    WHEN p_ip IS NULL THEN NULL
+    WHEN family(p_ip) = 4 THEN text(network(set_masklen(p_ip, 24)))
+    ELSE text(network(set_masklen(p_ip, 48)))
+  END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_qr_mask_client_ip(p_ip inet); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_qr_mask_client_ip(p_ip inet) IS 'Issue #81: the network a QR request came from (IPv4 /24, IPv6 /48), for reporting in place of the visitor address.';
+
+
+--
+-- Name: qr_scan_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.qr_scan_log (
+    nocopk bigint NOT NULL,
+    request_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    inventory_id text,
+    entity_type text,
+    entity_nocopk bigint,
+    resolution_status text NOT NULL,
+    route_kind text,
+    response_code integer,
+    destination_url text,
+    success boolean DEFAULT false NOT NULL,
+    ecommerce_id bigint,
+    provider text,
+    site_key text,
+    company_key text,
+    company_name text,
+    item_nocopk bigint,
+    item_id text,
+    item_name text,
+    item_category text,
+    strain_nocopk bigint,
+    strain_id text,
+    strain_name text,
+    regulated boolean,
+    package_class text,
+    location_nocopk bigint,
+    location_name text,
+    entity_status text,
+    client_ip inet,
+    forwarded_for text,
+    cf_country text,
+    cf_continent text,
+    cf_city text,
+    cf_region text,
+    cf_region_code text,
+    cf_postal_code text,
+    cf_timezone text,
+    cf_latitude numeric,
+    cf_longitude numeric,
+    cf_metro_code text,
+    cf_ray text,
+    user_agent text,
+    browser_name text,
+    browser_version text,
+    os_name text,
+    os_version text,
+    device_type text,
+    referer text,
+    accept_language text,
+    request_host text,
+    request_method text,
+    request_path text,
+    query_json jsonb DEFAULT '{}'::jsonb NOT NULL,
+    source text DEFAULT 'qr'::text NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    nc_created_at timestamp without time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE qr_scan_log; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.qr_scan_log IS 'QR resolver request log. Stores request/device/geolocation metadata and denormalized inventory/company snapshots for later reporting.';
+
+
+--
+-- Name: v_qr_scan_analytics; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_qr_scan_analytics AS
+ SELECT nocopk,
+    request_id,
+    requested_at,
+    inventory_id,
+    entity_type,
+    entity_nocopk,
+    resolution_status,
+    route_kind,
+    response_code,
+    success,
+    source,
+    provider,
+    site_key,
+    ecommerce_id,
+    company_key,
+    company_name,
+    item_nocopk,
+    item_id,
+    item_name,
+    item_category,
+    strain_nocopk,
+    strain_id,
+    strain_name,
+    regulated,
+    package_class,
+    location_name,
+    entity_status,
+    cf_country,
+    cf_continent,
+    cf_region,
+    cf_region_code,
+    cf_city,
+    cf_timezone,
+    cf_metro_code,
+    browser_name,
+    browser_version,
+    os_name,
+    os_version,
+    device_type,
+    request_host,
+    request_method,
+    request_path,
+    public.mp_qr_mask_client_ip(client_ip) AS client_network,
+    (client_ip IS NOT NULL) AS client_ip_retained,
+    (destination_url IS NOT NULL) AS had_destination
+   FROM public.qr_scan_log q;
+
+
+--
+-- Name: VIEW v_qr_scan_analytics; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_qr_scan_analytics IS 'Issue #81: the minimized QR scan projection reporting reads. Carries the scan-time inventory snapshot, the resolver outcome, aggregate geography and the parsed client, never the visitor address, coordinates, postal code, request ray, user agent, referrer, accepted language or raw query.';
+
+
+--
+-- Name: mp_qr_analytics_rows(timestamp with time zone, timestamp with time zone, text, text, text, text, text, text, text, boolean, text, text, text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_qr_analytics_rows(p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_entity_type text DEFAULT NULL::text, p_company text DEFAULT NULL::text, p_item text DEFAULT NULL::text, p_strain text DEFAULT NULL::text, p_inventory_id text DEFAULT NULL::text, p_route_kind text DEFAULT NULL::text, p_resolution_status text DEFAULT NULL::text, p_success boolean DEFAULT NULL::boolean, p_country text DEFAULT NULL::text, p_region text DEFAULT NULL::text, p_city text DEFAULT NULL::text, p_browser text DEFAULT NULL::text, p_os text DEFAULT NULL::text, p_device_type text DEFAULT NULL::text) RETURNS SETOF public.v_qr_scan_analytics
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF p_from IS NOT NULL AND p_to IS NOT NULL AND p_to <= p_from THEN
+    RAISE EXCEPTION 'QR analytics end time (%) must be after the start time (%)', p_to, p_from
+      USING ERRCODE = '22023';
+  END IF;
+
+  RETURN QUERY
+  SELECT a.*
+  FROM public.v_qr_scan_analytics a
+  WHERE (p_from IS NULL OR a.requested_at >= p_from)
+    AND (p_to IS NULL OR a.requested_at < p_to)
+    AND (NULLIF(btrim(COALESCE(p_entity_type, '')), '') IS NULL
+         OR lower(a.entity_type) = lower(btrim(p_entity_type)))
+    AND (NULLIF(btrim(COALESCE(p_company, '')), '') IS NULL
+         OR lower(a.company_name) = lower(btrim(p_company))
+         OR lower(a.company_key) = lower(btrim(p_company)))
+    AND (NULLIF(btrim(COALESCE(p_item, '')), '') IS NULL
+         OR lower(a.item_name) = lower(btrim(p_item))
+         OR lower(a.item_id) = lower(btrim(p_item)))
+    AND (NULLIF(btrim(COALESCE(p_strain, '')), '') IS NULL
+         OR lower(a.strain_name) = lower(btrim(p_strain))
+         OR lower(a.strain_id) = lower(btrim(p_strain)))
+    AND (NULLIF(btrim(COALESCE(p_inventory_id, '')), '') IS NULL
+         OR lower(a.inventory_id) = lower(btrim(p_inventory_id)))
+    AND (NULLIF(btrim(COALESCE(p_route_kind, '')), '') IS NULL
+         OR lower(a.route_kind) = lower(btrim(p_route_kind)))
+    AND (NULLIF(btrim(COALESCE(p_resolution_status, '')), '') IS NULL
+         OR lower(a.resolution_status) = lower(btrim(p_resolution_status)))
+    AND (p_success IS NULL OR a.success = p_success)
+    AND (NULLIF(btrim(COALESCE(p_country, '')), '') IS NULL
+         OR lower(a.cf_country) = lower(btrim(p_country)))
+    AND (NULLIF(btrim(COALESCE(p_region, '')), '') IS NULL
+         OR lower(a.cf_region) = lower(btrim(p_region))
+         OR lower(a.cf_region_code) = lower(btrim(p_region)))
+    AND (NULLIF(btrim(COALESCE(p_city, '')), '') IS NULL
+         OR lower(a.cf_city) = lower(btrim(p_city)))
+    AND (NULLIF(btrim(COALESCE(p_browser, '')), '') IS NULL
+         OR lower(a.browser_name) = lower(btrim(p_browser)))
+    AND (NULLIF(btrim(COALESCE(p_os, '')), '') IS NULL
+         OR lower(a.os_name) = lower(btrim(p_os)))
+    AND (NULLIF(btrim(COALESCE(p_device_type, '')), '') IS NULL
+         OR lower(a.device_type) = lower(btrim(p_device_type)));
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_qr_analytics_rows(p_from timestamp with time zone, p_to timestamp with time zone, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_qr_analytics_rows(p_from timestamp with time zone, p_to timestamp with time zone, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text) IS 'Issue #81: the one filter boundary every QR usage report shares. Blank text filters nothing; text matches are exact and case-insensitive; the time range is inclusive lower and exclusive upper.';
+
+
+--
+-- Name: mp_qr_analytics_series(text, timestamp with time zone, timestamp with time zone, text, text, text, text, text, text, text, boolean, text, text, text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_qr_analytics_series(p_bucket text DEFAULT 'day'::text, p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_entity_type text DEFAULT NULL::text, p_company text DEFAULT NULL::text, p_item text DEFAULT NULL::text, p_strain text DEFAULT NULL::text, p_inventory_id text DEFAULT NULL::text, p_route_kind text DEFAULT NULL::text, p_resolution_status text DEFAULT NULL::text, p_success boolean DEFAULT NULL::boolean, p_country text DEFAULT NULL::text, p_region text DEFAULT NULL::text, p_city text DEFAULT NULL::text, p_browser text DEFAULT NULL::text, p_os text DEFAULT NULL::text, p_device_type text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_bucket text := lower(btrim(COALESCE(NULLIF(btrim(p_bucket), ''), 'day')));
+  v_result jsonb;
+BEGIN
+  IF v_bucket NOT IN ('hour', 'day', 'week', 'month') THEN
+    RAISE EXCEPTION 'QR analytics bucket must be hour, day, week or month, not %', v_bucket
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'bucket_at', b.bucket_at,
+           'scans', b.scans,
+           'successful', b.successful,
+           'failed', b.failed,
+           'unique_identifiers', b.unique_identifiers) ORDER BY b.bucket_at), '[]'::jsonb)
+    INTO v_result
+  FROM (
+    SELECT date_trunc(v_bucket, r.requested_at) AS bucket_at,
+           count(*) AS scans,
+           count(*) FILTER (WHERE r.success) AS successful,
+           count(*) FILTER (WHERE NOT r.success) AS failed,
+           count(DISTINCT r.inventory_id) AS unique_identifiers
+    FROM public.mp_qr_analytics_rows(p_from, p_to, p_entity_type, p_company, p_item, p_strain,
+      p_inventory_id, p_route_kind, p_resolution_status, p_success, p_country, p_region, p_city,
+      p_browser, p_os, p_device_type) r
+    GROUP BY 1
+  ) b;
+
+  RETURN jsonb_build_object('bucket', v_bucket, 'points', v_result);
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_qr_analytics_series(p_bucket text, p_from timestamp with time zone, p_to timestamp with time zone, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_qr_analytics_series(p_bucket text, p_from timestamp with time zone, p_to timestamp with time zone, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text) IS 'Issue #81: QR scans over time for one selection, bucketed by hour, day, week or month.';
+
+
+--
+-- Name: mp_qr_analytics_summary(timestamp with time zone, timestamp with time zone, text, text, text, text, text, text, text, boolean, text, text, text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_qr_analytics_summary(p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_entity_type text DEFAULT NULL::text, p_company text DEFAULT NULL::text, p_item text DEFAULT NULL::text, p_strain text DEFAULT NULL::text, p_inventory_id text DEFAULT NULL::text, p_route_kind text DEFAULT NULL::text, p_resolution_status text DEFAULT NULL::text, p_success boolean DEFAULT NULL::boolean, p_country text DEFAULT NULL::text, p_region text DEFAULT NULL::text, p_city text DEFAULT NULL::text, p_browser text DEFAULT NULL::text, p_os text DEFAULT NULL::text, p_device_type text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+  WITH rows AS (
+    SELECT * FROM public.mp_qr_analytics_rows(p_from, p_to, p_entity_type, p_company, p_item, p_strain,
+      p_inventory_id, p_route_kind, p_resolution_status, p_success, p_country, p_region, p_city,
+      p_browser, p_os, p_device_type)
+  )
+  SELECT jsonb_build_object(
+    'total_scans', count(*),
+    'unique_identifiers', count(DISTINCT inventory_id),
+    'product_scans', count(*) FILTER (WHERE entity_type = 'product'),
+    'lot_scans', count(*) FILTER (WHERE entity_type = 'lot'),
+    'unidentified_scans', count(*) FILTER (WHERE entity_type IS NULL),
+    'successful_scans', count(*) FILTER (WHERE success),
+    'failed_scans', count(*) FILTER (WHERE NOT success),
+    'unique_companies', count(DISTINCT company_name),
+    'unique_items', count(DISTINCT item_nocopk),
+    'unique_strains', count(DISTINCT strain_nocopk),
+    'unique_countries', count(DISTINCT cf_country),
+    'first_scan_at', min(requested_at),
+    'last_scan_at', max(requested_at),
+    'failure_breakdown', COALESCE((
+      SELECT jsonb_object_agg(resolution_status, n)
+      FROM (SELECT resolution_status, count(*) AS n FROM rows WHERE NOT success
+            GROUP BY resolution_status) f), '{}'::jsonb),
+    'route_breakdown', COALESCE((
+      SELECT jsonb_object_agg(COALESCE(route_kind, 'none'), n)
+      FROM (SELECT route_kind, count(*) AS n FROM rows GROUP BY route_kind) r), '{}'::jsonb),
+    'rows_retaining_raw_identifiers', count(*) FILTER (WHERE client_ip_retained)
+  )
+  FROM rows;
+$$;
+
+
+--
+-- Name: FUNCTION mp_qr_analytics_summary(p_from timestamp with time zone, p_to timestamp with time zone, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_qr_analytics_summary(p_from timestamp with time zone, p_to timestamp with time zone, p_entity_type text, p_company text, p_item text, p_strain text, p_inventory_id text, p_route_kind text, p_resolution_status text, p_success boolean, p_country text, p_region text, p_city text, p_browser text, p_os text, p_device_type text) IS 'Issue #81: totals, successful and failed resolution, failure and route breakdown and scan-time scope for one QR usage selection.';
+
+
+--
+-- Name: mp_qr_log_apply_retention(text, boolean, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_qr_log_apply_retention(p_operator text, p_dry_run boolean DEFAULT true, p_as_of timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_operator text := NULLIF(btrim(COALESCE(p_operator, '')), '');
+  v_dry boolean := COALESCE(p_dry_run, true);
+  v_as_of timestamptz := COALESCE(p_as_of, now());
+  v_raw_days integer := public.mp_setting_get_integer('qr_analytics.raw_ip_retention_days', 30);
+  v_keep_days integer := public.mp_setting_get_integer('qr_analytics.scan_log_retention_days', 0);
+  v_redact_before timestamptz := v_as_of - make_interval(days => v_raw_days);
+  v_delete_before timestamptz;
+  v_redacted bigint := 0;
+  v_deleted bigint := 0;
+BEGIN
+  IF v_operator IS NULL THEN
+    RAISE EXCEPTION 'A QR retention run requires an operator' USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.mp_setting_has_permission(v_operator, 'settings.write') THEN
+    RAISE EXCEPTION 'Operator % is not authorized to apply QR retention', v_operator
+      USING ERRCODE = '42501';
+  END IF;
+  IF v_as_of > now() + interval '1 minute' THEN
+    RAISE EXCEPTION 'A QR retention run cannot be dated in the future' USING ERRCODE = '22023';
+  END IF;
+
+  v_delete_before := CASE WHEN v_keep_days > 0 THEN v_as_of - make_interval(days => v_keep_days) END;
+
+  SELECT count(*) INTO v_redacted
+  FROM public.qr_scan_log
+  WHERE requested_at < v_redact_before
+    AND (client_ip IS NOT NULL OR forwarded_for IS NOT NULL OR cf_latitude IS NOT NULL
+         OR cf_longitude IS NOT NULL OR cf_postal_code IS NOT NULL OR cf_ray IS NOT NULL
+         OR user_agent IS NOT NULL OR referer IS NOT NULL OR accept_language IS NOT NULL
+         OR query_json <> '{}'::jsonb);
+
+  IF v_delete_before IS NOT NULL THEN
+    SELECT count(*) INTO v_deleted FROM public.qr_scan_log WHERE requested_at < v_delete_before;
+  END IF;
+
+  IF NOT v_dry THEN
+    -- The scan, its outcome, its inventory snapshot and its aggregate
+    -- geography stay; only the identifying request detail is removed.
+    UPDATE public.qr_scan_log
+    SET client_ip = NULL,
+        forwarded_for = NULL,
+        cf_latitude = NULL,
+        cf_longitude = NULL,
+        cf_postal_code = NULL,
+        cf_ray = NULL,
+        user_agent = NULL,
+        referer = NULL,
+        accept_language = NULL,
+        query_json = '{}'::jsonb,
+        metadata = metadata || jsonb_build_object('retention_redacted_at', v_as_of)
+    WHERE requested_at < v_redact_before
+      AND (client_ip IS NOT NULL OR forwarded_for IS NOT NULL OR cf_latitude IS NOT NULL
+           OR cf_longitude IS NOT NULL OR cf_postal_code IS NOT NULL OR cf_ray IS NOT NULL
+           OR user_agent IS NOT NULL OR referer IS NOT NULL OR accept_language IS NOT NULL
+           OR query_json <> '{}'::jsonb);
+
+    IF v_delete_before IS NOT NULL THEN
+      DELETE FROM public.qr_scan_log WHERE requested_at < v_delete_before;
+    END IF;
+  END IF;
+
+  INSERT INTO public.qr_scan_log_retention_runs(
+    operator, as_of, dry_run, raw_ip_retention_days, scan_log_retention_days, redacted_rows, deleted_rows)
+  VALUES (v_operator, v_as_of, v_dry, v_raw_days, v_keep_days, v_redacted, v_deleted);
+
+  RETURN jsonb_build_object(
+    'operator', v_operator,
+    'as_of', v_as_of,
+    'dry_run', v_dry,
+    'raw_ip_retention_days', v_raw_days,
+    'scan_log_retention_days', v_keep_days,
+    'redact_before', v_redact_before,
+    'delete_before', v_delete_before,
+    'redacted_rows', v_redacted,
+    'deleted_rows', v_deleted);
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_qr_log_apply_retention(p_operator text, p_dry_run boolean, p_as_of timestamp with time zone); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_qr_log_apply_retention(p_operator text, p_dry_run boolean, p_as_of timestamp with time zone) IS 'Issue #81: operator-triggered QR retention. Defaults to a dry run, requires the administrator boundary, removes only the identifying request detail of older scans (and whole records when a record retention is configured), and records every run including dry runs.';
 
 
 --
@@ -20289,6 +23507,20 @@ $_$;
 --
 
 COMMENT ON FUNCTION public.mp_qr_resolve_inventory(p_inventory_id text) IS 'Issue #12 stable QR resolver. Classifies ecommerce Products, internal tray Products, regulated freeze-dried Products, and Lots while snapshotting current company/category metadata.';
+
+
+--
+-- Name: mp_qr_retention_runs_append_only(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_qr_retention_runs_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END;
+$$;
 
 
 --
@@ -21462,6 +24694,17 @@ BEGIN
     v_expected_version := (p->>'expected_version')::bigint;
   END IF;
 
+  -- expected_version 0 means "no mapping exists yet". The location row lock
+  -- conflicts with the share lock taken by mp_reconciliation_location_state_set,
+  -- so two administrators cannot both create (and one silently overwrite).
+  IF v_action = 'upsert' AND v_expected_version = 0 THEN
+    PERFORM 1 FROM public.locations l WHERE l.nocopk = v_location_id FOR NO KEY UPDATE;
+    IF EXISTS (SELECT 1 FROM public.mp_reconciliation_location_state_policies x WHERE x.location_id = v_location_id) THEN
+      RAISE EXCEPTION 'Location policy for location_id % was created concurrently; refresh before saving', v_location_id;
+    END IF;
+    v_expected_version := NULL;
+  END IF;
+
   IF v_action = 'upsert' THEN
     RETURN public.mp_reconciliation_location_state_set(
       p_location_id => v_location_id,
@@ -22303,8 +25546,16 @@ CREATE TABLE public.lots (
     nocouuid uuid DEFAULT gen_random_uuid(),
     airtable_id text,
     nc_created_at timestamp without time zone DEFAULT now(),
-    nc_updated_at timestamp without time zone DEFAULT now()
+    nc_updated_at timestamp without time zone DEFAULT now(),
+    remaining_weight_g numeric
 );
+
+
+--
+-- Name: COLUMN lots.remaining_weight_g; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lots.remaining_weight_g IS 'Grams left of a material Lot. NULL on an extraction batch means nothing was taken yet. Written only by material transformations (#98).';
 
 
 --
@@ -23845,6 +27096,316 @@ $$;
 --
 
 COMMENT ON FUNCTION public.mp_reporting_inventory_expiration_status(p_use_by date, p_as_of date, p_expiring_days integer) IS 'Issue #87 Phase 7 deterministic product expiration classifier: expired, expiring, current, or unknown for an explicit as-of date and horizon.';
+
+
+--
+-- Name: mp_reporting_lineage_graph(text, text, text, integer, integer, integer, boolean, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_reporting_lineage_graph(p_root_type text, p_root_id text, p_direction text DEFAULT 'both'::text, p_max_depth integer DEFAULT NULL::integer, p_max_nodes integer DEFAULT NULL::integer, p_max_children integer DEFAULT NULL::integer, p_include_substrate boolean DEFAULT false, p_include_products boolean DEFAULT true) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_root_type text := lower(btrim(COALESCE(p_root_type, '')));
+  v_root_id text := btrim(COALESCE(p_root_id, ''));
+  v_direction text := lower(btrim(COALESCE(NULLIF(btrim(p_direction), ''), 'both')));
+  v_policy_depth integer := public.mp_setting_get_integer('reporting.lineage_graph_max_depth', 4);
+  v_policy_nodes integer := public.mp_setting_get_integer('reporting.lineage_graph_max_nodes', 200);
+  v_policy_children integer := public.mp_setting_get_integer('reporting.lineage_graph_max_children', 25);
+  v_max_depth integer;
+  v_max_nodes integer;
+  v_max_children integer;
+  v_include_substrate boolean := COALESCE(p_include_substrate, false);
+  v_include_products boolean := COALESCE(p_include_products, true);
+  v_root record;
+  v_root_key text;
+  v_visited text[];
+  v_frontier text[];
+  v_next text[];
+  v_edges jsonb := '[]'::jsonb;
+  v_depth integer;
+  v_pass text;
+  v_passes text[];
+  v_truncated boolean := false;
+  v_reasons text[] := '{}'::text[];
+  v_depth_reached boolean := false;
+  v_node_depth jsonb := '{}'::jsonb;
+  v_omitted jsonb := '{}'::jsonb;
+  v_level jsonb;
+  v_child text;
+  v_hidden bigint;
+BEGIN
+  IF v_root_type NOT IN ('lot', 'product') THEN
+    RAISE EXCEPTION 'Lineage graph root type must be lot or product, not %',
+      COALESCE(NULLIF(v_root_type, ''), '(blank)') USING ERRCODE = '22023';
+  END IF;
+  IF v_root_id = '' THEN
+    RAISE EXCEPTION 'Lineage graph requires a root identifier' USING ERRCODE = '22023';
+  END IF;
+  IF v_direction NOT IN ('upstream', 'downstream', 'both') THEN
+    RAISE EXCEPTION 'Lineage graph direction must be upstream, downstream or both, not %',
+      v_direction USING ERRCODE = '22023';
+  END IF;
+  IF p_max_depth IS NOT NULL AND p_max_depth < 1 THEN
+    RAISE EXCEPTION 'Lineage graph depth must be at least 1' USING ERRCODE = '22023';
+  END IF;
+  IF p_max_nodes IS NOT NULL AND p_max_nodes < 1 THEN
+    RAISE EXCEPTION 'Lineage graph node limit must be at least 1' USING ERRCODE = '22023';
+  END IF;
+  IF p_max_children IS NOT NULL AND p_max_children < 1 THEN
+    RAISE EXCEPTION 'Lineage graph children limit must be at least 1' USING ERRCODE = '22023';
+  END IF;
+
+  -- Administrator policy is a ceiling, never raised by a caller.
+  v_max_depth := least(COALESCE(p_max_depth, v_policy_depth), v_policy_depth);
+  v_max_nodes := least(COALESCE(p_max_nodes, v_policy_nodes), v_policy_nodes);
+  v_max_children := least(COALESCE(p_max_children, v_policy_children), v_policy_children);
+
+  SELECT n.* INTO v_root
+  FROM public.v_reporting_lineage_nodes n
+  WHERE n.entity_type = v_root_type
+    AND lower(n.entity_id) = lower(v_root_id)
+  ORDER BY n.entity_nocopk
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'status', 'not_found',
+      'message', format('No %s matches %L.', v_root_type, v_root_id),
+      'root', NULL,
+      'nodes', '[]'::jsonb,
+      'edges', '[]'::jsonb,
+      'node_count', 0,
+      'edge_count', 0,
+      'truncated', false,
+      'truncation_reasons', '[]'::jsonb,
+      'direction', v_direction,
+      'limits', jsonb_build_object('max_depth', v_max_depth, 'max_nodes', v_max_nodes, 'max_children', v_max_children),
+      'options', jsonb_build_object('include_substrate', v_include_substrate, 'include_products', v_include_products)
+    );
+  END IF;
+
+  v_root_key := v_root.node_key;
+  v_visited := ARRAY[v_root_key];
+  v_node_depth := jsonb_build_object(v_root_key, 0);
+
+  v_passes := CASE v_direction
+                WHEN 'both' THEN ARRAY['downstream', 'upstream']
+                ELSE ARRAY[v_direction]
+              END;
+
+  FOREACH v_pass IN ARRAY v_passes LOOP
+    v_frontier := ARRAY[v_root_key];
+    v_depth := 0;
+
+    WHILE array_length(v_frontier, 1) IS NOT NULL LOOP
+      v_depth := v_depth + 1;
+      EXIT WHEN v_depth > v_max_depth;
+
+      -- One breadth-first level: keep the first v_max_children neighbours of
+      -- every frontier node in a deterministic order and count the remainder.
+      WITH candidate AS (
+        SELECT
+          CASE WHEN v_pass = 'downstream' THEN e.source_key ELSE e.target_key END AS parent_key,
+          CASE WHEN v_pass = 'downstream' THEN e.target_key ELSE e.source_key END AS child_key,
+          CASE WHEN v_pass = 'downstream' THEN e.target_id ELSE e.source_id END AS child_id,
+          e.source_key,
+          e.target_key,
+          e.relationship_type,
+          e.relationship_label,
+          e.edge_at,
+          e.input_age_at_use_days,
+          e.edge_metadata
+        FROM public.v_reporting_lineage_edges e
+        WHERE (CASE WHEN v_pass = 'downstream' THEN e.source_key ELSE e.target_key END) = ANY(v_frontier)
+          AND (v_include_substrate OR NOT e.is_substrate_edge)
+          AND (v_include_products OR NOT e.involves_product)
+      ),
+      neighbour AS (
+        SELECT c.parent_key, c.child_key, min(c.child_id) AS child_id
+        FROM candidate c
+        GROUP BY c.parent_key, c.child_key
+      ),
+      ranked AS (
+        SELECT
+          n.parent_key,
+          n.child_key,
+          row_number() OVER (PARTITION BY n.parent_key ORDER BY n.child_id, n.child_key) AS child_rank,
+          count(*) OVER (PARTITION BY n.parent_key) AS child_total
+        FROM neighbour n
+      ),
+      kept AS (
+        SELECT c.*
+        FROM candidate c
+        JOIN ranked r ON r.parent_key = c.parent_key AND r.child_key = c.child_key
+        WHERE r.child_rank <= v_max_children
+      )
+      SELECT jsonb_build_object(
+        'edges', COALESCE((SELECT jsonb_agg(DISTINCT jsonb_build_object(
+                   'source', k.source_key,
+                   'target', k.target_key,
+                   'relationship', k.relationship_type,
+                   'label', k.relationship_label,
+                   'edge_at', k.edge_at,
+                   'input_age_at_use_days', k.input_age_at_use_days,
+                   'metadata', k.edge_metadata)) FROM kept k), '[]'::jsonb),
+        'children', COALESCE((SELECT jsonb_agg(DISTINCT k.child_key) FROM kept k), '[]'::jsonb),
+        'hidden', COALESCE((SELECT jsonb_object_agg(x.parent_key, x.hidden)
+                            FROM (SELECT r.parent_key, max(r.child_total) - v_max_children AS hidden
+                                  FROM ranked r GROUP BY r.parent_key
+                                  HAVING max(r.child_total) > v_max_children) x), '{}'::jsonb)
+      ) INTO v_level;
+
+      v_edges := v_edges || (v_level -> 'edges');
+
+      SELECT coalesce(jsonb_object_agg(key, value), '{}'::jsonb) INTO v_omitted
+      FROM (
+        SELECT key, max(value::bigint) AS value
+        FROM (
+          SELECT key, value::text AS value FROM jsonb_each_text(v_omitted)
+          UNION ALL
+          SELECT key, value::text FROM jsonb_each_text(v_level -> 'hidden')
+        ) merged
+        GROUP BY key
+      ) totals;
+
+      -- Queue the children that are new, while the node budget allows.
+      v_next := '{}'::text[];
+      FOR v_child IN
+        SELECT c.child
+        FROM (SELECT jsonb_array_elements_text(v_level -> 'children') AS child) c
+        WHERE NOT (c.child = ANY(v_visited))
+        ORDER BY c.child
+      LOOP
+        IF array_length(v_visited, 1) >= v_max_nodes THEN
+          v_truncated := true;
+          IF NOT ('node_limit' = ANY(v_reasons)) THEN
+            v_reasons := v_reasons || 'node_limit'::text;
+          END IF;
+          EXIT;
+        END IF;
+        v_visited := v_visited || v_child;
+        v_node_depth := v_node_depth || jsonb_build_object(v_child, v_depth);
+        v_next := v_next || v_child;
+      END LOOP;
+
+      IF v_truncated AND 'node_limit' = ANY(v_reasons) THEN
+        EXIT;
+      END IF;
+
+      v_frontier := CASE WHEN array_length(v_next, 1) IS NULL THEN NULL ELSE v_next END;
+      IF v_frontier IS NOT NULL AND v_depth = v_max_depth THEN
+        v_depth_reached := true;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  SELECT coalesce(sum(value::bigint), 0) INTO v_hidden FROM jsonb_each_text(v_omitted);
+  IF v_hidden > 0 THEN
+    v_truncated := true;
+    IF NOT ('fan_out_limit' = ANY(v_reasons)) THEN
+      v_reasons := v_reasons || 'fan_out_limit'::text;
+    END IF;
+  END IF;
+  IF v_depth_reached THEN
+    v_truncated := true;
+    IF NOT ('depth_limit' = ANY(v_reasons)) THEN
+      v_reasons := v_reasons || 'depth_limit'::text;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'status', 'ok',
+    'message', NULL,
+    'root', jsonb_build_object('key', v_root.node_key, 'entity_type', v_root.entity_type, 'id', v_root.entity_id),
+    'direction', v_direction,
+    'limits', jsonb_build_object('max_depth', v_max_depth, 'max_nodes', v_max_nodes, 'max_children', v_max_children),
+    'policy_limits', jsonb_build_object('max_depth', v_policy_depth, 'max_nodes', v_policy_nodes, 'max_children', v_policy_children),
+    'options', jsonb_build_object('include_substrate', v_include_substrate, 'include_products', v_include_products),
+    'nodes', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'key', n.node_key,
+        'entity_type', n.entity_type,
+        'id', n.entity_id,
+        'node_type', n.node_type,
+        'label', n.label,
+        'subtitle', n.subtitle,
+        'item_name', n.item_name,
+        'item_category', n.item_category,
+        'strain', n.strain,
+        'status', n.status,
+        'location', n.location_name,
+        'depth', (v_node_depth ->> n.node_key)::integer,
+        'is_root', (n.node_key = v_root_key),
+        'contaminated', n.contaminated,
+        'terminal_reason', n.terminal_reason,
+        'days_inoculation_to_fully_colonized', n.days_inoculation_to_fully_colonized,
+        'days_spawn_to_fruiting', n.days_spawn_to_fruiting,
+        'days_in_fruiting', n.days_in_fruiting,
+        'flush_count', n.flush_count,
+        'total_harvest_g', n.total_harvest_g,
+        'harvested_at', n.harvested_at,
+        'harvest_flush_no', n.harvest_flush_no,
+        'harvest_weight_g', n.harvest_weight_g,
+        'pack_date', n.pack_date,
+        'use_by', n.use_by,
+        'hidden_children', COALESCE((v_omitted ->> n.node_key)::bigint, 0)
+      ) ORDER BY (v_node_depth ->> n.node_key)::integer, n.entity_id)
+      FROM public.v_reporting_lineage_nodes n
+      WHERE n.node_key = ANY(v_visited)
+    ), '[]'::jsonb),
+    'edges', v_edges,
+    'node_count', COALESCE(array_length(v_visited, 1), 0),
+    'edge_count', jsonb_array_length(v_edges),
+    'hidden_descendants', v_hidden,
+    'truncated', v_truncated,
+    'truncation_reasons', to_jsonb(v_reasons)
+  );
+END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_reporting_lineage_graph(p_root_type text, p_root_id text, p_direction text, p_max_depth integer, p_max_nodes integer, p_max_children integer, p_include_substrate boolean, p_include_products boolean); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_reporting_lineage_graph(p_root_type text, p_root_id text, p_direction text, p_max_depth integer, p_max_nodes integer, p_max_children integer, p_include_substrate boolean, p_include_products boolean) IS 'Issue #88: bounded read-only lineage graph from one Lot or Product root. Traverses only explicit edges, stops at the administrator depth/node/fan-out ceilings from the #91 settings registry, never expands a node twice, and reports hidden descendants instead of silently truncating.';
+
+
+--
+-- Name: mp_reporting_lineage_node_type(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_reporting_lineage_node_type(p_entity_type text, p_item_category text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT CASE
+    WHEN lower(btrim(COALESCE(p_entity_type, ''))) = 'product' THEN 'product'
+    WHEN lower(btrim(COALESCE(p_entity_type, ''))) <> 'lot' THEN 'unknown'
+    ELSE CASE regexp_replace(lower(btrim(COALESCE(p_item_category, ''))), '[^a-z0-9]', '', 'g')
+      WHEN 'grain' THEN 'grain'
+      WHEN 'substrate' THEN 'substrate'
+      WHEN 'fruitingblock' THEN 'fruiting_block'
+      WHEN 'lcsyringe' THEN 'lc_syringe'
+      WHEN 'lcflask' THEN 'lc_flask'
+      WHEN 'agar' THEN 'agar'
+      WHEN 'plate' THEN 'agar'
+      WHEN 'culture' THEN 'culture'
+      WHEN 'freezertray' THEN 'tray'
+      WHEN 'extractionbatch' THEN 'extraction_batch'
+      ELSE 'lot'
+    END
+  END;
+$$;
+
+
+--
+-- Name: FUNCTION mp_reporting_lineage_node_type(p_entity_type text, p_item_category text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.mp_reporting_lineage_node_type(p_entity_type text, p_item_category text) IS 'Issue #88: presentation node type for a lineage graph node, derived from the canonical Item category. Unknown categories fall back to the generic lot node.';
 
 
 --
@@ -26045,6 +29606,290 @@ BEGIN
                 jsonb_build_object('reason', reason, 'expires_at', deadline, 'postage_at_action', box.postage));
     RETURN jsonb_build_object('scope', box.id, 'enabled', action = 'arm',
         'expires_at', deadline, 'carrier_recovery_required', box.postage IN ('purchasing','uncertain','refund_pending'));
+END $$;
+
+
+--
+-- Name: mp_shipping_carton(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_shipping_carton(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE
+ act text := coalesce(p->>'action', ''); who text := nullif(btrim(p->>'operator'), '');
+ ref text := nullif(btrim(p->>'reference'), ''); why text := nullif(btrim(p->>'reason'), '');
+ c public.mp_shipping_cartons%ROWTYPE; b public.mp_shipping_boxes%ROWTYPE;
+ used public.mp_shipping_box_cartons%ROWTYPE; prior public.mp_shipping_carton_events%ROWTYPE;
+ hint jsonb; packed text; item bigint; amount integer; balance integer; before jsonb;
+BEGIN
+ IF who IS NULL THEN RAISE EXCEPTION 'Authenticated operator required'; END IF;
+ IF act = 'list' THEN
+  IF nullif(p->>'id', '') IS NOT NULL THEN
+   SELECT * INTO STRICT b FROM public.mp_shipping_boxes WHERE id = (p->>'id')::uuid AND site_key = p->>'site_key';
+   hint := public.mp_shipping_carton_suggestion(b.id);
+  END IF;
+  RETURN jsonb_build_object('box_id', b.id, 'suggestion', hint,
+   'confirmed', (SELECT to_jsonb(x) FROM public.mp_shipping_box_cartons x WHERE x.box_id = b.id),
+   'cartons', (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.active DESC, x.outer_length * x.outer_width * x.outer_height, x.stock_code), '[]')
+     FROM public.mp_shipping_cartons x));
+ END IF;
+ -- The shipping lock, so a carton cannot change while postage for the same box is approved.
+ PERFORM pg_advisory_xact_lock(520052);
+
+ IF act = 'save' THEN
+  c.stock_code := upper(btrim(coalesce(p->>'stock_code', '')));
+  IF c.stock_code !~ '^[A-Z0-9][A-Z0-9._-]{0,39}$' THEN
+   RAISE EXCEPTION 'Enter a stock code of letters, digits, dots, dashes or underscores'; END IF;
+  c.inner_length := public.mp_shipping_carton_number(p, 'inner_length', 'the inside length', 0.5, 108);
+  c.inner_width := public.mp_shipping_carton_number(p, 'inner_width', 'the inside width', 0.5, 108);
+  c.inner_height := public.mp_shipping_carton_number(p, 'inner_height', 'the inside height', 0.5, 108);
+  c.outer_length := public.mp_shipping_carton_number(p, 'outer_length', 'the outside length', 0.5, 108);
+  c.outer_width := public.mp_shipping_carton_number(p, 'outer_width', 'the outside width', 0.5, 108);
+  c.outer_height := public.mp_shipping_carton_number(p, 'outer_height', 'the outside height', 0.5, 108);
+  c.empty_weight_oz := public.mp_shipping_carton_number(p, 'empty_weight_oz', 'the empty weight in ounces', 0.01, 1120);
+  IF c.outer_length < c.inner_length OR c.outer_width < c.inner_width OR c.outer_height < c.inner_height THEN
+   RAISE EXCEPTION 'Each outside measurement must be at least the inside measurement'; END IF;
+  c.description := left(btrim(coalesce(p->>'description', '')), 120);
+  c.active := coalesce((p->>'active')::boolean, true);
+  IF nullif(p->>'carton_id', '') IS NULL THEN
+   IF EXISTS (SELECT FROM public.mp_shipping_cartons WHERE stock_code = c.stock_code) THEN
+    RAISE EXCEPTION 'Stock code % already exists. Select that carton to change it', c.stock_code; END IF;
+   INSERT INTO public.mp_shipping_cartons(stock_code, description, inner_length, inner_width, inner_height,
+     outer_length, outer_width, outer_height, empty_weight_oz, active, updated_by)
+    VALUES (c.stock_code, c.description, c.inner_length, c.inner_width, c.inner_height,
+     c.outer_length, c.outer_width, c.outer_height, c.empty_weight_oz, c.active, who) RETURNING * INTO c;
+  ELSE
+   SELECT to_jsonb(x) INTO STRICT before FROM public.mp_shipping_cartons x WHERE id = (p->>'carton_id')::uuid FOR UPDATE;
+   IF before->>'version' IS DISTINCT FROM p->>'version' THEN
+    RAISE EXCEPTION 'This carton changed in the meantime. Refresh and enter the change again'; END IF;
+   IF before->>'stock_code' <> c.stock_code THEN
+    RAISE EXCEPTION 'A stock code cannot be changed. Deactivate this carton and add a new one'; END IF;
+   UPDATE public.mp_shipping_cartons x SET description = c.description, inner_length = c.inner_length, inner_width = c.inner_width,
+     inner_height = c.inner_height, outer_length = c.outer_length, outer_width = c.outer_width, outer_height = c.outer_height,
+     empty_weight_oz = c.empty_weight_oz, active = c.active, version = x.version + 1, updated_by = who, updated_at = now()
+    WHERE id = (p->>'carton_id')::uuid RETURNING * INTO c;
+  END IF;
+  INSERT INTO public.mp_shipping_carton_events(action, carton_id, on_hand, operator, detail)
+   VALUES ('save', c.id, c.on_hand, who, jsonb_build_object('before', before, 'after', to_jsonb(c)));
+  RETURN jsonb_build_object('ok', true, 'carton_id', c.id);
+
+ ELSIF act IN ('receive', 'count') THEN
+  IF ref IS NULL OR length(ref) > 120 THEN RAISE EXCEPTION 'A reference for this entry is required'; END IF;
+  IF coalesce(p->>'quantity', '') !~ '^[0-9]{1,6}$' OR (act = 'receive' AND (p->>'quantity')::integer = 0) THEN
+   RAISE EXCEPTION 'Enter a whole number of cartons'; END IF;
+  amount := (p->>'quantity')::integer;
+  SELECT * INTO prior FROM public.mp_shipping_carton_events WHERE reference = ref;
+  IF FOUND THEN
+   IF (prior.action, prior.carton_id::text, prior.detail->>'entered') IS DISTINCT FROM (act, p->>'carton_id', amount::text) THEN
+    RAISE EXCEPTION 'This entry was already saved with other values'; END IF;
+   RETURN jsonb_build_object('ok', true, 'duplicate', true, 'carton_id', prior.carton_id);
+  END IF;
+  SELECT * INTO STRICT c FROM public.mp_shipping_cartons WHERE id = (p->>'carton_id')::uuid FOR UPDATE;
+  IF act = 'count' THEN
+   IF p->>'expected_on_hand' IS DISTINCT FROM c.on_hand::text THEN
+    RAISE EXCEPTION 'The stock changed in the meantime. Refresh and count again'; END IF;
+   IF why IS NULL THEN RAISE EXCEPTION 'Enter a reason for the count'; END IF;
+   balance := amount;
+  ELSE balance := c.on_hand + amount;
+  END IF;
+  UPDATE public.mp_shipping_cartons SET on_hand = balance WHERE id = c.id;
+  INSERT INTO public.mp_shipping_carton_events(action, carton_id, quantity, on_hand, reference, operator, detail)
+   VALUES (act, c.id, balance - c.on_hand, balance, ref, who, jsonb_build_object('entered', amount, 'reason', why));
+  RETURN jsonb_build_object('ok', true, 'carton_id', c.id, 'on_hand', balance);
+
+ ELSIF act = 'packed_size' THEN
+  -- The box proves that this item and size exist as the packer sees them.
+  SELECT * INTO STRICT b FROM public.mp_shipping_boxes WHERE id = (p->>'id')::uuid AND site_key = p->>'site_key';
+  item := (p->>'item_id')::bigint; packed := btrim(coalesce(p->>'package_size', ''));
+  IF NOT EXISTS (SELECT FROM jsonb_array_elements(public.mp_shipping_carton_suggestion(b.id)->'units') v
+    WHERE v->>'item_id' = item::text AND v->>'package_size' = packed) THEN
+   RAISE EXCEPTION 'Choose a product of this box'; END IF;
+  SELECT to_jsonb(s) INTO before FROM public.mp_shipping_packed_sizes s WHERE (item_id, package_size) = (item, packed) FOR UPDATE;
+  INSERT INTO public.mp_shipping_packed_sizes AS s(item_id, package_size, length, width, height, padding, keep_upright, updated_by)
+   VALUES (item, packed, public.mp_shipping_carton_number(p, 'length', 'the packed length', 0.01, 108),
+    public.mp_shipping_carton_number(p, 'width', 'the packed width', 0.01, 108),
+    public.mp_shipping_carton_number(p, 'height', 'the packed height', 0.01, 108),
+    public.mp_shipping_carton_number(p, 'padding', 'the padding per side', 0, 12),
+    coalesce((p->>'keep_upright')::boolean, false), who)
+   ON CONFLICT (item_id, package_size) DO UPDATE SET length = excluded.length, width = excluded.width, height = excluded.height,
+    padding = excluded.padding, keep_upright = excluded.keep_upright, updated_by = excluded.updated_by, updated_at = now();
+  INSERT INTO public.mp_shipping_carton_events(action, operator, detail)
+   SELECT 'packed_size', who, jsonb_build_object('before', before, 'after', to_jsonb(s))
+   FROM public.mp_shipping_packed_sizes s WHERE (item_id, package_size) = (item, packed);
+  RETURN jsonb_build_object('ok', true);
+
+ ELSIF act IN ('use', 'return') THEN
+  SELECT * INTO STRICT b FROM public.mp_shipping_boxes WHERE id = (p->>'id')::uuid AND site_key = p->>'site_key' FOR UPDATE;
+  SELECT * INTO used FROM public.mp_shipping_box_cartons WHERE box_id = b.id;
+  IF act = 'use' AND used.carton_id::text = p->>'carton_id' OR act = 'return' AND used.box_id IS NULL THEN
+   RETURN jsonb_build_object('ok', true, 'duplicate', true); END IF;
+  -- A saved package, a quote and a label describe one carton. Reopening the package clears the quote.
+  IF b.preparation <> 'draft' OR b.postage NOT IN ('none', 'cancelled', 'refunded') OR b.handover_at IS NOT NULL THEN
+   RAISE EXCEPTION 'Reopen the package before changing its carton'; END IF;
+  IF act = 'use' THEN
+   SELECT * INTO c FROM public.mp_shipping_cartons WHERE id = nullif(p->>'carton_id', '')::uuid AND active FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Choose an active carton'; END IF;
+  END IF;
+  IF used.box_id IS NOT NULL THEN
+   UPDATE public.mp_shipping_cartons SET on_hand = on_hand + 1 WHERE id = used.carton_id RETURNING on_hand INTO balance;
+   INSERT INTO public.mp_shipping_carton_events(action, carton_id, box_id, quantity, on_hand, operator)
+    VALUES ('return', used.carton_id, b.id, 1, balance, who);
+   DELETE FROM public.mp_shipping_box_cartons WHERE box_id = b.id;
+  END IF;
+  IF act = 'use' THEN
+   hint := public.mp_shipping_carton_suggestion(b.id);
+   UPDATE public.mp_shipping_cartons SET on_hand = on_hand - 1 WHERE id = c.id RETURNING on_hand INTO balance;
+   INSERT INTO public.mp_shipping_box_cartons(box_id, carton_id, suggested_carton_id, confirmed_by)
+    VALUES (b.id, c.id, (hint->>'carton_id')::uuid, who);
+   INSERT INTO public.mp_shipping_carton_events(action, carton_id, box_id, quantity, on_hand, operator, detail)
+    VALUES ('use', c.id, b.id, -1, balance, who, jsonb_build_object('suggestion', hint->>'reason', 'suggested_carton_id', hint->>'carton_id'));
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'on_hand', balance);
+ END IF;
+ RAISE EXCEPTION 'Unsupported carton action';
+END $_$;
+
+
+--
+-- Name: mp_shipping_carton_events_immutable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_shipping_carton_events_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+ RAISE EXCEPTION 'Carton history cannot be changed';
+END $$;
+
+
+--
+-- Name: mp_shipping_carton_fits(jsonb, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_shipping_carton_fits(pieces jsonb, box_l numeric, box_w numeric, box_h numeric) RETURNS boolean
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+ attempt integer; n integer := jsonb_array_length(pieces); k integer := 0; found boolean;
+ pl float8[]; pw float8[]; ph float8[]; up boolean[];
+ x float8[]; y float8[]; z float8[]; dl float8[]; dw float8[]; dh float8[];
+ cx float8[]; cy float8[]; cz float8[];
+ c record; o record; i integer; clear boolean; e constant float8 := 0.0001;
+BEGIN
+ IF n = 0 THEN RETURN false; END IF;
+ IF (SELECT sum((v->>'l')::numeric * (v->>'w')::numeric * (v->>'h')::numeric) FROM jsonb_array_elements(pieces) v)
+    > box_l * box_w * box_h THEN RETURN false; END IF;
+ -- Large pieces first, by volume, then by longest side, then by height.
+ FOR attempt IN 1..3 LOOP
+  SELECT array_agg(a ORDER BY s DESC, t DESC), array_agg(b ORDER BY s DESC, t DESC),
+         array_agg(d ORDER BY s DESC, t DESC), array_agg(u ORDER BY s DESC, t DESC)
+   INTO pl, pw, ph, up
+   FROM (SELECT (v->>'l')::float8 a, (v->>'w')::float8 b, (v->>'h')::float8 d, coalesce((v->>'upright')::boolean, false) u FROM jsonb_array_elements(pieces) v) q,
+   LATERAL (SELECT CASE attempt WHEN 1 THEN a*b*d WHEN 2 THEN greatest(a,b,d) ELSE d END AS s, a*b*d AS t) r;
+  x := '{}'; y := '{}'; z := '{}'; dl := '{}'; dw := '{}'; dh := '{}';
+  cx := '{0}'; cy := '{0}'; cz := '{0}';
+  FOR k IN 1..n LOOP
+   found := false;
+   <<corner>>
+   FOR c IN SELECT DISTINCT a, b, d FROM unnest(cx, cy, cz) u(a, b, d) ORDER BY d, b, a LOOP
+    FOR o IN SELECT DISTINCT l, w, h FROM (VALUES
+       (pl[k], pw[k], ph[k], true), (pw[k], pl[k], ph[k], true),
+       (pl[k], ph[k], pw[k], false), (ph[k], pl[k], pw[k], false),
+       (pw[k], ph[k], pl[k], false), (ph[k], pw[k], pl[k], false)) v(l, w, h, standing)
+      WHERE standing OR NOT up[k] ORDER BY h, l, w LOOP
+     CONTINUE WHEN c.a + o.l > box_l + e OR c.b + o.w > box_w + e OR c.d + o.h > box_h + e;
+     clear := c.d < e;
+     IF NOT clear THEN
+      -- The centre must rest on a piece below.
+      FOR i IN 1..k-1 LOOP
+       IF abs(z[i] + dh[i] - c.d) < e AND c.a + o.l/2 BETWEEN x[i] AND x[i] + dl[i]
+          AND c.b + o.w/2 BETWEEN y[i] AND y[i] + dw[i] THEN clear := true; EXIT; END IF;
+      END LOOP;
+      CONTINUE WHEN NOT clear;
+     END IF;
+     FOR i IN 1..k-1 LOOP
+      IF c.a + e < x[i] + dl[i] AND x[i] + e < c.a + o.l AND c.b + e < y[i] + dw[i] AND y[i] + e < c.b + o.w
+         AND c.d + e < z[i] + dh[i] AND z[i] + e < c.d + o.h THEN clear := false; EXIT; END IF;
+     END LOOP;
+     CONTINUE WHEN NOT clear;
+     x[k] := c.a; y[k] := c.b; z[k] := c.d; dl[k] := o.l; dw[k] := o.w; dh[k] := o.h;
+     cx := cx || ARRAY[c.a + o.l, c.a, c.a, c.a + o.l, 0]; cy := cy || ARRAY[c.b, c.b + o.w, c.b, 0, c.b + o.w];
+     cz := cz || ARRAY[c.d, c.d, c.d + o.h, c.d, c.d];
+     found := true;
+     EXIT corner;
+    END LOOP;
+   END LOOP;
+   EXIT WHEN NOT found;
+  END LOOP;
+  IF found THEN RETURN true; END IF;
+ END LOOP;
+ RETURN false;
+END $$;
+
+
+--
+-- Name: mp_shipping_carton_number(jsonb, text, text, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_shipping_carton_number(p jsonb, field text, label text, minimum numeric, maximum numeric) RETURNS numeric
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE value text := btrim(coalesce(p->>field, ''));
+BEGIN
+ IF value !~ '^[0-9]{1,4}(\.[0-9]{1,2})?$' OR value::numeric < minimum OR value::numeric > maximum THEN
+  RAISE EXCEPTION 'Enter % between % and %, with up to two decimals', label, minimum, maximum;
+ END IF;
+ RETURN value::numeric;
+END $_$;
+
+
+--
+-- Name: mp_shipping_carton_suggestion(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_shipping_carton_suggestion(box uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE units jsonb; missing jsonb; pieces jsonb; c public.mp_shipping_cartons%ROWTYPE; stocked boolean := false;
+BEGIN
+ SELECT jsonb_agg(jsonb_build_object('item_id', g.item_id, 'item_name', g.item_name, 'package_size', g.package_size,
+          'quantity', g.quantity, 'packed', CASE WHEN s.item_id IS NOT NULL THEN jsonb_build_object('length', s.length, 'width', s.width,
+            'height', s.height, 'padding', s.padding, 'keep_upright', s.keep_upright) END)
+          ORDER BY g.item_name, g.package_size)
+  INTO units
+  FROM (SELECT i.nocopk AS item_id, max(i.name) AS item_name, coalesce(btrim(d.value->>'size'), '') AS package_size, count(*) AS quantity
+    FROM public.mp_shipping_box_units u
+    JOIN public.mp_commerce_inventory_assignments a ON (a.provider,a.site_key,a.reference) = (u.provider,u.site_key,u.assignment_reference)
+    CROSS JOIN LATERAL (SELECT public.mp_shipping_unit_display(a) AS value) d
+    LEFT JOIN public.products pr ON a.kind = 'product' AND pr.nocopk = a.unit_id
+    LEFT JOIN public.lots lo ON a.kind = 'lot' AND lo.nocopk = a.unit_id
+    LEFT JOIN public.items i ON i.nocopk = coalesce(pr.item_id, lo.item_id)
+    WHERE u.box_id = box GROUP BY 1, 3) g
+  LEFT JOIN public.mp_shipping_packed_sizes s ON (s.item_id, s.package_size) = (g.item_id, g.package_size);
+ IF units IS NULL THEN RETURN jsonb_build_object('reason', 'no_units', 'units', '[]'::jsonb); END IF;
+ IF EXISTS (SELECT FROM jsonb_array_elements(units) v WHERE v->'packed' = 'null'::jsonb) THEN
+  RETURN jsonb_build_object('reason', 'missing_sizes', 'units', units);
+ END IF;
+ IF (SELECT sum((v->>'quantity')::integer) FROM jsonb_array_elements(units) v) > 30 THEN
+  RETURN jsonb_build_object('reason', 'too_many_units', 'units', units);
+ END IF;
+ SELECT jsonb_agg(jsonb_build_object('l', (q->>'length')::numeric + 2*(q->>'padding')::numeric, 'w', (q->>'width')::numeric + 2*(q->>'padding')::numeric,
+   'h', (q->>'height')::numeric + 2*(q->>'padding')::numeric, 'upright', q->'keep_upright'))
+  INTO pieces FROM jsonb_array_elements(units) v, LATERAL (SELECT v->'packed') p(q), generate_series(1, (v->>'quantity')::integer);
+ FOR c IN SELECT * FROM public.mp_shipping_cartons WHERE active AND on_hand > 0
+   ORDER BY outer_length * outer_width * outer_height, stock_code LOOP
+  stocked := true;
+  IF public.mp_shipping_carton_fits(pieces, c.inner_length, c.inner_width, c.inner_height) THEN
+   RETURN jsonb_build_object('reason', 'fits', 'carton_id', c.id, 'units', units);
+  END IF;
+ END LOOP;
+ RETURN jsonb_build_object('reason', CASE WHEN stocked THEN 'no_fit' ELSE 'no_stock' END, 'units', units);
 END $$;
 
 
@@ -31371,6 +35216,31 @@ CREATE TABLE public.mp_commerce_059_backup (
 
 
 --
+-- Name: mp_commerce_capture_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_commerce_capture_accounts (
+    processor text NOT NULL,
+    provider_environment text NOT NULL,
+    merchant_id text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    review_reference text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_commerce_capture_accounts_merchant_id_check CHECK (((merchant_id <> ''::text) AND (merchant_id = btrim(merchant_id)))),
+    CONSTRAINT mp_commerce_capture_accounts_processor_check CHECK (((processor ~ '^[a-z][a-z0-9_]{1,31}$'::text) AND (processor <> ALL (ARRAY['clover'::text, 'cash'::text, 'manual_unpaid'::text, 'no_payment_required'::text])))),
+    CONSTRAINT mp_commerce_capture_accounts_provider_environment_check CHECK ((provider_environment = ANY (ARRAY['sandbox'::text, 'production'::text]))),
+    CONSTRAINT mp_commerce_capture_accounts_review_reference_check CHECK ((btrim(review_reference) <> ''::text))
+);
+
+
+--
+-- Name: TABLE mp_commerce_capture_accounts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_commerce_capture_accounts IS 'Reviewed card processor accounts other than Clover. A disabled account takes no new orders but still matches payments of orders already admitted.';
+
+
+--
 -- Name: mp_commerce_cash_deferrals; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -31581,24 +35451,6 @@ CREATE TABLE public.mp_commerce_order_completions (
 
 
 --
--- Name: mp_commerce_orders; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.mp_commerce_orders (
-    provider text NOT NULL,
-    site_key text NOT NULL,
-    external_order_id text NOT NULL,
-    revision bigint NOT NULL,
-    status text NOT NULL,
-    snapshot jsonb NOT NULL,
-    fulfilled boolean DEFAULT false NOT NULL,
-    inventory_committed boolean DEFAULT false NOT NULL,
-    fulfillment_reference text,
-    reservation_confirmed boolean DEFAULT false NOT NULL
-);
-
-
---
 -- Name: mp_commerce_packages; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -31790,6 +35642,34 @@ CREATE TABLE public.mp_commerce_zero_balance_receipts (
     evidence jsonb NOT NULL,
     verified_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT mp_commerce_zero_balance_receipts_provider_check CHECK ((provider = 'woocommerce'::text))
+);
+
+
+--
+-- Name: mp_delivery_photos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_delivery_photos (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    box_id uuid NOT NULL,
+    reference text NOT NULL,
+    source_sha256 text NOT NULL,
+    jpeg bytea,
+    sha256 text NOT NULL,
+    width integer NOT NULL,
+    height integer NOT NULL,
+    send_to_customer boolean NOT NULL,
+    customer_note text,
+    uploaded_by text NOT NULL,
+    uploaded_at timestamp with time zone DEFAULT now() NOT NULL,
+    removed_at timestamp with time zone,
+    delivered_at timestamp with time zone,
+    purged_at timestamp with time zone,
+    CONSTRAINT mp_delivery_photos_check CHECK (((jpeg IS NULL) = (purged_at IS NOT NULL))),
+    CONSTRAINT mp_delivery_photos_check1 CHECK (((jpeg IS NULL) OR (sha256 = encode(sha256(jpeg), 'hex'::text)))),
+    CONSTRAINT mp_delivery_photos_check2 CHECK (((removed_at IS NULL) OR (delivered_at IS NULL))),
+    CONSTRAINT mp_delivery_photos_customer_note_check CHECK ((length(customer_note) <= 200)),
+    CONSTRAINT mp_delivery_photos_reference_check CHECK (((length(reference) >= 8) AND (length(reference) <= 100)))
 );
 
 
@@ -32132,6 +36012,296 @@ CREATE VIEW public.mp_heat_treatment_lot_provenance AS
 
 
 --
+-- Name: mp_ingredient_erp_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_ingredient_erp_items (
+    link_id bigint NOT NULL,
+    ingredient_id bigint NOT NULL,
+    erp_item_code text NOT NULL,
+    canonical_uom text NOT NULL,
+    linked_at timestamp with time zone DEFAULT now() NOT NULL,
+    linked_by text NOT NULL,
+    reason text NOT NULL,
+    unlinked_at timestamp with time zone,
+    unlinked_by text,
+    unlink_reason text,
+    CONSTRAINT mp_ingredient_erp_items_canonical_uom_check CHECK ((canonical_uom = ANY (ARRAY['g'::text, 'mL'::text, 'each'::text]))),
+    CONSTRAINT mp_ingredient_erp_items_check CHECK (((unlinked_at IS NULL) = (unlinked_by IS NULL))),
+    CONSTRAINT mp_ingredient_erp_items_erp_item_code_check CHECK (((erp_item_code = btrim(erp_item_code)) AND (erp_item_code <> ''::text))),
+    CONSTRAINT mp_ingredient_erp_items_reason_check CHECK ((btrim(reason) <> ''::text))
+);
+
+
+--
+-- Name: TABLE mp_ingredient_erp_items; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_ingredient_erp_items IS 'Optional link of an Ingredient to one ERPNext Item code, with the unit recipes use. Ended links stay as history (#84).';
+
+
+--
+-- Name: mp_ingredient_erp_items_link_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.mp_ingredient_erp_items_link_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: mp_ingredient_erp_items_link_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.mp_ingredient_erp_items_link_id_seq OWNED BY public.mp_ingredient_erp_items.link_id;
+
+
+--
+-- Name: mp_ingredient_inventory; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_ingredient_inventory (
+    inventory_id bigint NOT NULL,
+    receipt_id bigint NOT NULL,
+    container_no integer NOT NULL,
+    split_from bigint,
+    erp_batch_no text,
+    vendor_lot_no text,
+    quantity numeric(18,3) NOT NULL,
+    split_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by text NOT NULL,
+    CONSTRAINT mp_ingredient_inventory_container_no_check CHECK ((container_no > 0)),
+    CONSTRAINT mp_ingredient_inventory_quantity_check CHECK ((quantity > (0)::numeric))
+);
+
+
+--
+-- Name: TABLE mp_ingredient_inventory; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_ingredient_inventory IS 'Received containers in the canonical unit of their receipt line. A split container is replaced by its parts and stays as history. Consumption will reference inventory_id (#84).';
+
+
+--
+-- Name: mp_ingredient_inventory_inventory_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.mp_ingredient_inventory_inventory_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: mp_ingredient_inventory_inventory_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.mp_ingredient_inventory_inventory_id_seq OWNED BY public.mp_ingredient_inventory.inventory_id;
+
+
+--
+-- Name: mp_ingredient_receipt_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_ingredient_receipt_events (
+    event_id bigint NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    event text NOT NULL,
+    actor text NOT NULL,
+    run_id uuid,
+    receipt_id bigint,
+    ingredient_id bigint,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+
+--
+-- Name: mp_ingredient_receipt_events_event_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.mp_ingredient_receipt_events_event_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: mp_ingredient_receipt_events_event_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.mp_ingredient_receipt_events_event_id_seq OWNED BY public.mp_ingredient_receipt_events.event_id;
+
+
+--
+-- Name: mp_ingredient_receipt_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_ingredient_receipt_runs (
+    run_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    request_key text NOT NULL,
+    erp_company text NOT NULL,
+    posted_from date NOT NULL,
+    posted_to date NOT NULL,
+    item_codes text[] NOT NULL,
+    status text DEFAULT 'running'::text NOT NULL,
+    attempts integer DEFAULT 1 NOT NULL,
+    requested_by text NOT NULL,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    last_error text,
+    result jsonb,
+    CONSTRAINT mp_ingredient_receipt_runs_attempts_check CHECK ((attempts > 0)),
+    CONSTRAINT mp_ingredient_receipt_runs_check CHECK (((posted_to >= posted_from) AND ((posted_to - posted_from) < 92))),
+    CONSTRAINT mp_ingredient_receipt_runs_erp_company_check CHECK ((btrim(erp_company) <> ''::text)),
+    CONSTRAINT mp_ingredient_receipt_runs_item_codes_check CHECK ((cardinality(item_codes) > 0)),
+    CONSTRAINT mp_ingredient_receipt_runs_request_key_check CHECK (((btrim(request_key) <> ''::text) AND (length(request_key) <= 200))),
+    CONSTRAINT mp_ingredient_receipt_runs_status_check CHECK ((status = ANY (ARRAY['running'::text, 'succeeded'::text, 'attention'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: TABLE mp_ingredient_receipt_runs; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_ingredient_receipt_runs IS 'One requested refresh of ERPNext receipt lines. run_id is the correlation ID in n8n and ERPNext. A retry keeps the row and counts the attempt (#84).';
+
+
+--
+-- Name: mp_ingredient_receipts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_ingredient_receipts (
+    receipt_id bigint NOT NULL,
+    erp_company text NOT NULL,
+    erp_receipt text NOT NULL,
+    erp_receipt_row text NOT NULL,
+    source_key text NOT NULL,
+    ingredient_id bigint,
+    facts jsonb NOT NULL,
+    erp_item_code text NOT NULL,
+    erp_supplier text NOT NULL,
+    erp_warehouse text NOT NULL,
+    received_quantity numeric NOT NULL,
+    received_uom text NOT NULL,
+    erp_conversion_factor numeric NOT NULL,
+    stock_quantity numeric NOT NULL,
+    stock_uom text NOT NULL,
+    posting_date date NOT NULL,
+    received_at timestamp with time zone NOT NULL,
+    observed_facts jsonb NOT NULL,
+    observed_at timestamp with time zone NOT NULL,
+    erp_item_name text,
+    erp_description text,
+    erp_supplier_name text,
+    erp_docstatus smallint NOT NULL,
+    erp_status text,
+    erp_rejected_quantity numeric DEFAULT 0 NOT NULL,
+    erp_returned_quantity numeric DEFAULT 0 NOT NULL,
+    erp_modified_at timestamp with time zone NOT NULL,
+    erp_time_zone text NOT NULL,
+    canonical_uom text,
+    canonical_factor numeric,
+    canonical_quantity numeric(18,3),
+    state text NOT NULL,
+    hold_code text,
+    hold_detail text,
+    first_run_id uuid NOT NULL,
+    last_run_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_ingredient_receipts_check CHECK ((source_key = ((((('erpnext:'::text || erp_company) || ':Purchase Receipt:'::text) || erp_receipt) || ':'::text) || erp_receipt_row))),
+    CONSTRAINT mp_ingredient_receipts_check1 CHECK (((state = 'held'::text) = (hold_code IS NOT NULL))),
+    CONSTRAINT mp_ingredient_receipts_check2 CHECK (((state = 'held'::text) OR ((canonical_quantity > (0)::numeric) AND (canonical_uom IS NOT NULL) AND (ingredient_id IS NOT NULL)))),
+    CONSTRAINT mp_ingredient_receipts_erp_conversion_factor_check CHECK ((erp_conversion_factor > (0)::numeric)),
+    CONSTRAINT mp_ingredient_receipts_received_quantity_check CHECK ((received_quantity > (0)::numeric)),
+    CONSTRAINT mp_ingredient_receipts_state_check CHECK ((state = ANY (ARRAY['ready'::text, 'held'::text]))),
+    CONSTRAINT mp_ingredient_receipts_stock_quantity_check CHECK ((stock_quantity > (0)::numeric))
+);
+
+
+--
+-- Name: TABLE mp_ingredient_receipts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_ingredient_receipts IS 'One ERPNext Purchase Receipt line for a linked Ingredient. ERPNext remains the commercial record (#84).';
+
+
+--
+-- Name: mp_ingredient_receipts_receipt_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.mp_ingredient_receipts_receipt_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: mp_ingredient_receipts_receipt_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.mp_ingredient_receipts_receipt_id_seq OWNED BY public.mp_ingredient_receipts.receipt_id;
+
+
+--
+-- Name: mp_ingredient_uom_conversions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_ingredient_uom_conversions (
+    conversion_id bigint NOT NULL,
+    ingredient_id bigint,
+    source_uom text NOT NULL,
+    canonical_uom text NOT NULL,
+    factor numeric NOT NULL,
+    basis text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by text NOT NULL,
+    ended_at timestamp with time zone,
+    ended_by text,
+    CONSTRAINT mp_ingredient_uom_conversions_basis_check CHECK ((btrim(basis) <> ''::text)),
+    CONSTRAINT mp_ingredient_uom_conversions_canonical_uom_check CHECK ((canonical_uom = ANY (ARRAY['g'::text, 'mL'::text, 'each'::text]))),
+    CONSTRAINT mp_ingredient_uom_conversions_factor_check CHECK (((factor > (0)::numeric) AND (factor < '1000000000000'::numeric))),
+    CONSTRAINT mp_ingredient_uom_conversions_source_uom_check CHECK (((source_uom = btrim(source_uom)) AND (source_uom <> ''::text)))
+);
+
+
+--
+-- Name: TABLE mp_ingredient_uom_conversions; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_ingredient_uom_conversions IS 'canonical quantity = ERP stock quantity x factor. Rows without an ingredient are exact definitions; a container unit such as Bag needs a row for its own ingredient (#84).';
+
+
+--
+-- Name: mp_ingredient_uom_conversions_conversion_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.mp_ingredient_uom_conversions_conversion_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: mp_ingredient_uom_conversions_conversion_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.mp_ingredient_uom_conversions_conversion_id_seq OWNED BY public.mp_ingredient_uom_conversions.conversion_id;
+
+
+--
 -- Name: mp_inventory_058_backup; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -32317,6 +36487,288 @@ CREATE SEQUENCE public.mp_lot_treatment_corrections_correction_id_seq
 --
 
 ALTER SEQUENCE public.mp_lot_treatment_corrections_correction_id_seq OWNED BY public.mp_lot_treatment_corrections.correction_id;
+
+
+--
+-- Name: mp_material_classes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_material_classes (
+    class_key text NOT NULL,
+    display_name text NOT NULL,
+    source_kind text DEFAULT 'lot'::text NOT NULL,
+    unit text NOT NULL,
+    material_state text NOT NULL,
+    lot_status text DEFAULT 'Extraction'::text NOT NULL,
+    is_residual boolean DEFAULT false NOT NULL,
+    is_powder boolean DEFAULT false NOT NULL,
+    item_id bigint,
+    sort_order integer NOT NULL,
+    CONSTRAINT mp_material_classes_class_key_check CHECK ((class_key ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT mp_material_classes_lot_status_check CHECK ((lot_status = ANY (ARRAY['Extraction'::text, 'Stored'::text]))),
+    CONSTRAINT mp_material_classes_source_kind_check CHECK ((source_kind = ANY (ARRAY['lot'::text, 'product'::text]))),
+    CONSTRAINT mp_material_classes_unit_check CHECK ((unit = ANY (ARRAY['g'::text, 'ml'::text])))
+);
+
+
+--
+-- Name: TABLE mp_material_classes; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_material_classes IS 'Material semantics (#98, #100). class_key equals lots.item_category_mat / products.item_category_mat; unit is the only unit that class is measured in.';
+
+
+--
+-- Name: mp_material_package_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_material_package_items (
+    item_id bigint NOT NULL,
+    class_key text NOT NULL,
+    package_form text NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    CONSTRAINT mp_material_package_items_package_form_check CHECK ((package_form = ANY (ARRAY['powder'::text, 'capsule'::text])))
+);
+
+
+--
+-- Name: mp_material_transformation_additions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_material_transformation_additions (
+    transformation_id bigint NOT NULL,
+    line_no integer NOT NULL,
+    description text NOT NULL,
+    quantity numeric NOT NULL,
+    unit text NOT NULL,
+    CONSTRAINT mp_material_transformation_additions_description_check CHECK ((btrim(description) <> ''::text)),
+    CONSTRAINT mp_material_transformation_additions_quantity_check CHECK ((quantity > (0)::numeric)),
+    CONSTRAINT mp_material_transformation_additions_unit_check CHECK ((unit = ANY (ARRAY['g'::text, 'ml'::text])))
+);
+
+
+--
+-- Name: mp_material_transformation_inputs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_material_transformation_inputs (
+    transformation_id bigint NOT NULL,
+    line_no integer NOT NULL,
+    lot_id bigint,
+    product_id bigint,
+    class_key text NOT NULL,
+    quantity numeric NOT NULL,
+    unit text NOT NULL,
+    remaining_before numeric NOT NULL,
+    remaining_after numeric NOT NULL,
+    source_before jsonb NOT NULL,
+    CONSTRAINT mp_material_transformation_inputs_check CHECK ((num_nonnulls(lot_id, product_id) = 1)),
+    CONSTRAINT mp_material_transformation_inputs_check1 CHECK ((remaining_after = (remaining_before - quantity))),
+    CONSTRAINT mp_material_transformation_inputs_quantity_check CHECK ((quantity > (0)::numeric)),
+    CONSTRAINT mp_material_transformation_inputs_remaining_after_check CHECK ((remaining_after >= (0)::numeric)),
+    CONSTRAINT mp_material_transformation_inputs_unit_check CHECK ((unit = ANY (ARRAY['g'::text, 'ml'::text])))
+);
+
+
+--
+-- Name: mp_material_transformation_outputs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_material_transformation_outputs (
+    transformation_id bigint NOT NULL,
+    line_no integer NOT NULL,
+    disposition text NOT NULL,
+    lot_id bigint,
+    product_id bigint,
+    class_key text NOT NULL,
+    quantity numeric NOT NULL,
+    unit text NOT NULL,
+    package_form text,
+    unit_count integer,
+    CONSTRAINT mp_material_transformation_outputs_check CHECK ((num_nonnulls(lot_id, product_id) =
+CASE disposition
+    WHEN 'retained'::text THEN 1
+    ELSE 0
+END)),
+    CONSTRAINT mp_material_transformation_outputs_check1 CHECK (((package_form IS NOT NULL) = (product_id IS NOT NULL))),
+    CONSTRAINT mp_material_transformation_outputs_check2 CHECK (((unit_count IS NOT NULL) = (NOT (package_form IS DISTINCT FROM 'capsule'::text)))),
+    CONSTRAINT mp_material_transformation_outputs_disposition_check CHECK ((disposition = ANY (ARRAY['retained'::text, 'disposed'::text]))),
+    CONSTRAINT mp_material_transformation_outputs_package_form_check CHECK ((package_form = ANY (ARRAY['powder'::text, 'capsule'::text]))),
+    CONSTRAINT mp_material_transformation_outputs_quantity_check CHECK ((quantity > (0)::numeric)),
+    CONSTRAINT mp_material_transformation_outputs_unit_check CHECK ((unit = ANY (ARRAY['g'::text, 'ml'::text]))),
+    CONSTRAINT mp_material_transformation_outputs_unit_count_check CHECK ((unit_count > 0))
+);
+
+
+--
+-- Name: mp_material_transformations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_material_transformations (
+    transformation_id bigint NOT NULL,
+    idempotency_key text NOT NULL,
+    request_fingerprint text NOT NULL,
+    type_key text NOT NULL,
+    reverses_id bigint,
+    input_unit text NOT NULL,
+    input_total numeric NOT NULL,
+    loss_quantity numeric DEFAULT 0 NOT NULL,
+    loss_reason text,
+    removed_quantity numeric,
+    strain_id bigint,
+    provenance_ambiguous boolean DEFAULT false NOT NULL,
+    operator text NOT NULL,
+    station text NOT NULL,
+    occurred_at timestamp without time zone NOT NULL,
+    notes text,
+    event_id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_material_transformations_check CHECK (((loss_quantity = (0)::numeric) OR (NULLIF(btrim(loss_reason), ''::text) IS NOT NULL))),
+    CONSTRAINT mp_material_transformations_idempotency_key_check CHECK ((btrim(idempotency_key) <> ''::text)),
+    CONSTRAINT mp_material_transformations_input_total_check CHECK ((input_total > (0)::numeric)),
+    CONSTRAINT mp_material_transformations_input_unit_check CHECK ((input_unit = ANY (ARRAY['g'::text, 'ml'::text]))),
+    CONSTRAINT mp_material_transformations_loss_quantity_check CHECK ((loss_quantity >= (0)::numeric)),
+    CONSTRAINT mp_material_transformations_operator_check CHECK ((btrim(operator) <> ''::text)),
+    CONSTRAINT mp_material_transformations_removed_quantity_check CHECK ((removed_quantity >= (0)::numeric))
+);
+
+
+--
+-- Name: TABLE mp_material_transformations; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_material_transformations IS 'Append-only material transformations (#98). A mistake is corrected by a reversal row, never by an edit.';
+
+
+--
+-- Name: COLUMN mp_material_transformations.removed_quantity; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.mp_material_transformations.removed_quantity IS 'For reducing transformations: input less outputs and recorded loss (for example moisture or solvent removed). NULL when the rule makes no such claim.';
+
+
+--
+-- Name: COLUMN mp_material_transformations.provenance_ambiguous; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.mp_material_transformations.provenance_ambiguous IS 'True when some inputs had no strain. Outputs then carry no strain instead of a guessed one.';
+
+
+--
+-- Name: mp_material_transformations_transformation_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.mp_material_transformations_transformation_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: mp_material_transformations_transformation_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.mp_material_transformations_transformation_id_seq OWNED BY public.mp_material_transformations.transformation_id;
+
+
+--
+-- Name: mp_packing_slip_jobs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_packing_slip_jobs (
+    id bigint NOT NULL,
+    slip_id uuid NOT NULL,
+    automatic_order text,
+    reference text,
+    state text DEFAULT 'queued'::text NOT NULL,
+    requested_by text NOT NULL,
+    reason text,
+    token uuid,
+    claimed_by text,
+    claimed_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_packing_slip_jobs_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'printing'::text, 'submitted'::text, 'failed'::text, 'confirmed'::text, 'void'::text])))
+);
+
+
+--
+-- Name: mp_packing_slip_jobs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.mp_packing_slip_jobs ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.mp_packing_slip_jobs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: mp_packing_slip_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_packing_slip_requests (
+    provider text NOT NULL,
+    site_key text NOT NULL,
+    external_order_id text NOT NULL,
+    automatic boolean DEFAULT false NOT NULL,
+    requested_by text NOT NULL,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_error text
+);
+
+
+--
+-- Name: mp_packing_slip_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_packing_slip_settings (
+    only_row boolean DEFAULT true NOT NULL,
+    installation text NOT NULL,
+    automatic boolean DEFAULT false NOT NULL,
+    merchant text NOT NULL,
+    contact text[] DEFAULT '{}'::text[] NOT NULL,
+    timezone text DEFAULT 'America/Denver'::text NOT NULL,
+    logo_jpeg bytea,
+    logo_width integer,
+    logo_height integer,
+    logo_components integer,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_packing_slip_settings_check CHECK (((logo_jpeg IS NULL) = (logo_width IS NULL))),
+    CONSTRAINT mp_packing_slip_settings_contact_check CHECK ((cardinality(contact) <= 5)),
+    CONSTRAINT mp_packing_slip_settings_logo_jpeg_check CHECK ((octet_length(logo_jpeg) <= 200000)),
+    CONSTRAINT mp_packing_slip_settings_merchant_check CHECK ((btrim(merchant) <> ''::text)),
+    CONSTRAINT mp_packing_slip_settings_only_row_check CHECK (only_row)
+);
+
+
+--
+-- Name: mp_packing_slips; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_packing_slips (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    provider text NOT NULL,
+    site_key text NOT NULL,
+    external_order_id text NOT NULL,
+    box_id uuid,
+    revision integer NOT NULL,
+    content jsonb NOT NULL,
+    content_sha256 text NOT NULL,
+    pdf bytea NOT NULL,
+    pdf_sha256 text NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_packing_slips_check CHECK ((pdf_sha256 = encode(sha256(pdf), 'hex'::text)))
+);
 
 
 --
@@ -32580,6 +37032,19 @@ ALTER SEQUENCE public.mp_shipping_audit_id_seq OWNED BY public.mp_shipping_audit
 
 
 --
+-- Name: mp_shipping_box_cartons; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_shipping_box_cartons (
+    box_id uuid NOT NULL,
+    carton_id uuid NOT NULL,
+    suggested_carton_id uuid,
+    confirmed_by text NOT NULL,
+    confirmed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: mp_shipping_box_units; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -32619,6 +37084,71 @@ ALTER TABLE public.mp_shipping_carrier_policy_audit ALTER COLUMN id ADD GENERATE
 
 
 --
+-- Name: mp_shipping_carton_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_shipping_carton_events (
+    id bigint NOT NULL,
+    action text NOT NULL,
+    carton_id uuid,
+    box_id uuid,
+    quantity integer DEFAULT 0 NOT NULL,
+    on_hand integer,
+    reference text,
+    operator text NOT NULL,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_shipping_carton_events_action_check CHECK ((action = ANY (ARRAY['save'::text, 'receive'::text, 'count'::text, 'use'::text, 'return'::text, 'packed_size'::text])))
+);
+
+
+--
+-- Name: mp_shipping_carton_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.mp_shipping_carton_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.mp_shipping_carton_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: mp_shipping_cartons; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_shipping_cartons (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    stock_code text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    inner_length numeric(6,2) NOT NULL,
+    inner_width numeric(6,2) NOT NULL,
+    inner_height numeric(6,2) NOT NULL,
+    outer_length numeric(6,2) NOT NULL,
+    outer_width numeric(6,2) NOT NULL,
+    outer_height numeric(6,2) NOT NULL,
+    empty_weight_oz numeric(7,2) NOT NULL,
+    on_hand integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_by text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_shipping_cartons_check CHECK ((outer_length >= inner_length)),
+    CONSTRAINT mp_shipping_cartons_check1 CHECK ((outer_width >= inner_width)),
+    CONSTRAINT mp_shipping_cartons_check2 CHECK ((outer_height >= inner_height)),
+    CONSTRAINT mp_shipping_cartons_description_check CHECK ((length(description) <= 120)),
+    CONSTRAINT mp_shipping_cartons_empty_weight_oz_check CHECK ((empty_weight_oz > (0)::numeric)),
+    CONSTRAINT mp_shipping_cartons_inner_height_check CHECK ((inner_height > (0)::numeric)),
+    CONSTRAINT mp_shipping_cartons_inner_length_check CHECK ((inner_length > (0)::numeric)),
+    CONSTRAINT mp_shipping_cartons_inner_width_check CHECK ((inner_width > (0)::numeric)),
+    CONSTRAINT mp_shipping_cartons_stock_code_check CHECK ((stock_code ~ '^[A-Z0-9][A-Z0-9._-]{0,39}$'::text))
+);
+
+
+--
 -- Name: mp_shipping_internal_labels; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -32631,6 +37161,27 @@ CREATE TABLE public.mp_shipping_internal_labels (
     label_sha256 text NOT NULL,
     CONSTRAINT mp_shipping_internal_labels_check CHECK ((label_sha256 = encode(sha256(label_pdf), 'hex'::text))),
     CONSTRAINT mp_shipping_internal_labels_kind_check CHECK ((kind = ANY (ARRAY['local_delivery'::text, 'test'::text])))
+);
+
+
+--
+-- Name: mp_shipping_packed_sizes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_shipping_packed_sizes (
+    item_id bigint NOT NULL,
+    package_size text DEFAULT ''::text NOT NULL,
+    length numeric(6,2) NOT NULL,
+    width numeric(6,2) NOT NULL,
+    height numeric(6,2) NOT NULL,
+    padding numeric(4,2) DEFAULT 0 NOT NULL,
+    keep_upright boolean DEFAULT false NOT NULL,
+    updated_by text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_shipping_packed_sizes_height_check CHECK ((height > (0)::numeric)),
+    CONSTRAINT mp_shipping_packed_sizes_length_check CHECK ((length > (0)::numeric)),
+    CONSTRAINT mp_shipping_packed_sizes_padding_check CHECK ((padding >= (0)::numeric)),
+    CONSTRAINT mp_shipping_packed_sizes_width_check CHECK ((width > (0)::numeric))
 );
 
 
@@ -32689,6 +37240,45 @@ ALTER TABLE public.mp_shipping_tracking_events ALTER COLUMN id ADD GENERATED ALW
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: mp_transformation_type_classes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_transformation_type_classes (
+    type_key text NOT NULL,
+    direction text NOT NULL,
+    class_key text NOT NULL,
+    CONSTRAINT mp_transformation_type_classes_direction_check CHECK ((direction = ANY (ARRAY['input'::text, 'output'::text])))
+);
+
+
+--
+-- Name: mp_transformation_types; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_transformation_types (
+    type_key text NOT NULL,
+    display_name text NOT NULL,
+    balance_rule text NOT NULL,
+    output_kind text DEFAULT 'lot'::text NOT NULL,
+    same_class boolean DEFAULT false NOT NULL,
+    allows_additions boolean DEFAULT false NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    sort_order integer NOT NULL,
+    CONSTRAINT mp_transformation_types_balance_rule_check CHECK ((balance_rule = ANY (ARRAY['conserved'::text, 'reducing'::text, 'measured'::text]))),
+    CONSTRAINT mp_transformation_types_check CHECK (((NOT allows_additions) OR (balance_rule = 'measured'::text))),
+    CONSTRAINT mp_transformation_types_output_kind_check CHECK ((output_kind = ANY (ARRAY['lot'::text, 'product'::text, 'none'::text]))),
+    CONSTRAINT mp_transformation_types_type_key_check CHECK ((type_key ~ '^[a-z][a-z0-9_]*$'::text))
+);
+
+
+--
+-- Name: TABLE mp_transformation_types; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_transformation_types IS 'Kinds of material transformation (#98). Any number may follow each other in any order the class rules allow.';
 
 
 --
@@ -32855,77 +37445,6 @@ ALTER SEQUENCE public.products_nocopk_seq OWNED BY public.products.nocopk;
 
 
 --
--- Name: qr_scan_log; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.qr_scan_log (
-    nocopk bigint NOT NULL,
-    request_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    requested_at timestamp with time zone DEFAULT now() NOT NULL,
-    inventory_id text,
-    entity_type text,
-    entity_nocopk bigint,
-    resolution_status text NOT NULL,
-    route_kind text,
-    response_code integer,
-    destination_url text,
-    success boolean DEFAULT false NOT NULL,
-    ecommerce_id bigint,
-    provider text,
-    site_key text,
-    company_key text,
-    company_name text,
-    item_nocopk bigint,
-    item_id text,
-    item_name text,
-    item_category text,
-    strain_nocopk bigint,
-    strain_id text,
-    strain_name text,
-    regulated boolean,
-    package_class text,
-    location_nocopk bigint,
-    location_name text,
-    entity_status text,
-    client_ip inet,
-    forwarded_for text,
-    cf_country text,
-    cf_continent text,
-    cf_city text,
-    cf_region text,
-    cf_region_code text,
-    cf_postal_code text,
-    cf_timezone text,
-    cf_latitude numeric,
-    cf_longitude numeric,
-    cf_metro_code text,
-    cf_ray text,
-    user_agent text,
-    browser_name text,
-    browser_version text,
-    os_name text,
-    os_version text,
-    device_type text,
-    referer text,
-    accept_language text,
-    request_host text,
-    request_method text,
-    request_path text,
-    query_json jsonb DEFAULT '{}'::jsonb NOT NULL,
-    source text DEFAULT 'qr'::text NOT NULL,
-    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
-    nc_created_at timestamp without time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE qr_scan_log; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.qr_scan_log IS 'QR resolver request log. Stores request/device/geolocation metadata and denormalized inventory/company snapshots for later reporting.';
-
-
---
 -- Name: qr_scan_log_nocopk_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -32942,6 +37461,51 @@ CREATE SEQUENCE public.qr_scan_log_nocopk_seq
 --
 
 ALTER SEQUENCE public.qr_scan_log_nocopk_seq OWNED BY public.qr_scan_log.nocopk;
+
+
+--
+-- Name: qr_scan_log_retention_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.qr_scan_log_retention_runs (
+    run_id bigint NOT NULL,
+    run_at timestamp with time zone DEFAULT now() NOT NULL,
+    operator text NOT NULL,
+    as_of timestamp with time zone NOT NULL,
+    dry_run boolean NOT NULL,
+    raw_ip_retention_days integer NOT NULL,
+    scan_log_retention_days integer NOT NULL,
+    redacted_rows bigint DEFAULT 0 NOT NULL,
+    deleted_rows bigint DEFAULT 0 NOT NULL,
+    db_role text DEFAULT SESSION_USER NOT NULL,
+    CONSTRAINT qr_scan_log_retention_runs_operator_check CHECK ((btrim(operator) <> ''::text))
+);
+
+
+--
+-- Name: TABLE qr_scan_log_retention_runs; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.qr_scan_log_retention_runs IS 'Issue #81: append-only record of every QR retention run, including dry runs, with the policy values that were in force.';
+
+
+--
+-- Name: qr_scan_log_retention_runs_run_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.qr_scan_log_retention_runs_run_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: qr_scan_log_retention_runs_run_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.qr_scan_log_retention_runs_run_id_seq OWNED BY public.qr_scan_log_retention_runs.run_id;
 
 
 --
@@ -33275,6 +37839,342 @@ CREATE VIEW public.v_events AS
 
 
 --
+-- Name: v_forecasting_lot_ancestry; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_forecasting_lot_ancestry AS
+ WITH RECURSIVE edges AS (
+         SELECT l.nocopk AS lot_nocopk,
+            l.source_lot_id AS ancestor_nocopk
+           FROM public.lots l
+          WHERE ((l.source_lot_id IS NOT NULL) AND (l.source_lot_id <> l.nocopk))
+        UNION ALL
+         SELECT j.lots_id,
+            j.lots1_id
+           FROM public._m2m_lots_lots_grain_inputs j
+          WHERE (j.lots1_id <> j.lots_id)
+        ), walk AS (
+         SELECT e.lot_nocopk,
+            e.ancestor_nocopk,
+            1 AS depth,
+            ARRAY[e.lot_nocopk, e.ancestor_nocopk] AS path
+           FROM edges e
+        UNION ALL
+         SELECT w.lot_nocopk,
+            e.ancestor_nocopk,
+            (w.depth + 1),
+            (w.path || e.ancestor_nocopk)
+           FROM (walk w
+             JOIN edges e ON ((e.lot_nocopk = w.ancestor_nocopk)))
+          WHERE ((w.depth < 8) AND (NOT (e.ancestor_nocopk = ANY (w.path))))
+        )
+ SELECT lot_nocopk,
+    ancestor_nocopk,
+    min(depth) AS depth
+   FROM walk
+  GROUP BY lot_nocopk, ancestor_nocopk;
+
+
+--
+-- Name: VIEW v_forecasting_lot_ancestry; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_forecasting_lot_ancestry IS 'Issue #90: bounded cycle-safe explicit inoculation ancestry (source lot and grain input only), to a depth of 8. Never infers an ancestor from a shared strain, vendor or date.';
+
+
+--
+-- Name: v_forecasting_lot_identity; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_forecasting_lot_identity AS
+ SELECT l.lot_nocopk,
+    l.lot_id,
+    l.strain_nocopk,
+    l.species_strain,
+    l.item_nocopk,
+    l.item_name,
+    l.item_category,
+    l.recipe_nocopk,
+    COALESCE(( SELECT ('components:'::text || string_agg(DISTINCT (c.item_id)::text, ','::text ORDER BY (c.item_id)::text))
+           FROM public.lot_recipe_components c
+          WHERE ((c.lot_id = l.lot_nocopk) AND (c.item_id IS NOT NULL))),
+        CASE
+            WHEN (l.recipe_nocopk IS NOT NULL) THEN ('recipe:'::text || (l.recipe_nocopk)::text)
+            ELSE NULL::text
+        END) AS component_signature,
+    src.nocopk AS source_lot_nocopk,
+    src.item_id AS source_item_nocopk,
+    COALESCE(NULLIF(src.item_category_mat, ''::text), src_item.category) AS source_item_category,
+    NULLIF(btrim(COALESCE(raw.vendor_name_mat, raw.vendor_name, ''::text)), ''::text) AS vendor_name,
+    NULLIF(btrim(COALESCE(raw.vendor_batch, ''::text)), ''::text) AS vendor_batch,
+    COALESCE(( SELECT array_agg(DISTINCT gl.item_id) FILTER (WHERE (gl.item_id IS NOT NULL)) AS array_agg
+           FROM (public._m2m_lots_lots_grain_inputs j
+             JOIN public.lots gl ON ((gl.nocopk = j.lots1_id)))
+          WHERE ((j.lots_id = l.lot_nocopk) AND (j.lots1_id <> j.lots_id))), '{}'::bigint[]) AS grain_item_nocopks,
+    COALESCE(( SELECT array_agg(DISTINCT gl.strain_id) FILTER (WHERE (gl.strain_id IS NOT NULL)) AS array_agg
+           FROM (public._m2m_lots_lots_grain_inputs j
+             JOIN public.lots gl ON ((gl.nocopk = j.lots1_id)))
+          WHERE ((j.lots_id = l.lot_nocopk) AND (j.lots1_id <> j.lots_id))), '{}'::bigint[]) AS grain_strain_nocopks,
+    COALESCE(( SELECT array_agg(DISTINCT sl.item_id) FILTER (WHERE (sl.item_id IS NOT NULL)) AS array_agg
+           FROM (public._m2m_lots_lots_substrate_inputs j
+             JOIN public.lots sl ON ((sl.nocopk = j.lots1_id)))
+          WHERE ((j.lots_id = l.lot_nocopk) AND (j.lots1_id <> j.lots_id))), '{}'::bigint[]) AS substrate_item_nocopks,
+    COALESCE(( SELECT array_agg(DISTINCT a.ancestor_nocopk ORDER BY a.ancestor_nocopk) AS array_agg
+           FROM public.v_forecasting_lot_ancestry a
+          WHERE (a.lot_nocopk = l.lot_nocopk)), '{}'::bigint[]) AS ancestor_nocopks,
+    l.inoculated_at,
+    l.spawned_at,
+    l.fruiting_start_at
+   FROM (((public.v_reporting_lot_lifecycle l
+     JOIN public.lots raw ON ((raw.nocopk = l.lot_nocopk)))
+     LEFT JOIN public.lots src ON (((src.nocopk = raw.source_lot_id) AND (src.nocopk <> raw.nocopk))))
+     LEFT JOIN public.items src_item ON ((src_item.nocopk = src.item_id)));
+
+
+--
+-- Name: VIEW v_forecasting_lot_identity; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_forecasting_lot_identity IS 'Issue #90: the cultivation dimensions a forecast matches on for one lot: strain, target medium and recipe/component signature, explicit source medium and vendor, explicit grain and substrate inputs, and explicit ancestry.';
+
+
+--
+-- Name: v_reporting_lot_timestamp_provenance; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_reporting_lot_timestamp_provenance AS
+ WITH corr_summary AS (
+         SELECT c.lot_nocopk,
+            count(*) AS lifecycle_correction_count,
+            count(*) FILTER (WHERE (NOT c.actual_transition_time_known)) AS unknown_transition_correction_count,
+            bool_or(((c.corrected_status = 'Fruiting'::text) AND (NOT c.actual_transition_time_known))) AS has_unknown_fruiting_start_correction,
+            bool_or(((c.corrected_status = 'Fruiting'::text) AND c.actual_transition_time_known)) AS has_verified_fruiting_start_correction,
+            bool_or(((c.corrected_status = 'FullyColonized'::text) AND (NOT c.actual_transition_time_known))) AS has_unknown_fully_colonized_correction,
+            bool_or(((c.corrected_status = 'FullyColonized'::text) AND c.actual_transition_time_known)) AS has_verified_fully_colonized_correction,
+            bool_or(((c.corrected_status = 'Colonizing'::text) AND (NOT c.actual_transition_time_known))) AS has_unknown_colonizing_correction,
+            bool_or(((c.corrected_status = 'Fridge'::text) AND (NOT c.actual_transition_time_known))) AS has_unknown_fridge_correction
+           FROM public.mp_lot_lifecycle_state_corrections c
+          GROUP BY c.lot_nocopk
+        ), latest_corr AS (
+         SELECT DISTINCT ON (c.lot_nocopk) c.lot_nocopk,
+            c.correction_id AS latest_correction_id,
+            c.corrected_at AS latest_correction_at,
+            c.correction_source AS latest_correction_source,
+            c.previous_status AS latest_correction_previous_status,
+            c.corrected_status AS latest_corrected_status,
+            c.actual_transition_time_known AS latest_correction_actual_time_known,
+            c.actual_transition_at AS latest_correction_actual_transition_at
+           FROM public.mp_lot_lifecycle_state_corrections c
+          ORDER BY c.lot_nocopk, c.corrected_at DESC, c.correction_id DESC
+        ), base AS (
+         SELECT l.lot_nocopk,
+            l.lot_id,
+            l.item_nocopk,
+            l.item_name,
+            l.item_category,
+            l.recipe_nocopk,
+            l.strain_nocopk,
+            l.species_strain,
+            l.status,
+            l.inoculated_at,
+            l.inoculated_at_source,
+                CASE
+                    WHEN (l.inoculated_at IS NOT NULL) THEN 'recorded'::text
+                    ELSE 'missing'::text
+                END AS inoculated_time_provenance,
+            l.spawned_at,
+            l.spawned_at_source,
+                CASE
+                    WHEN (l.spawned_at IS NOT NULL) THEN 'recorded'::text
+                    ELSE 'missing'::text
+                END AS spawned_time_provenance,
+            l.fully_colonized_at,
+            l.fully_colonized_at_source,
+                CASE
+                    WHEN ((l.fully_colonized_at IS NOT NULL) AND COALESCE(cs.has_verified_fully_colonized_correction, false)) THEN 'verified_correction'::text
+                    WHEN (l.fully_colonized_at IS NOT NULL) THEN 'recorded'::text
+                    WHEN COALESCE(cs.has_unknown_fully_colonized_correction, false) THEN 'unknown_after_correction'::text
+                    ELSE 'missing'::text
+                END AS fully_colonized_time_provenance,
+            l.fruiting_start_at,
+            l.fruiting_start_at_source,
+                CASE
+                    WHEN ((l.fruiting_start_at IS NOT NULL) AND COALESCE(cs.has_verified_fruiting_start_correction, false) AND (l.fruiting_start_event_at IS NULL)) THEN 'verified_correction'::text
+                    WHEN (l.fruiting_start_at IS NOT NULL) THEN 'recorded'::text
+                    WHEN COALESCE(cs.has_unknown_fruiting_start_correction, false) THEN 'unknown_after_correction'::text
+                    ELSE 'missing'::text
+                END AS fruiting_start_time_provenance,
+            l.first_harvest_at,
+            l.first_harvest_at_source,
+                CASE
+                    WHEN (l.first_harvest_at IS NOT NULL) THEN 'recorded'::text
+                    ELSE 'missing'::text
+                END AS first_harvest_time_provenance,
+            l.days_inoculation_to_fully_colonized,
+                CASE
+                    WHEN ((l.spawned_at IS NOT NULL) AND (l.fully_colonized_at IS NOT NULL)) THEN round((EXTRACT(epoch FROM (l.fully_colonized_at - l.spawned_at)) / 86400.0), 3)
+                    ELSE NULL::numeric
+                END AS days_spawn_to_fully_colonized,
+            l.days_spawn_to_fruiting,
+                CASE
+                    WHEN ((l.fruiting_start_at IS NOT NULL) AND (l.first_harvest_at IS NOT NULL)) THEN round((EXTRACT(epoch FROM (l.first_harvest_at - l.fruiting_start_at)) / 86400.0), 3)
+                    ELSE NULL::numeric
+                END AS days_fruiting_to_first_harvest,
+            l.days_in_fruiting,
+            l.harvest_event_count,
+            l.flush_count,
+            l.first_flush_g,
+            l.total_harvest_g,
+            ((l.harvest_event_count > 0) AND (l.total_harvest_g IS NOT NULL)) AS yield_measurements_available,
+            COALESCE(cs.lifecycle_correction_count, (0)::bigint) AS lifecycle_correction_count,
+            COALESCE(cs.unknown_transition_correction_count, (0)::bigint) AS unknown_transition_correction_count,
+            COALESCE(cs.has_unknown_fruiting_start_correction, false) AS has_unknown_fruiting_start_correction,
+            COALESCE(cs.has_unknown_fully_colonized_correction, false) AS has_unknown_fully_colonized_correction,
+            COALESCE(cs.has_unknown_colonizing_correction, false) AS has_unknown_colonizing_correction,
+            COALESCE(cs.has_unknown_fridge_correction, false) AS has_unknown_fridge_correction,
+            lc.latest_correction_id,
+            lc.latest_correction_at,
+            lc.latest_correction_source,
+            lc.latest_correction_previous_status,
+            lc.latest_corrected_status,
+            lc.latest_correction_actual_time_known,
+            lc.latest_correction_actual_transition_at
+           FROM ((public.v_reporting_lot_lifecycle l
+             LEFT JOIN corr_summary cs ON ((cs.lot_nocopk = l.lot_nocopk)))
+             LEFT JOIN latest_corr lc ON ((lc.lot_nocopk = l.lot_nocopk)))
+        )
+ SELECT lot_nocopk,
+    lot_id,
+    item_nocopk,
+    item_name,
+    item_category,
+    recipe_nocopk,
+    strain_nocopk,
+    species_strain,
+    status,
+    inoculated_at,
+    inoculated_at_source,
+    inoculated_time_provenance,
+    spawned_at,
+    spawned_at_source,
+    spawned_time_provenance,
+    fully_colonized_at,
+    fully_colonized_at_source,
+    fully_colonized_time_provenance,
+    fruiting_start_at,
+    fruiting_start_at_source,
+    fruiting_start_time_provenance,
+    first_harvest_at,
+    first_harvest_at_source,
+    first_harvest_time_provenance,
+    days_inoculation_to_fully_colonized,
+    days_spawn_to_fully_colonized,
+    days_spawn_to_fruiting,
+    days_fruiting_to_first_harvest,
+    days_in_fruiting,
+    harvest_event_count,
+    flush_count,
+    first_flush_g,
+    total_harvest_g,
+    yield_measurements_available,
+    lifecycle_correction_count,
+    unknown_transition_correction_count,
+    has_unknown_fruiting_start_correction,
+    has_unknown_fully_colonized_correction,
+    has_unknown_colonizing_correction,
+    has_unknown_fridge_correction,
+    latest_correction_id,
+    latest_correction_at,
+    latest_correction_source,
+    latest_correction_previous_status,
+    latest_corrected_status,
+    latest_correction_actual_time_known,
+    latest_correction_actual_transition_at,
+    ((inoculated_at IS NOT NULL) AND (fully_colonized_at IS NOT NULL) AND (fully_colonized_time_provenance = ANY (ARRAY['recorded'::text, 'verified_correction'::text])) AND (days_inoculation_to_fully_colonized >= (0)::numeric)) AS inoculation_to_colonization_reliable,
+        CASE
+            WHEN (inoculated_at IS NULL) THEN 'missing_inoculated_at'::text
+            WHEN (fully_colonized_time_provenance = 'unknown_after_correction'::text) THEN 'fully_colonized_unknown_after_state_correction'::text
+            WHEN (fully_colonized_at IS NULL) THEN 'missing_fully_colonized_at'::text
+            WHEN (days_inoculation_to_fully_colonized < (0)::numeric) THEN 'negative_duration'::text
+            ELSE NULL::text
+        END AS inoculation_to_colonization_exclusion_reason,
+    ((spawned_at IS NOT NULL) AND (fully_colonized_at IS NOT NULL) AND (fully_colonized_time_provenance = ANY (ARRAY['recorded'::text, 'verified_correction'::text])) AND (days_spawn_to_fully_colonized >= (0)::numeric)) AS spawn_to_colonization_reliable,
+        CASE
+            WHEN (spawned_at IS NULL) THEN 'missing_spawned_at'::text
+            WHEN (fully_colonized_time_provenance = 'unknown_after_correction'::text) THEN 'fully_colonized_unknown_after_state_correction'::text
+            WHEN (fully_colonized_at IS NULL) THEN 'missing_fully_colonized_at'::text
+            WHEN (days_spawn_to_fully_colonized < (0)::numeric) THEN 'negative_duration'::text
+            ELSE NULL::text
+        END AS spawn_to_colonization_exclusion_reason,
+    ((spawned_at IS NOT NULL) AND (fruiting_start_at IS NOT NULL) AND (fruiting_start_time_provenance = ANY (ARRAY['recorded'::text, 'verified_correction'::text])) AND (days_spawn_to_fruiting >= (0)::numeric)) AS spawn_to_fruiting_reliable,
+        CASE
+            WHEN (spawned_at IS NULL) THEN 'missing_spawned_at'::text
+            WHEN (fruiting_start_time_provenance = 'unknown_after_correction'::text) THEN 'fruiting_start_unknown_after_state_correction'::text
+            WHEN (fruiting_start_at IS NULL) THEN 'missing_fruiting_start_at'::text
+            WHEN (days_spawn_to_fruiting < (0)::numeric) THEN 'negative_duration'::text
+            ELSE NULL::text
+        END AS spawn_to_fruiting_exclusion_reason,
+    ((fruiting_start_at IS NOT NULL) AND (fruiting_start_time_provenance = ANY (ARRAY['recorded'::text, 'verified_correction'::text])) AND (first_harvest_at IS NOT NULL) AND (days_fruiting_to_first_harvest >= (0)::numeric)) AS fruiting_to_first_harvest_reliable,
+        CASE
+            WHEN (fruiting_start_time_provenance = 'unknown_after_correction'::text) THEN 'fruiting_start_unknown_after_state_correction'::text
+            WHEN (fruiting_start_at IS NULL) THEN 'missing_fruiting_start_at'::text
+            WHEN (first_harvest_at IS NULL) THEN 'missing_first_harvest_at'::text
+            WHEN (days_fruiting_to_first_harvest < (0)::numeric) THEN 'negative_duration'::text
+            ELSE NULL::text
+        END AS fruiting_to_first_harvest_exclusion_reason
+   FROM base b;
+
+
+--
+-- Name: VIEW v_reporting_lot_timestamp_provenance; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_reporting_lot_timestamp_provenance IS 'Issue #208 timestamp provenance and per-duration forecasting eligibility contract for #90 historical forecasting and #87 reporting. Excludes only duration measurements whose endpoint timestamp is missing or unknown after a state correction while keeping other valid lifecycle and yield measurements available.';
+
+
+--
+-- Name: v_forecasting_lot_observations; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_forecasting_lot_observations AS
+ SELECT i.lot_nocopk,
+    i.lot_id,
+    i.strain_nocopk,
+    i.species_strain,
+    i.item_nocopk,
+    i.item_name,
+    i.item_category,
+    i.recipe_nocopk,
+    i.component_signature,
+    i.source_lot_nocopk,
+    i.source_item_nocopk,
+    i.source_item_category,
+    i.vendor_name,
+    i.vendor_batch,
+    i.grain_item_nocopks,
+    i.grain_strain_nocopks,
+    i.substrate_item_nocopks,
+    i.ancestor_nocopks,
+    i.inoculated_at,
+    i.spawned_at,
+    i.fruiting_start_at,
+    o.duration_kind,
+    o.duration_days,
+    o.started_at
+   FROM ((public.v_forecasting_lot_identity i
+     JOIN public.v_reporting_lot_timestamp_provenance p ON ((p.lot_nocopk = i.lot_nocopk)))
+     CROSS JOIN LATERAL ( VALUES ('inoculation_to_colonization'::text,p.days_inoculation_to_fully_colonized,p.inoculated_at,p.inoculation_to_colonization_reliable), ('spawn_to_colonization'::text,p.days_spawn_to_fully_colonized,p.spawned_at,p.spawn_to_colonization_reliable), ('fruiting_to_first_harvest'::text,p.days_fruiting_to_first_harvest,p.fruiting_start_at,p.fruiting_to_first_harvest_reliable)) o(duration_kind, duration_days, started_at, reliable))
+  WHERE ((o.reliable IS TRUE) AND (o.duration_days IS NOT NULL) AND (o.duration_days >= (0)::numeric) AND (o.started_at IS NOT NULL));
+
+
+--
+-- Name: VIEW v_forecasting_lot_observations; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_forecasting_lot_observations IS 'Issue #90: one row per completed, reliable cultivation duration observation, with the cultivation identity it was produced under. Incomplete, failed, negative and #208 unreliable durations are absent; other valid durations of the same lot remain.';
+
+
+--
 -- Name: v_ingredients; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -33542,6 +38442,205 @@ CREATE VIEW public.v_lots AS
            FROM public._m2m_lots_lot_recipe_components_lot_recipe_components j
           WHERE (j.lots_id = t.nocopk)) AS lots__lot_recipe_components__lot_recipe_components__ids
    FROM public.lots t;
+
+
+--
+-- Name: v_material_transformations_active; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_material_transformations_active AS
+ SELECT transformation_id,
+    idempotency_key,
+    request_fingerprint,
+    type_key,
+    reverses_id,
+    input_unit,
+    input_total,
+    loss_quantity,
+    loss_reason,
+    removed_quantity,
+    strain_id,
+    provenance_ambiguous,
+    operator,
+    station,
+    occurred_at,
+    notes,
+    event_id,
+    created_at
+   FROM public.mp_material_transformations t
+  WHERE ((reverses_id IS NULL) AND (NOT (EXISTS ( SELECT 1
+           FROM public.mp_material_transformations r
+          WHERE (r.reverses_id = t.transformation_id)))));
+
+
+--
+-- Name: v_material_lineage_edges; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_material_lineage_edges AS
+ SELECT
+        CASE
+            WHEN (i.lot_id IS NULL) THEN 'product'::text
+            ELSE 'lot'::text
+        END AS source_kind,
+    COALESCE(i.lot_id, i.product_id) AS source_id,
+        CASE
+            WHEN (o.lot_id IS NULL) THEN 'product'::text
+            ELSE 'lot'::text
+        END AS target_kind,
+    COALESCE(o.lot_id, o.product_id) AS target_id,
+    t.type_key AS relationship,
+    t.transformation_id
+   FROM ((public.v_material_transformations_active t
+     JOIN public.mp_material_transformation_inputs i USING (transformation_id))
+     JOIN public.mp_material_transformation_outputs o USING (transformation_id))
+  WHERE (o.disposition = 'retained'::text)
+UNION ALL
+ SELECT 'product'::text AS source_kind,
+    l.source_product_id AS source_id,
+    'lot'::text AS target_kind,
+    l.nocopk AS target_id,
+    'product_to_lot'::text AS relationship,
+    NULL::bigint AS transformation_id
+   FROM public.lots l
+  WHERE (l.source_product_id IS NOT NULL)
+UNION ALL
+ SELECT 'product'::text AS source_kind,
+    m.products1_id AS source_id,
+    'product'::text AS target_kind,
+    m.products_id AS target_id,
+    'packaged_from'::text AS relationship,
+    NULL::bigint AS transformation_id
+   FROM public._m2m_products_products_merge_tray_products m
+  WHERE (m.products1_id <> m.products_id)
+UNION ALL
+ SELECT 'lot'::text AS source_kind,
+    m.lots_id AS source_id,
+    'product'::text AS target_kind,
+    m.products_id AS target_id,
+    'origin_lot'::text AS relationship,
+    NULL::bigint AS transformation_id
+   FROM public._m2m_products_lots_origin_lots m
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public.mp_material_transformation_outputs o
+          WHERE (o.product_id = m.products_id))));
+
+
+--
+-- Name: VIEW v_material_lineage_edges; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_material_lineage_edges IS 'Direct parent/child links between Lots and Products for material lineage (#98). Cultivation steps before harvest stay in v_reporting_lot_lineage.';
+
+
+--
+-- Name: v_material_lots; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_material_lots AS
+ SELECT l.nocopk AS lot_nocopk,
+    l.lot_id,
+    c.class_key,
+    c.display_name AS class_name,
+    c.unit,
+    c.is_residual,
+    c.is_powder,
+    l.status,
+    l.process_stage,
+    l.material_state,
+    l.strain_id,
+    l.strain_species_strain_mat AS species_strain,
+    l.vendor_name_mat AS vendor_name,
+    l.location_id,
+    loc.name AS location_name,
+    l.use_by,
+    l.operator,
+    l.created_at,
+    b.initial_quantity,
+    b.remaining_quantity,
+    u.used_quantity,
+    public.mp_lifecycle_is_terminal_status(l.status) AS is_terminal,
+    COALESCE((b.remaining_quantity =
+        CASE
+            WHEN ((o.lot_id IS NOT NULL) AND (a.transformation_id IS NULL)) THEN (0)::numeric
+            ELSE (b.initial_quantity - u.used_quantity)
+        END), false) AS balanced,
+    l.solvent_type,
+    l.solvent_proof,
+    l.solvent_volume_ml,
+    l.source_product_id
+   FROM ((((((public.lots l
+     JOIN public.mp_material_classes c ON (((c.source_kind = 'lot'::text) AND (c.class_key = l.item_category_mat))))
+     LEFT JOIN public.locations loc ON ((loc.nocopk = l.location_id)))
+     LEFT JOIN public.mp_material_transformation_outputs o ON ((o.lot_id = l.nocopk)))
+     LEFT JOIN public.v_material_transformations_active a ON ((a.transformation_id = o.transformation_id)))
+     CROSS JOIN LATERAL ( SELECT
+                CASE c.unit
+                    WHEN 'g'::text THEN l.material_weight_g
+                    ELSE l.total_volume_ml
+                END AS initial_quantity,
+                CASE c.unit
+                    WHEN 'g'::text THEN COALESCE(l.remaining_weight_g, l.material_weight_g)
+                    ELSE COALESCE(l.remaining_volume_ml, l.total_volume_ml)
+                END AS remaining_quantity) b)
+     CROSS JOIN LATERAL ( SELECT COALESCE(sum(i.quantity), (0)::numeric) AS used_quantity
+           FROM (public.mp_material_transformation_inputs i
+             JOIN public.v_material_transformations_active t USING (transformation_id))
+          WHERE (i.lot_id = l.nocopk)) u);
+
+
+--
+-- Name: VIEW v_material_lots; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_material_lots IS 'Every material Lot with its class, unit, measured and remaining quantity (#98, #100). balanced compares the Lot with the ledger and must always be true.';
+
+
+--
+-- Name: v_mp_ingredient_inventory; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_mp_ingredient_inventory AS
+ SELECT c.inventory_id,
+    r.receipt_id,
+    r.ingredient_id,
+    i.ingredient_id AS ingredient_code,
+    i.name AS ingredient_name,
+    c.container_no,
+    c.quantity,
+    r.canonical_uom,
+    (r.state = 'ready'::text) AS available,
+    r.hold_code,
+    r.hold_detail,
+    c.erp_batch_no,
+    c.vendor_lot_no,
+    r.source_key,
+    r.erp_company,
+    r.erp_receipt,
+    r.erp_receipt_row,
+    r.erp_item_code,
+    r.erp_supplier,
+    r.erp_supplier_name,
+    r.erp_warehouse,
+    r.received_quantity,
+    r.received_uom,
+    r.stock_quantity,
+    r.stock_uom,
+    r.canonical_factor,
+    r.received_at,
+    r.erp_status,
+    r.observed_at
+   FROM ((public.mp_ingredient_inventory c
+     JOIN public.mp_ingredient_receipts r ON ((r.receipt_id = c.receipt_id)))
+     LEFT JOIN public.ingredients i ON ((i.nocopk = r.ingredient_id)))
+  WHERE (c.split_at IS NULL);
+
+
+--
+-- Name: VIEW v_mp_ingredient_inventory; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_mp_ingredient_inventory IS 'Current containers with their complete ERP source. Only rows with available = true may be used (#84).';
 
 
 --
@@ -34086,48 +39185,97 @@ COMMENT ON VIEW public.v_reporting_cohort_dimension_options IS 'Issue #87 Phase 
 
 
 --
--- Name: v_reporting_lot_inventory; Type: VIEW; Schema: public; Owner: -
+-- Name: v_reporting_lineage_nodes; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public.v_reporting_lot_inventory AS
- SELECT lot_nocopk,
-    lot_id,
-    item_nocopk,
-    item_id,
-    item_name,
-    item_category,
-    strain_nocopk,
-    species_strain AS strain_name,
-    strain_regulated,
-    location_nocopk,
-    location_name,
-    status,
-        CASE
-            WHEN (lower(COALESCE(status, ''::text)) = ANY (ARRAY['planned'::text, 'sterilized'::text, 'pasteurized'::text, 'sealed'::text])) THEN 'New / processed'::text
-            WHEN (lower(COALESCE(status, ''::text)) = ANY (ARRAY['inoculated'::text, 'spawned'::text, 'colonizing'::text])) THEN 'Colonizing'::text
-            WHEN (lower(COALESCE(status, ''::text)) = ANY (ARRAY['fullycolonized'::text, 'fridge'::text, 'coldshock'::text])) THEN 'Colonized / holding'::text
-            WHEN (lower(COALESCE(status, ''::text)) = 'fruiting'::text) THEN 'Fruiting'::text
-            WHEN (lower(COALESCE(status, ''::text)) = 'frozen'::text) THEN 'Frozen'::text
-            WHEN ((terminal_at IS NOT NULL) OR (lower(COALESCE(status, ''::text)) = ANY (ARRAY['consumed'::text, 'retired'::text, 'compost'::text, 'composted'::text, 'expired'::text, 'contaminated'::text, 'inviable'::text, 'destroyed'::text]))) THEN 'Terminal'::text
-            ELSE 'Other active'::text
-        END AS inventory_stage,
-    (NOT ((terminal_at IS NOT NULL) OR (lower(COALESCE(status, ''::text)) = ANY (ARRAY['consumed'::text, 'retired'::text, 'compost'::text, 'composted'::text, 'expired'::text, 'contaminated'::text, 'inviable'::text, 'destroyed'::text])))) AS active_inventory,
-    lifecycle_start_at,
-    lifecycle_start_source,
-        CASE
-            WHEN (lifecycle_start_at IS NOT NULL) THEN (floor((EXTRACT(epoch FROM ((CURRENT_TIMESTAMP)::timestamp without time zone - lifecycle_start_at)) / 86400.0)))::integer
-            ELSE NULL::integer
-        END AS current_age_days,
-    data_origin,
-    quality_flags
-   FROM public.v_reporting_lot_lifecycle l;
+CREATE VIEW public.v_reporting_lineage_nodes AS
+ SELECT ('lot:'::text || (l.lot_nocopk)::text) AS node_key,
+    'lot'::text AS entity_type,
+    l.lot_nocopk AS entity_nocopk,
+    l.lot_id AS entity_id,
+    public.mp_reporting_lineage_node_type('lot'::text, l.item_category) AS node_type,
+    l.lot_id AS label,
+    l.item_name AS subtitle,
+    l.item_name,
+    l.item_category,
+    l.species_strain AS strain,
+    l.status,
+    l.location_name,
+    l.data_origin,
+    l.lifecycle_start_at,
+    l.inoculated_at,
+    l.fully_colonized_at,
+    l.spawned_at,
+    l.fruiting_start_at,
+    l.first_harvest_at,
+    l.last_harvest_at,
+    l.contaminated_at,
+    l.terminal_at,
+    l.terminal_reason,
+    (l.contaminated_at IS NOT NULL) AS contaminated,
+    l.days_inoculation_to_fully_colonized,
+    l.days_spawn_to_fruiting,
+    l.days_in_fruiting,
+    l.flush_count,
+    l.first_flush_g,
+    l.total_harvest_g,
+    NULL::timestamp without time zone AS harvested_at,
+    NULL::numeric AS harvest_flush_no,
+    NULL::numeric AS harvest_weight_g,
+    NULL::text AS tray_state,
+    NULL::date AS pack_date,
+    NULL::date AS use_by,
+    l.quality_flags
+   FROM public.v_reporting_lot_lifecycle l
+UNION ALL
+ SELECT ('product:'::text || (p.nocopk)::text) AS node_key,
+    'product'::text AS entity_type,
+    p.nocopk AS entity_nocopk,
+    p.product_id AS entity_id,
+    'product'::text AS node_type,
+    p.product_id AS label,
+    COALESCE(NULLIF(p.name_mat, ''::text), i.name) AS subtitle,
+    COALESCE(NULLIF(p.name_mat, ''::text), i.name) AS item_name,
+    COALESCE(NULLIF(p.item_category_mat, ''::text), i.category) AS item_category,
+    s.species_strain AS strain,
+    COALESCE(NULLIF(btrim(p.tray_state), ''::text), loc.name, 'Product'::text) AS status,
+    loc.name AS location_name,
+    NULL::text AS data_origin,
+    COALESCE(p.harvested_at, (p.pack_date)::timestamp without time zone, p.nc_created_at) AS lifecycle_start_at,
+    NULL::timestamp without time zone AS inoculated_at,
+    NULL::timestamp without time zone AS fully_colonized_at,
+    NULL::timestamp without time zone AS spawned_at,
+    NULL::timestamp without time zone AS fruiting_start_at,
+    NULL::timestamp without time zone AS first_harvest_at,
+    NULL::timestamp without time zone AS last_harvest_at,
+    NULL::timestamp without time zone AS contaminated_at,
+    NULL::timestamp without time zone AS terminal_at,
+    NULL::text AS terminal_reason,
+    false AS contaminated,
+    NULL::numeric AS days_inoculation_to_fully_colonized,
+    NULL::numeric AS days_spawn_to_fruiting,
+    NULL::numeric AS days_in_fruiting,
+    NULL::bigint AS flush_count,
+    NULL::numeric AS first_flush_g,
+    NULL::numeric AS total_harvest_g,
+    p.harvested_at,
+    p.harvest_flush_no,
+    COALESCE(p.harvest_weight_g, p.net_weight_g) AS harvest_weight_g,
+    p.tray_state,
+    p.pack_date,
+    p.use_by,
+    NULL::text[] AS quality_flags
+   FROM (((public.products p
+     LEFT JOIN public.items i ON ((i.nocopk = p.item_id)))
+     LEFT JOIN public.strains s ON ((s.nocopk = p.strain_id)))
+     LEFT JOIN public.locations loc ON ((loc.nocopk = p.storage_location_id)));
 
 
 --
--- Name: VIEW v_reporting_lot_inventory; Type: COMMENT; Schema: public; Owner: -
+-- Name: VIEW v_reporting_lineage_nodes; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.v_reporting_lot_inventory IS 'Issue #87 Phase 7 current in-process lot inventory derived from the canonical lifecycle view, with active/terminal classification and operational stage grouping.';
+COMMENT ON VIEW public.v_reporting_lineage_nodes IS 'Issue #88: one row per Lot or Product that can appear in the production lineage graph, carrying the existing #87 lifecycle measures. Read-only.';
 
 
 --
@@ -34484,197 +39632,131 @@ COMMENT ON VIEW public.v_reporting_lot_lineage IS 'Issue #87/Issue #57 explicit 
 
 
 --
--- Name: v_reporting_lot_timestamp_provenance; Type: VIEW; Schema: public; Owner: -
+-- Name: v_reporting_lineage_edges; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public.v_reporting_lot_timestamp_provenance AS
- WITH corr_summary AS (
-         SELECT c.lot_nocopk,
-            count(*) AS lifecycle_correction_count,
-            count(*) FILTER (WHERE (NOT c.actual_transition_time_known)) AS unknown_transition_correction_count,
-            bool_or(((c.corrected_status = 'Fruiting'::text) AND (NOT c.actual_transition_time_known))) AS has_unknown_fruiting_start_correction,
-            bool_or(((c.corrected_status = 'Fruiting'::text) AND c.actual_transition_time_known)) AS has_verified_fruiting_start_correction,
-            bool_or(((c.corrected_status = 'FullyColonized'::text) AND (NOT c.actual_transition_time_known))) AS has_unknown_fully_colonized_correction,
-            bool_or(((c.corrected_status = 'FullyColonized'::text) AND c.actual_transition_time_known)) AS has_verified_fully_colonized_correction,
-            bool_or(((c.corrected_status = 'Colonizing'::text) AND (NOT c.actual_transition_time_known))) AS has_unknown_colonizing_correction,
-            bool_or(((c.corrected_status = 'Fridge'::text) AND (NOT c.actual_transition_time_known))) AS has_unknown_fridge_correction
-           FROM public.mp_lot_lifecycle_state_corrections c
-          GROUP BY c.lot_nocopk
-        ), latest_corr AS (
-         SELECT DISTINCT ON (c.lot_nocopk) c.lot_nocopk,
-            c.correction_id AS latest_correction_id,
-            c.corrected_at AS latest_correction_at,
-            c.correction_source AS latest_correction_source,
-            c.previous_status AS latest_correction_previous_status,
-            c.corrected_status AS latest_corrected_status,
-            c.actual_transition_time_known AS latest_correction_actual_time_known,
-            c.actual_transition_at AS latest_correction_actual_transition_at
-           FROM public.mp_lot_lifecycle_state_corrections c
-          ORDER BY c.lot_nocopk, c.corrected_at DESC, c.correction_id DESC
-        ), base AS (
-         SELECT l.lot_nocopk,
-            l.lot_id,
-            l.item_nocopk,
-            l.item_name,
-            l.item_category,
-            l.recipe_nocopk,
-            l.strain_nocopk,
-            l.species_strain,
-            l.status,
-            l.inoculated_at,
-            l.inoculated_at_source,
-                CASE
-                    WHEN (l.inoculated_at IS NOT NULL) THEN 'recorded'::text
-                    ELSE 'missing'::text
-                END AS inoculated_time_provenance,
-            l.spawned_at,
-            l.spawned_at_source,
-                CASE
-                    WHEN (l.spawned_at IS NOT NULL) THEN 'recorded'::text
-                    ELSE 'missing'::text
-                END AS spawned_time_provenance,
-            l.fully_colonized_at,
-            l.fully_colonized_at_source,
-                CASE
-                    WHEN ((l.fully_colonized_at IS NOT NULL) AND COALESCE(cs.has_verified_fully_colonized_correction, false)) THEN 'verified_correction'::text
-                    WHEN (l.fully_colonized_at IS NOT NULL) THEN 'recorded'::text
-                    WHEN COALESCE(cs.has_unknown_fully_colonized_correction, false) THEN 'unknown_after_correction'::text
-                    ELSE 'missing'::text
-                END AS fully_colonized_time_provenance,
-            l.fruiting_start_at,
-            l.fruiting_start_at_source,
-                CASE
-                    WHEN ((l.fruiting_start_at IS NOT NULL) AND COALESCE(cs.has_verified_fruiting_start_correction, false) AND (l.fruiting_start_event_at IS NULL)) THEN 'verified_correction'::text
-                    WHEN (l.fruiting_start_at IS NOT NULL) THEN 'recorded'::text
-                    WHEN COALESCE(cs.has_unknown_fruiting_start_correction, false) THEN 'unknown_after_correction'::text
-                    ELSE 'missing'::text
-                END AS fruiting_start_time_provenance,
-            l.first_harvest_at,
-            l.first_harvest_at_source,
-                CASE
-                    WHEN (l.first_harvest_at IS NOT NULL) THEN 'recorded'::text
-                    ELSE 'missing'::text
-                END AS first_harvest_time_provenance,
-            l.days_inoculation_to_fully_colonized,
-                CASE
-                    WHEN ((l.spawned_at IS NOT NULL) AND (l.fully_colonized_at IS NOT NULL)) THEN round((EXTRACT(epoch FROM (l.fully_colonized_at - l.spawned_at)) / 86400.0), 3)
-                    ELSE NULL::numeric
-                END AS days_spawn_to_fully_colonized,
-            l.days_spawn_to_fruiting,
-                CASE
-                    WHEN ((l.fruiting_start_at IS NOT NULL) AND (l.first_harvest_at IS NOT NULL)) THEN round((EXTRACT(epoch FROM (l.first_harvest_at - l.fruiting_start_at)) / 86400.0), 3)
-                    ELSE NULL::numeric
-                END AS days_fruiting_to_first_harvest,
-            l.days_in_fruiting,
-            l.harvest_event_count,
-            l.flush_count,
-            l.first_flush_g,
-            l.total_harvest_g,
-            ((l.harvest_event_count > 0) AND (l.total_harvest_g IS NOT NULL)) AS yield_measurements_available,
-            COALESCE(cs.lifecycle_correction_count, (0)::bigint) AS lifecycle_correction_count,
-            COALESCE(cs.unknown_transition_correction_count, (0)::bigint) AS unknown_transition_correction_count,
-            COALESCE(cs.has_unknown_fruiting_start_correction, false) AS has_unknown_fruiting_start_correction,
-            COALESCE(cs.has_unknown_fully_colonized_correction, false) AS has_unknown_fully_colonized_correction,
-            COALESCE(cs.has_unknown_colonizing_correction, false) AS has_unknown_colonizing_correction,
-            COALESCE(cs.has_unknown_fridge_correction, false) AS has_unknown_fridge_correction,
-            lc.latest_correction_id,
-            lc.latest_correction_at,
-            lc.latest_correction_source,
-            lc.latest_correction_previous_status,
-            lc.latest_corrected_status,
-            lc.latest_correction_actual_time_known,
-            lc.latest_correction_actual_transition_at
-           FROM ((public.v_reporting_lot_lifecycle l
-             LEFT JOIN corr_summary cs ON ((cs.lot_nocopk = l.lot_nocopk)))
-             LEFT JOIN latest_corr lc ON ((lc.lot_nocopk = l.lot_nocopk)))
+CREATE VIEW public.v_reporting_lineage_edges AS
+ WITH directed AS (
+         SELECT e.relationship_type,
+            e.relationship_label,
+            'lot'::text AS source_entity_type,
+            e.lot_nocopk AS source_nocopk,
+            e.related_entity_type AS target_entity_type,
+            e.related_nocopk AS target_nocopk,
+            e.input_age_at_use_days
+           FROM public.v_reporting_lot_lineage e
+          WHERE (e.direction = 'downstream'::text)
+        UNION ALL
+         SELECT 'returned_lot'::text AS text,
+            'Returned to lot'::text AS text,
+            'product'::text AS text,
+            e.related_nocopk,
+            'lot'::text AS text,
+            e.lot_nocopk,
+            NULL::numeric AS "numeric"
+           FROM public.v_reporting_lot_lineage e
+          WHERE ((e.direction = 'upstream'::text) AND (e.relationship_type = 'source_product'::text))
+        UNION ALL
+         SELECT 'merged_into_product'::text AS text,
+            'Merged into product'::text AS text,
+            'product'::text AS text,
+            j.products1_id,
+            'product'::text AS text,
+            j.products_id,
+            NULL::numeric AS "numeric"
+           FROM public._m2m_products_products_merge_tray_products j
+          WHERE (j.products1_id IS DISTINCT FROM j.products_id)
         )
+ SELECT DISTINCT ON (d.source_entity_type, d.source_nocopk, d.target_entity_type, d.target_nocopk, d.relationship_type) d.relationship_type,
+    d.relationship_label,
+    src.node_key AS source_key,
+    d.source_entity_type,
+    d.source_nocopk,
+    src.entity_id AS source_id,
+    src.node_type AS source_node_type,
+    src.item_name AS source_item_name,
+    src.item_category AS source_item_category,
+    src.strain AS source_strain,
+    tgt.node_key AS target_key,
+    d.target_entity_type,
+    d.target_nocopk,
+    tgt.entity_id AS target_id,
+    tgt.node_type AS target_node_type,
+    tgt.item_name AS target_item_name,
+    tgt.item_category AS target_item_category,
+    tgt.strain AS target_strain,
+        CASE d.relationship_type
+            WHEN 'grain_input'::text THEN tgt.spawned_at
+            WHEN 'substrate_input'::text THEN tgt.spawned_at
+            WHEN 'source_lot'::text THEN COALESCE(tgt.inoculated_at, tgt.lifecycle_start_at)
+            WHEN 'parent_lot'::text THEN tgt.lifecycle_start_at
+            WHEN 'product_origin_lot'::text THEN tgt.lifecycle_start_at
+            WHEN 'origin_product'::text THEN COALESCE(tgt.harvested_at, (tgt.pack_date)::timestamp without time zone)
+            WHEN 'returned_lot'::text THEN tgt.lifecycle_start_at
+            WHEN 'merged_into_product'::text THEN COALESCE(tgt.harvested_at, (tgt.pack_date)::timestamp without time zone)
+            ELSE NULL::timestamp without time zone
+        END AS edge_at,
+    d.input_age_at_use_days,
+    (d.relationship_type = 'substrate_input'::text) AS is_substrate_edge,
+    ((d.target_entity_type = 'product'::text) OR (d.source_entity_type = 'product'::text)) AS involves_product,
+    jsonb_strip_nulls(jsonb_build_object('input_age_at_use_days', d.input_age_at_use_days, 'target_flush_no', tgt.harvest_flush_no, 'target_harvest_weight_g', tgt.harvest_weight_g)) AS edge_metadata
+   FROM ((directed d
+     JOIN public.v_reporting_lineage_nodes src ON (((src.entity_type = d.source_entity_type) AND (src.entity_nocopk = d.source_nocopk))))
+     JOIN public.v_reporting_lineage_nodes tgt ON (((tgt.entity_type = d.target_entity_type) AND (tgt.entity_nocopk = d.target_nocopk))))
+  WHERE (NOT ((d.source_entity_type = d.target_entity_type) AND (d.source_nocopk = d.target_nocopk)))
+  ORDER BY d.source_entity_type, d.source_nocopk, d.target_entity_type, d.target_nocopk, d.relationship_type;
+
+
+--
+-- Name: VIEW v_reporting_lineage_edges; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.v_reporting_lineage_edges IS 'Issue #88: canonical directed production lineage edges built only from explicit MushroomProcess relationships (#87/#57 adjacent lineage plus explicit merged-tray Product provenance). Self-links and duplicate semantic edges are excluded; nothing is inferred from shared strain, Item or dates.';
+
+
+--
+-- Name: v_reporting_lot_inventory; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_reporting_lot_inventory AS
  SELECT lot_nocopk,
     lot_id,
     item_nocopk,
+    item_id,
     item_name,
     item_category,
-    recipe_nocopk,
     strain_nocopk,
-    species_strain,
+    species_strain AS strain_name,
+    strain_regulated,
+    location_nocopk,
+    location_name,
     status,
-    inoculated_at,
-    inoculated_at_source,
-    inoculated_time_provenance,
-    spawned_at,
-    spawned_at_source,
-    spawned_time_provenance,
-    fully_colonized_at,
-    fully_colonized_at_source,
-    fully_colonized_time_provenance,
-    fruiting_start_at,
-    fruiting_start_at_source,
-    fruiting_start_time_provenance,
-    first_harvest_at,
-    first_harvest_at_source,
-    first_harvest_time_provenance,
-    days_inoculation_to_fully_colonized,
-    days_spawn_to_fully_colonized,
-    days_spawn_to_fruiting,
-    days_fruiting_to_first_harvest,
-    days_in_fruiting,
-    harvest_event_count,
-    flush_count,
-    first_flush_g,
-    total_harvest_g,
-    yield_measurements_available,
-    lifecycle_correction_count,
-    unknown_transition_correction_count,
-    has_unknown_fruiting_start_correction,
-    has_unknown_fully_colonized_correction,
-    has_unknown_colonizing_correction,
-    has_unknown_fridge_correction,
-    latest_correction_id,
-    latest_correction_at,
-    latest_correction_source,
-    latest_correction_previous_status,
-    latest_corrected_status,
-    latest_correction_actual_time_known,
-    latest_correction_actual_transition_at,
-    ((inoculated_at IS NOT NULL) AND (fully_colonized_at IS NOT NULL) AND (fully_colonized_time_provenance = ANY (ARRAY['recorded'::text, 'verified_correction'::text])) AND (days_inoculation_to_fully_colonized >= (0)::numeric)) AS inoculation_to_colonization_reliable,
         CASE
-            WHEN (inoculated_at IS NULL) THEN 'missing_inoculated_at'::text
-            WHEN (fully_colonized_time_provenance = 'unknown_after_correction'::text) THEN 'fully_colonized_unknown_after_state_correction'::text
-            WHEN (fully_colonized_at IS NULL) THEN 'missing_fully_colonized_at'::text
-            WHEN (days_inoculation_to_fully_colonized < (0)::numeric) THEN 'negative_duration'::text
-            ELSE NULL::text
-        END AS inoculation_to_colonization_exclusion_reason,
-    ((spawned_at IS NOT NULL) AND (fully_colonized_at IS NOT NULL) AND (fully_colonized_time_provenance = ANY (ARRAY['recorded'::text, 'verified_correction'::text])) AND (days_spawn_to_fully_colonized >= (0)::numeric)) AS spawn_to_colonization_reliable,
+            WHEN (lower(COALESCE(status, ''::text)) = ANY (ARRAY['planned'::text, 'sterilized'::text, 'pasteurized'::text, 'sealed'::text])) THEN 'New / processed'::text
+            WHEN (lower(COALESCE(status, ''::text)) = ANY (ARRAY['inoculated'::text, 'spawned'::text, 'colonizing'::text])) THEN 'Colonizing'::text
+            WHEN (lower(COALESCE(status, ''::text)) = ANY (ARRAY['fullycolonized'::text, 'fridge'::text, 'coldshock'::text])) THEN 'Colonized / holding'::text
+            WHEN (lower(COALESCE(status, ''::text)) = 'fruiting'::text) THEN 'Fruiting'::text
+            WHEN (lower(COALESCE(status, ''::text)) = 'frozen'::text) THEN 'Frozen'::text
+            WHEN ((terminal_at IS NOT NULL) OR (lower(COALESCE(status, ''::text)) = ANY (ARRAY['consumed'::text, 'retired'::text, 'compost'::text, 'composted'::text, 'expired'::text, 'contaminated'::text, 'inviable'::text, 'destroyed'::text]))) THEN 'Terminal'::text
+            ELSE 'Other active'::text
+        END AS inventory_stage,
+    (NOT ((terminal_at IS NOT NULL) OR (lower(COALESCE(status, ''::text)) = ANY (ARRAY['consumed'::text, 'retired'::text, 'compost'::text, 'composted'::text, 'expired'::text, 'contaminated'::text, 'inviable'::text, 'destroyed'::text])))) AS active_inventory,
+    lifecycle_start_at,
+    lifecycle_start_source,
         CASE
-            WHEN (spawned_at IS NULL) THEN 'missing_spawned_at'::text
-            WHEN (fully_colonized_time_provenance = 'unknown_after_correction'::text) THEN 'fully_colonized_unknown_after_state_correction'::text
-            WHEN (fully_colonized_at IS NULL) THEN 'missing_fully_colonized_at'::text
-            WHEN (days_spawn_to_fully_colonized < (0)::numeric) THEN 'negative_duration'::text
-            ELSE NULL::text
-        END AS spawn_to_colonization_exclusion_reason,
-    ((spawned_at IS NOT NULL) AND (fruiting_start_at IS NOT NULL) AND (fruiting_start_time_provenance = ANY (ARRAY['recorded'::text, 'verified_correction'::text])) AND (days_spawn_to_fruiting >= (0)::numeric)) AS spawn_to_fruiting_reliable,
-        CASE
-            WHEN (spawned_at IS NULL) THEN 'missing_spawned_at'::text
-            WHEN (fruiting_start_time_provenance = 'unknown_after_correction'::text) THEN 'fruiting_start_unknown_after_state_correction'::text
-            WHEN (fruiting_start_at IS NULL) THEN 'missing_fruiting_start_at'::text
-            WHEN (days_spawn_to_fruiting < (0)::numeric) THEN 'negative_duration'::text
-            ELSE NULL::text
-        END AS spawn_to_fruiting_exclusion_reason,
-    ((fruiting_start_at IS NOT NULL) AND (fruiting_start_time_provenance = ANY (ARRAY['recorded'::text, 'verified_correction'::text])) AND (first_harvest_at IS NOT NULL) AND (days_fruiting_to_first_harvest >= (0)::numeric)) AS fruiting_to_first_harvest_reliable,
-        CASE
-            WHEN (fruiting_start_time_provenance = 'unknown_after_correction'::text) THEN 'fruiting_start_unknown_after_state_correction'::text
-            WHEN (fruiting_start_at IS NULL) THEN 'missing_fruiting_start_at'::text
-            WHEN (first_harvest_at IS NULL) THEN 'missing_first_harvest_at'::text
-            WHEN (days_fruiting_to_first_harvest < (0)::numeric) THEN 'negative_duration'::text
-            ELSE NULL::text
-        END AS fruiting_to_first_harvest_exclusion_reason
-   FROM base b;
+            WHEN (lifecycle_start_at IS NOT NULL) THEN (floor((EXTRACT(epoch FROM ((CURRENT_TIMESTAMP)::timestamp without time zone - lifecycle_start_at)) / 86400.0)))::integer
+            ELSE NULL::integer
+        END AS current_age_days,
+    data_origin,
+    quality_flags
+   FROM public.v_reporting_lot_lifecycle l;
 
 
 --
--- Name: VIEW v_reporting_lot_timestamp_provenance; Type: COMMENT; Schema: public; Owner: -
+-- Name: VIEW v_reporting_lot_inventory; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.v_reporting_lot_timestamp_provenance IS 'Issue #208 timestamp provenance and per-duration forecasting eligibility contract for #90 historical forecasting and #87 reporting. Excludes only duration measurements whose endpoint timestamp is missing or unknown after a state correction while keeping other valid lifecycle and yield measurements available.';
+COMMENT ON VIEW public.v_reporting_lot_inventory IS 'Issue #87 Phase 7 current in-process lot inventory derived from the canonical lifecycle view, with active/terminal classification and operational stage grouping.';
 
 
 --
@@ -37218,6 +42300,41 @@ ALTER TABLE ONLY public.mp_heat_treatment_default_changes ALTER COLUMN change_id
 
 
 --
+-- Name: mp_ingredient_erp_items link_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_erp_items ALTER COLUMN link_id SET DEFAULT nextval('public.mp_ingredient_erp_items_link_id_seq'::regclass);
+
+
+--
+-- Name: mp_ingredient_inventory inventory_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_inventory ALTER COLUMN inventory_id SET DEFAULT nextval('public.mp_ingredient_inventory_inventory_id_seq'::regclass);
+
+
+--
+-- Name: mp_ingredient_receipt_events event_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipt_events ALTER COLUMN event_id SET DEFAULT nextval('public.mp_ingredient_receipt_events_event_id_seq'::regclass);
+
+
+--
+-- Name: mp_ingredient_receipts receipt_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipts ALTER COLUMN receipt_id SET DEFAULT nextval('public.mp_ingredient_receipts_receipt_id_seq'::regclass);
+
+
+--
+-- Name: mp_ingredient_uom_conversions conversion_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_uom_conversions ALTER COLUMN conversion_id SET DEFAULT nextval('public.mp_ingredient_uom_conversions_conversion_id_seq'::regclass);
+
+
+--
 -- Name: mp_lc_spec_history id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -37236,6 +42353,13 @@ ALTER TABLE ONLY public.mp_lot_lifecycle_state_corrections ALTER COLUMN correcti
 --
 
 ALTER TABLE ONLY public.mp_lot_treatment_corrections ALTER COLUMN correction_id SET DEFAULT nextval('public.mp_lot_treatment_corrections_correction_id_seq'::regclass);
+
+
+--
+-- Name: mp_material_transformations transformation_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformations ALTER COLUMN transformation_id SET DEFAULT nextval('public.mp_material_transformations_transformation_id_seq'::regclass);
 
 
 --
@@ -37285,6 +42409,13 @@ ALTER TABLE ONLY public.products ALTER COLUMN nocopk SET DEFAULT nextval('public
 --
 
 ALTER TABLE ONLY public.qr_scan_log ALTER COLUMN nocopk SET DEFAULT nextval('public.qr_scan_log_nocopk_seq'::regclass);
+
+
+--
+-- Name: qr_scan_log_retention_runs run_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.qr_scan_log_retention_runs ALTER COLUMN run_id SET DEFAULT nextval('public.qr_scan_log_retention_runs_run_id_seq'::regclass);
 
 
 --
@@ -37834,6 +42965,13 @@ REVOKE ALL ON FUNCTION public.mp_commerce_assignment_search(p jsonb) FROM PUBLIC
 
 
 --
+-- Name: FUNCTION mp_commerce_capture_processors(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_commerce_capture_processors() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION mp_commerce_cash_due(p_site text, p_limit integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -37845,6 +42983,13 @@ REVOKE ALL ON FUNCTION public.mp_commerce_cash_due(p_site text, p_limit integer)
 --
 
 REVOKE ALL ON FUNCTION public.mp_commerce_cash_progress(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_commerce_cash_receipt_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_commerce_cash_receipt_guard() FROM PUBLIC;
 
 
 --
@@ -38002,6 +43147,13 @@ REVOKE ALL ON FUNCTION public.mp_commerce_package_tracking(p jsonb) FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION mp_commerce_payment_match_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_commerce_payment_match_guard() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION mp_commerce_pick(p jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -38072,10 +43224,45 @@ REVOKE ALL ON FUNCTION public.mp_commerce_ship_products(p_provider text, p_site 
 
 
 --
+-- Name: FUNCTION mp_commerce_tender_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_commerce_tender_guard() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION mp_commerce_unpick(p jsonb); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.mp_commerce_unpick(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_delivery_photo(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_delivery_photo(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_delivery_photo_bind(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_delivery_photo_bind() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_delivery_photo_immutable(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_delivery_photo_immutable() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_delivery_photo_purge(keep_days integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_delivery_photo_purge(keep_days integer) FROM PUBLIC;
 
 
 --
@@ -38132,6 +43319,83 @@ REVOKE ALL ON FUNCTION public.mp_fulfillment_release(p_order bigint, p_operator 
 --
 
 REVOKE ALL ON FUNCTION public.mp_generated_business_id(p_table regclass, p_column name, p_base text, p_nocopk bigint) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_link_item(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_link_item(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_purchasing_operator(p_operator text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_purchasing_operator(p_operator text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_receipt_accept_source(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_receipt_accept_source(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_receipt_evaluate(p_receipt bigint, p_run uuid, p_actor text, p_missing boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_receipt_evaluate(p_receipt bigint, p_run uuid, p_actor text, p_missing boolean) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_receipt_events_append_only(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_receipt_events_append_only() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_receipt_run_begin(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_receipt_run_begin(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_receipt_run_fail(p_run uuid, p_attempt integer, p_error text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_receipt_run_fail(p_run uuid, p_attempt integer, p_error text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_receipt_split(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_receipt_split(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_receipts_project(p_run uuid, p_attempt integer, p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_receipts_project(p_run uuid, p_attempt integer, p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_ingredient_set_conversion(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_ingredient_set_conversion(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_jpeg_clean(source bytea, OUT jpeg bytea, OUT width integer, OUT height integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_jpeg_clean(source bytea, OUT jpeg bytea, OUT width integer, OUT height integer) FROM PUBLIC;
 
 
 --
@@ -38202,6 +43466,118 @@ REVOKE ALL ON FUNCTION public.mp_lot_correct_lifecycle_state(p jsonb) FROM PUBLI
 --
 
 REVOKE ALL ON FUNCTION public.mp_lot_evaluate_state_discrepancy(p_lot_nocopk bigint, p_source text, p_location_id bigint) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_configure(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_configure(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_installation(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_installation() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_open(o public.mp_commerce_orders); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_open(o public.mp_commerce_orders) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_order_ready(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_order_ready() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_payment(o public.mp_commerce_orders); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_payment(o public.mp_commerce_orders) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_print(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_print(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_printing(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_printing() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_render(d jsonb, revision integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_render(d jsonb, revision integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_save(o public.mp_commerce_orders, box uuid, facts jsonb, who text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_save(o public.mp_commerce_orders, box uuid, facts jsonb, who text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slip_worker(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slip_worker(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_packing_slips_immutable(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_packing_slips_immutable() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_pdf_letter(pages text[], logo bytea, logo_w integer, logo_h integer, logo_c integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_pdf_letter(pages text[], logo bytea, logo_w integer, logo_h integer, logo_c integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_pdf_text(x numeric, y numeric, size numeric, bold boolean, line text, align integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_pdf_text(x numeric, y numeric, size numeric, bold boolean, line text, align integer) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_pdf_width(line text, size numeric); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_pdf_width(line text, size numeric) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_pdf_wrap(content text, size numeric, width numeric); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_pdf_wrap(content text, size numeric, width numeric) FROM PUBLIC;
 
 
 --
@@ -38475,6 +43851,41 @@ REVOKE ALL ON FUNCTION public.mp_shipping_carrier_policy(p jsonb) FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION public.mp_shipping_carrier_scope(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_shipping_carton(p jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_shipping_carton(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_shipping_carton_events_immutable(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_shipping_carton_events_immutable() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_shipping_carton_fits(pieces jsonb, box_l numeric, box_w numeric, box_h numeric); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_shipping_carton_fits(pieces jsonb, box_l numeric, box_w numeric, box_h numeric) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_shipping_carton_number(p jsonb, field text, label text, minimum numeric, maximum numeric); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_shipping_carton_number(p jsonb, field text, label text, minimum numeric, maximum numeric) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_shipping_carton_suggestion(box uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_shipping_carton_suggestion(box uuid) FROM PUBLIC;
 
 
 --

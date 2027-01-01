@@ -27,6 +27,17 @@ Upgrades are supported from releases 1.3.0 and 1.4.0. Transitions into 1.2.0 and
 
 Files in `migrations/`. The registry lists the current batch.
 
+- [118_capture_processors.sql](migrations/118_capture_processors.sql)
+- [119_inventory_transitions.sql](migrations/119_inventory_transitions.sql)
+- [120_reporting_lineage_graph.sql](migrations/120_reporting_lineage_graph.sql)
+- [121_lifecycle_forecasting.sql](migrations/121_lifecycle_forecasting.sql)
+- [122_ingredient_receipts.sql](migrations/122_ingredient_receipts.sql)
+- [123_shipping_cartons.sql](migrations/123_shipping_cartons.sql)
+- [125_material_transformations.sql](migrations/125_material_transformations.sql)
+- [126_packing_slips.sql](migrations/126_packing_slips.sql)
+- [127_delivery_photos.sql](migrations/127_delivery_photos.sql)
+- [128_qr_scan_analytics.sql](migrations/128_qr_scan_analytics.sql)
+
 ## Released in 1.5.0
 
 - [065_production_printer_routing.sql](migrations/archive/v1.5.0/065_production_printer_routing.sql)

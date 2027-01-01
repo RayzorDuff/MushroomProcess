@@ -10,6 +10,28 @@ Product return creates a new Lot with `lots.source_product_id` as the explicit r
 
 Extraction starts from an eligible freezer tray into an identified in-process extraction Lot, retaining source Product/business identity, strain/vendor provenance, measured material and solvent properties. It is not a finished extract Product or complete extraction lifecycle. Source mutation and label enqueue are database-owned.
 
+### Material transformations (migration 125)
+
+`mp_material_transform(jsonb)` records one measured step for lawful gourmet and functional food material (#98, #99, #100). `public.lots` stays the identity, QR target and current balance; append-only tables record every input, addition, output, loss and disposal. The model stores what was measured. It holds no recipe, setting or operating parameter.
+
+| Rule | Contract |
+| --- | --- |
+| Material class | `mp_material_classes`, keyed by `lots.item_category_mat`. Each class has one unit: liquids in ml (`total_volume_ml`, `remaining_volume_ml`), solids in g (`material_weight_g`, `remaining_weight_g`). `unit_size` is never used. |
+| Phases | `mp_transformation_types` and `mp_transformation_type_classes` say what may go in and come out. Order and number of phases are free; a new phase is a row. Sequential and ultrasound-assisted extraction are ordinary types. |
+| Balance | `conserved`: inputs equal outputs plus loss exactly (`transfer`, `packaging`, `disposal`). `reducing`: outputs plus loss may not exceed inputs and the difference is stored as `removed_quantity` (`milling`, `combination`, `concentration`). `measured`: a change of phase, where nothing is inferred (`separation`, extraction phases, `drying`). A loss needs a reason. |
+| Residue | Retained residue is a `marc` or `spent_material` Lot. Disposed residue is an output row marked `disposed` without a Lot, or a later `disposal` of the Lot. |
+| Provenance | Several inputs must share one strain. If an input has no strain, the output has none and `provenance_ambiguous` is set. Vendor and vendor batch are copied only when all inputs agree. Harvest and inoculation dates are never copied. |
+| Dates | An output cannot have a later use-by date than its inputs, including the tray a batch came from. Expired material can only be disposed. |
+| Scope | Material of a strain marked `regulated` is refused, except for disposal. |
+| Powder | `mushroom_powder` comes only from milled trays and `extract_powder` only from drying. They cannot be mixed or converted; multi-powder blending is out of scope. |
+| Packages | `mp_material_package_items` ties each package Item to one powder class and a `powder` or `capsule` form. Packages are Products in category `powder_package`, so **Package Freeze Dried** cannot select them. They list every upstream Lot as an origin. A use-by date is required. |
+| Retries | `idempotency_key` is required. The same request returns the first result; the same key with other content is refused. `expected_remaining` refuses a stale screen. |
+| Corrections | `mp_material_reverse(jsonb)` undoes one step while its outputs are untouched, and keeps the history. Packaging cannot be reversed. |
+
+Rules the ledger depends on are enforced in the database: ledger rows cannot be edited, and the quantity or class of a Lot in the ledger changes only through these functions. `v_material_lots.balanced` must always be true. `mp_material_trace(kind, id, direction)` follows merges and branches between harvest origin and package; earlier cultivation stays in `v_reporting_lot_lineage`. `mp_material_move_to_freeze_dryer(jsonb)` moves a liquid Lot; trays keep `mp_products_move_to_freeze_dryer`. `mp_material_lot_detail(lot_id)` is the read model for an Extraction page (#101), including which steps are possible next.
+
+Not included: the Extraction page, labels for the new Lots and packages, commerce mapping of powder packages, and merge edges in the Reporting lineage tab.
+
 Product business ID generation preserves existing IDs/UUIDs and resolves future suffix collisions under its tested concurrency contract. Do not assume four-character tails are globally unique or truncate longer collision fallback identifiers. Stable QR routing uses canonical Product/Lot IDs, rejects ambiguous mappings and preserves internal/authenticated routing distinctions. Old `public_link*` values are not fallback QR payloads.
 
 Inventory reconciliation snapshots expected units at a location, resolves found Product/Lot IDs and validates concurrent changes before finalization. Both scopes are submitted atomically, with explicit Missing or Lost and shipped-correction review. Reconciliation is not a substitute for commerce return/accounting reversal. The queue's `printed_at` is daemon-owned; OS submission is distinct from physical completion.

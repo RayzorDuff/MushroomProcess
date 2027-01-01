@@ -22,6 +22,7 @@ $$;
 SET LOCAL ROLE mp_grant_worker;
 SELECT public.mp_commerce_ingest(pg_temp.packet(1));
 SELECT public.mp_commerce_ingest(pg_temp.packet(2));
+SELECT 1 / (public.mp_commerce_capture_processors() = ARRAY['clover'])::int AS only_clover_by_default;
 ROLLBACK;
 DROP OWNED BY mp_grant_worker, mp_grant_fulfillment; DROP ROLE mp_grant_worker; DROP ROLE mp_grant_fulfillment;
 SELECT 'commerce worker grants cover order admission and later changes';

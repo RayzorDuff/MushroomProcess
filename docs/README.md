@@ -22,7 +22,7 @@ Choose a task. These guides describe the committed application; archived rollout
 - [Labels and printing](operations/printing.md)
 - [Application and workflow maintenance](operations/application-maintenance.md)
 
-Proposed, not implemented: [native Appsmith Git source](engineering/specifications/appsmith-git-source.md) (#219).
+Proposed, not implemented: [native Appsmith Git source](engineering/specifications/appsmith-git-source.md) (#219), [organization packaging profiles and lineage identifiers](engineering/specifications/packaging-profiles.md) (#89) and [image attachments](engineering/specifications/image-attachments.md) (#13).
 
 ## Understand and develop
 

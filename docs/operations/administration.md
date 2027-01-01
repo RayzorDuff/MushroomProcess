@@ -18,6 +18,24 @@ On **Recipes - Manage**, use **Recipes** to create/update metadata, structured I
 
 Reporting is read-only. Correct inventory through the responsible operational action. Historical migration counts are scoped audit facts, not current production acceptance thresholds. Detailed precedence/filter rules are in [reporting specifications](../engineering/specifications/reporting.md).
 
+## Review QR usage and apply its retention
+
+The QR resolver records every public scan, successful or failed, with what the Product or Lot was at that moment. Usage reports read a minimized view of that log: outcome, company, Item, Strain, country, region, city, browser, operating system and device, and the network a request came from rather than the visitor's address. There is no QR usage page yet; the reports are PostgreSQL functions (`mp_qr_analytics_summary`, `mp_qr_analytics_series`, `mp_qr_analytics_breakdown`, `mp_qr_analytics_recent`) that share one filter selection.
+
+Two things need a decision rather than a default:
+
+- **How long identifying request detail is kept.** `qr_analytics.raw_ip_retention_days` (default 30 days) covers the visitor address, forwarded-for chain, coordinates, postal code, request ray, user agent, referrer, accepted language and raw query. `qr_analytics.scan_log_retention_days` (default 0) keeps the redacted record itself indefinitely, which is what makes long-term usage history possible.
+- **How small a geography group may be shown.** `qr_analytics.min_geography_group_size` (default 1, every group shown) folds smaller groups into one suppressed bucket, so a single scan from a small place is not identifiable in a report.
+
+Nothing is removed automatically. Run retention deliberately; the default is a dry run that only reports what it would do, and it needs the `settings.write` permission:
+
+```sql
+SELECT jsonb_pretty(public.mp_qr_log_apply_retention('admin@example.com'));            -- dry run
+SELECT jsonb_pretty(public.mp_qr_log_apply_retention('admin@example.com', false));     -- apply
+```
+
+Every run, including a dry run, is recorded in `qr_scan_log_retention_runs` with the policy values in force. Applying retention cannot be undone.
+
 ## Record personnel observations
 
 **Personnel - Reviews** records one observation at a time. Select the person, source, note type and category, write a factual summary and optional detail, choose intended visibility/follow-up and **Save Entry**. Review recent entries to avoid duplicating a note. Record observable behavior and context, including positive observations as well as coaching.
@@ -52,7 +70,15 @@ Initial seeded mappings (seeded idempotently without overwriting administrator o
 
 Locations without an enabled mapping retain existing reconciliation behavior without state prompts. Because `public.locations` is currently flat (no parent-child hierarchy), every mapped location requires its own explicit `location_id` row (`inheritance_mode = 'exact_location_only'`).
 
-Until a dedicated location-mapping editor table is added to **Administration → Settings**, an administrator with `settings.write` permission can inspect, add, edit, disable, or remove mappings directly through the canonical PostgreSQL API (changes take effect immediately for future reconciliation checks and never rewrite historical events or existing lots):
+**Expected lot state by location**, at the bottom of **Administration → Settings**, lists every location that can have a mapping. Anyone who can open the page can read it; changes need the `settings.write` permission and apply to the next reconciliation check. They never change existing lots or events.
+
+1. Select the location. Locations without a mapping show **Not mapped**.
+2. Choose **Expected state**, set **Enabled**, and optionally enter notes and a reason. Then use **Save Mapping**.
+3. To pause a check, clear **Enabled** and save. To delete the mapping, tick **Confirm removal** and use **Remove Mapping**.
+
+If somebody else changed or created the mapping since you loaded the page, nothing is saved and the page reloads. Check the new values and save again. **Location mapping history** shows who changed what and why. Saved notes can be replaced but not cleared.
+
+The database owner can use the same functions in SQL:
 
 ```sql
 -- List current mappings and available non-terminal locations:

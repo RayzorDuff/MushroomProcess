@@ -472,6 +472,13 @@ INSERT INTO public.application_setting_history (history_id, setting_key, action,
 INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (17, 'printing.default_label_height_in', 'register', NULL, '2.0', 1, now(), 'migration 108', NULL, 'Initial setting registration', 'postgres');
 INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (18, 'reconciliation.location_state_check_enabled', 'register', NULL, 'true', 1, now(), 'migration 110', NULL, 'Initial setting registration', 'postgres');
 INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (19, 'commerce.active_channels', 'register', NULL, '{"channels": [{"label": "WooCommerce", "provider": "woocommerce", "site_key": "danks.store"}]}', 1, now(), 'migration 117', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (20, 'reporting.lineage_graph_max_depth', 'register', NULL, '4', 1, now(), 'migration 120_reporting_lineage_graph', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (21, 'reporting.lineage_graph_max_nodes', 'register', NULL, '200', 1, now(), 'migration 120_reporting_lineage_graph', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (22, 'reporting.lineage_graph_max_children', 'register', NULL, '25', 1, now(), 'migration 120_reporting_lineage_graph', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (23, 'qr_analytics.raw_ip_retention_days', 'register', NULL, '30', 1, now(), 'migration 128_qr_scan_analytics', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (24, 'qr_analytics.scan_log_retention_days', 'register', NULL, '0', 1, now(), 'migration 128_qr_scan_analytics', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (25, 'qr_analytics.min_geography_group_size', 'register', NULL, '1', 1, now(), 'migration 128_qr_scan_analytics', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (26, 'qr_analytics.detail_rows_max', 'register', NULL, '100', 1, now(), 'migration 128_qr_scan_analytics', NULL, 'Initial setting registration', 'postgres');
 
 
 --
@@ -479,17 +486,13 @@ INSERT INTO public.application_setting_history (history_id, setting_key, action,
 --
 
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('system.cultivation_operating_timezone', 'System', 'Cultivation operating timezone', 'Canonical operating timezone centralized in mp_cultivation_operating_date(). Read-only: changing the cultivation calendar requires a reviewed database migration.', 'implemented', 'text', '"America/Denver"', '"America/Denver"', NULL, NULL, NULL, '{"max_length": 64, "allow_blank": false}', false, false, 10, 1, now(), now(), 'migration 108', NULL);
-INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.enabled', 'Forecasting', 'Enable lifecycle forecasting', 'Prospective (#90): controls whether inoculation and Spawn to Bulk workflows calculate and persist historical lifecycle forecasts. Registering this setting does not activate forecasting until #90 is deployed.', 'prospective', 'boolean', 'true', 'true', NULL, NULL, NULL, NULL, true, false, 10, 1, now(), now(), 'migration 108', NULL);
-INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.colonization_min_observations', 'Forecasting', 'Colonization minimum observations', 'Prospective (#90): minimum number of completed compatible historical colonization observations required before publishing an anticipated colonization date.', 'prospective', 'integer', '1', '1', NULL, 1, 1000, NULL, true, false, 20, 1, now(), now(), 'migration 108', NULL);
-INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.first_flush_min_observations', 'Forecasting', 'First flush minimum observations', 'Prospective (#90): minimum number of completed Fruiting Start to First Harvest observations required before publishing a first-flush duration forecast.', 'prospective', 'integer', '1', '1', NULL, 1, 1000, NULL, true, false, 30, 1, now(), now(), 'migration 108', NULL);
-INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.minimum_confidence_to_display', 'Forecasting', 'Minimum confidence to display (%)', 'Prospective (#90): suppresses forecasts whose calculated confidence (0-100) falls below this threshold, displaying Unknown instead.', 'prospective', 'integer', '0', '0', NULL, 0, 100, NULL, true, false, 40, 1, now(), now(), 'migration 108', NULL);
-INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.history_window_days', 'Forecasting', 'Forecasting history window (days)', 'Prospective (#90): 0 uses all qualifying historical observations; a positive number restricts historical observations to the most recent N days.', 'prospective', 'integer', '0', '0', NULL, 0, 3650, NULL, true, false, 50, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_context.harvest', 'QR Context', 'QR candidate grouping — Harvest', 'Prospective (#204): allowlisted peer grouping dimensions for Harvest QR scanning. Mandatory Harvest eligibility (currently fruiting, exact canonical strain, harvest-eligible categories, non-terminal) cannot be weakened by settings.', 'prospective', 'json', '{"grouping_dimensions": ["strain_id"]}', '{"grouping_dimensions": ["strain_id"]}', NULL, NULL, NULL, '{"type": "object", "properties": {"grouping_dimensions": {"type": "string_array", "max_items": 4, "min_items": 1, "unique_items": true, "allowed_values": ["strain_id", "item_category", "item_id", "location_id"], "required_values": ["strain_id"]}}, "allowed_keys": ["grouping_dimensions"], "required_keys": ["grouping_dimensions"]}', true, false, 10, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_context.lots', 'QR Context', 'QR candidate grouping — Lots', 'Prospective (#204): allowlisted peer grouping dimensions for Lots QR scanning. Exact canonical strain remains mandatory; no rack field exists.', 'prospective', 'json', '{"grouping_dimensions": ["strain_id", "status", "item_category", "location_id"]}', '{"grouping_dimensions": ["strain_id", "status", "item_category", "location_id"]}', NULL, NULL, NULL, '{"type": "object", "properties": {"grouping_dimensions": {"type": "string_array", "max_items": 6, "min_items": 1, "unique_items": true, "allowed_values": ["strain_id", "status", "item_category", "item_id", "location_id", "location_group"], "required_values": ["strain_id"]}}, "allowed_keys": ["grouping_dimensions"], "required_keys": ["grouping_dimensions"]}', true, false, 20, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_context.products', 'QR Context', 'QR candidate grouping — Products', 'Prospective (#204): allowlisted peer grouping dimensions for Products QR scanning. Product action and tray eligibility guards cannot be overridden.', 'prospective', 'json', '{"grouping_dimensions": ["strain_id", "item_category", "location_id", "tray_state"]}', '{"grouping_dimensions": ["strain_id", "item_category", "location_id", "tray_state"]}', NULL, NULL, NULL, '{"type": "object", "properties": {"grouping_dimensions": {"type": "string_array", "max_items": 5, "min_items": 1, "unique_items": true, "allowed_values": ["strain_id", "item_category", "item_id", "location_id", "tray_state"], "required_values": ["strain_id"]}}, "allowed_keys": ["grouping_dimensions"], "required_keys": ["grouping_dimensions"]}', true, false, 30, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_context.inoculate', 'QR Context', 'QR candidate grouping — Inoculate', 'Prospective (#204): allowlisted peer grouping dimensions for Lab - Inoculate source QR scanning. Positive volume, source mode, and target validation remain mandatory.', 'prospective', 'json', '{"grouping_dimensions": ["strain_id", "source_category"]}', '{"grouping_dimensions": ["strain_id", "source_category"]}', NULL, NULL, NULL, '{"type": "object", "properties": {"grouping_dimensions": {"type": "string_array", "max_items": 5, "min_items": 1, "unique_items": true, "allowed_values": ["strain_id", "source_category", "item_id", "location_id", "status"], "required_values": ["strain_id"]}}, "allowed_keys": ["grouping_dimensions"], "required_keys": ["grouping_dimensions"]}', true, false, 40, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_context.spawn_to_bulk', 'QR Context', 'QR candidate grouping — Spawn to Bulk', 'Prospective (#204): allowlisted peer grouping dimensions for Lab - Spawn to Bulk grain source QR scanning. Eligible colonized spawn statuses and mixed-strain safeguards remain mandatory.', 'prospective', 'json', '{"grouping_dimensions": ["strain_id"]}', '{"grouping_dimensions": ["strain_id"]}', NULL, NULL, NULL, '{"type": "object", "properties": {"grouping_dimensions": {"type": "string_array", "max_items": 4, "min_items": 1, "unique_items": true, "allowed_values": ["strain_id", "item_id", "location_id", "status"], "required_values": ["strain_id"]}}, "allowed_keys": ["grouping_dimensions"], "required_keys": ["grouping_dimensions"]}', true, false, 50, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_context.draw_syringes', 'QR Context', 'QR candidate grouping — Draw Syringes', 'Prospective (#204): allowlisted peer grouping dimensions for Lab - Draw Syringes liquid culture source QR scanning. Available volume, expiry, quality, and single-source safeguards remain mandatory.', 'prospective', 'json', '{"grouping_dimensions": ["strain_id"]}', '{"grouping_dimensions": ["strain_id"]}', NULL, NULL, NULL, '{"type": "object", "properties": {"grouping_dimensions": {"type": "string_array", "max_items": 4, "min_items": 1, "unique_items": true, "allowed_values": ["strain_id", "item_id", "location_id", "status"], "required_values": ["strain_id"]}}, "allowed_keys": ["grouping_dimensions"], "required_keys": ["grouping_dimensions"]}', true, false, 60, 1, now(), now(), 'migration 108', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.enabled', 'Forecasting', 'Enable lifecycle forecasting', 'Whether MushroomProcess calculates anticipated colonization and first-flush forecasts. When off, forecasts are reported as unknown and nothing else changes.', 'implemented', 'boolean', 'true', 'true', NULL, NULL, NULL, NULL, true, false, 10, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('commerce.default_provider', 'Commerce', 'Default commerce provider', 'Prospective system default for future provider-neutral commerce workflows. Does not activate providers, alter per-record ecommerce/order provider fields, or store provider credentials.', 'prospective', 'text', '"woocommerce"', '"woocommerce"', '["woocommerce", "ecwid"]', NULL, NULL, NULL, true, false, 10, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('payments.default_processor', 'Payments', 'Default payment processor', 'Prospective system default for future provider-neutral payment workflows. Read-only until additional payment processors are implemented; does not replace per-transaction processor records or store credentials.', 'prospective', 'text', '"clover"', '"clover"', '["clover", "moov"]', NULL, NULL, NULL, false, false, 10, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('printing.qr_resolver_base_url', 'Printing', 'QR resolver base URL', 'Prospective shared QR resolver URL for future print-daemon adoption. Machine-local printer names, paths, and API tokens remain in print-daemon/.env; daemons keep safe startup defaults if unavailable.', 'prospective', 'text', '"https://qr.danks.store/r"', '"https://qr.danks.store/r"', NULL, NULL, NULL, '{"max_length": 255, "allow_blank": false, "url_schemes": ["https", "http"]}', true, true, 10, 1, now(), now(), 'migration 108', NULL);
@@ -497,6 +500,17 @@ INSERT INTO public.application_settings (setting_key, setting_group, display_nam
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('printing.default_label_height_in', 'Printing', 'Default label height (inches)', 'Prospective shared default label height in inches for future label-layout adoption. Does not override machine-local printer driver settings in print-daemon/.env.', 'prospective', 'numeric', '2.0', '2.0', NULL, 1.0, 11.0, NULL, true, true, 30, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('reconciliation.location_state_check_enabled', 'Inventory Reconciliation', 'Check expected lot lifecycle state by location', 'Enables expected lot lifecycle state discrepancy prompts during location-based inventory reconciliation using public.mp_reconciliation_location_state_policies (#208). Does not affect the Harvest colonizing-to-fruiting safeguard.', 'implemented', 'boolean', 'true', 'true', NULL, NULL, NULL, NULL, true, false, 10, 1, now(), now(), 'migration 110', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('commerce.active_channels', 'Sales Channels', 'Active sales channels', 'Channels shown by default in Inventory & Commerce Mapping. History of other channels stays available under All channels.', 'implemented', 'json', '{"channels": [{"label": "WooCommerce", "provider": "woocommerce", "site_key": "danks.store"}]}', '{"channels": [{"label": "WooCommerce", "provider": "woocommerce", "site_key": "danks.store"}]}', NULL, NULL, NULL, NULL, true, false, 100, 1, now(), now(), 'migration 117', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('reporting.lineage_graph_max_depth', 'Reporting', 'Lineage graph maximum depth', 'Largest lineage depth the production lineage graph will traverse from the selected entity. A request may ask for less, never more.', 'implemented', 'integer', '4', '4', NULL, 1, 12, NULL, true, false, 10, 1, now(), now(), 'migration 120_reporting_lineage_graph', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('reporting.lineage_graph_max_nodes', 'Reporting', 'Lineage graph maximum nodes', 'Largest number of nodes one lineage graph response may contain. Further descendants are reported as omitted rather than returned.', 'implemented', 'integer', '200', '200', NULL, 10, 2000, NULL, true, false, 20, 1, now(), now(), 'migration 120_reporting_lineage_graph', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('reporting.lineage_graph_max_children', 'Reporting', 'Lineage graph children expanded per node', 'How many children of one node the lineage graph expands automatically. The rest are counted as hidden descendants the operator can expand.', 'implemented', 'integer', '25', '25', NULL, 1, 200, NULL, true, false, 30, 1, now(), now(), 'migration 120_reporting_lineage_graph', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.colonization_min_observations', 'Forecasting', 'Colonization minimum observations', 'Completed comparable colonization observations required before an anticipated colonization result is published.', 'implemented', 'integer', '1', '1', NULL, 1, 1000, NULL, true, false, 20, 1, now(), now(), 'migration 108', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.first_flush_min_observations', 'Forecasting', 'First flush minimum observations', 'Completed Fruiting Start to first Harvest observations required before a first-flush forecast is published.', 'implemented', 'integer', '1', '1', NULL, 1, 1000, NULL, true, false, 30, 1, now(), now(), 'migration 108', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.minimum_confidence_to_display', 'Forecasting', 'Minimum confidence to display (%)', 'A calculated forecast below this confidence is reported as unknown instead. 0 publishes every defensible forecast.', 'implemented', 'integer', '0', '0', NULL, 0, 100, NULL, true, false, 40, 1, now(), now(), 'migration 108', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('forecasting.history_window_days', 'Forecasting', 'Forecasting history window (days)', 'How much history a forecast may use, counted back from the workflow time to the observation beginning milestone. 0 uses all qualifying history.', 'implemented', 'integer', '0', '0', NULL, 0, 3650, NULL, true, false, 50, 1, now(), now(), 'migration 108', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_analytics.raw_ip_retention_days', 'QR Analytics', 'Keep raw QR request identifiers (days)', 'How long a QR scan keeps its raw visitor IP, forwarded-for chain, coordinates, postal code, request ray, user agent, referrer, accepted language and raw query. Older rows lose them when retention is applied; the scan, its outcome and its aggregate geography stay. 0 redacts them on the next run.', 'implemented', 'integer', '30', '30', NULL, 0, 3650, NULL, true, false, 10, 1, now(), now(), 'migration 128_qr_scan_analytics', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_analytics.scan_log_retention_days', 'QR Analytics', 'Keep QR scan records (days)', 'How long a redacted QR scan record itself is kept. 0 keeps the record indefinitely, which preserves long-term usage history.', 'implemented', 'integer', '0', '0', NULL, 0, 3650, NULL, true, false, 20, 1, now(), now(), 'migration 128_qr_scan_analytics', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_analytics.min_geography_group_size', 'QR Analytics', 'Smallest geography group shown', 'Geography groups with fewer scans than this are reported together as one suppressed bucket instead of individually. 1 shows every group.', 'implemented', 'integer', '1', '1', NULL, 1, 1000, NULL, true, false, 30, 1, now(), now(), 'migration 128_qr_scan_analytics', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_analytics.detail_rows_max', 'QR Analytics', 'Largest QR detail list', 'Most recent QR requests one troubleshooting list may return. The list is for diagnosis, not an export of the log.', 'implemented', 'integer', '100', '100', NULL, 1, 1000, NULL, true, false, 40, 1, now(), now(), 'migration 128_qr_scan_analytics', NULL);
 
 
 --
@@ -728,6 +742,18 @@ INSERT INTO public.ecommerce_upc_pool (ordinal, upc) VALUES (188, '6865787501881
 --
 
 INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (1, 'EXTRACTION-BATCH', true, 'Extraction Batch', 'extraction_batch', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (3, 'MAT-LIQUID-EXTRACT', true, 'Liquid Extract Fraction', 'liquid_extract', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (4, 'MAT-EXTRACT-POWDER', true, 'Extract Powder', 'extract_powder', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (5, 'MAT-MUSHROOM-POWDER', true, 'Mushroom Powder', 'mushroom_powder', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (6, 'MAT-COMBINED-EXTRACT', true, 'Combined Extract', 'combined_extract', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (7, 'MAT-AQUEOUS-EXTRACT', true, 'Aqueous Extract Fraction', 'aqueous_extract', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (8, 'MAT-CONCENTRATED-EXTRACT', true, 'Concentrated Extract', 'concentrated_extract', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (9, 'PKG-EXTRACT-CAPSULE', true, 'Extract Powder Capsules', 'powder_package', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (10, 'MAT-SPENT', true, 'Spent Material', 'spent_material', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (11, 'PKG-MUSHROOM-CAPSULE', true, 'Mushroom Powder Capsules', 'powder_package', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (12, 'PKG-MUSHROOM-POWDER', true, 'Mushroom Powder Package', 'powder_package', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (13, 'PKG-EXTRACT-POWDER', true, 'Extract Powder Package', 'powder_package', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (14, 'MAT-MARC', true, 'Retained Marc', 'marc', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
 
 
 --
@@ -1338,6 +1364,12 @@ $function$
 
 
 --
+-- Data for Name: mp_commerce_capture_accounts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_commerce_cash_deferrals; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -1459,6 +1491,12 @@ $function$
 
 --
 -- Data for Name: mp_commerce_zero_balance_receipts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_delivery_photos; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -2283,6 +2321,56 @@ $function$
 
 
 --
+-- Data for Name: mp_ingredient_erp_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_inventory; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_receipt_events; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_receipt_runs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_receipts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_uom_conversions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (1, NULL, 'Gram', 'g', 1, 'identity', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (2, NULL, 'Milligram', 'g', 0.001, 'SI', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (3, NULL, 'Kg', 'g', 1000, 'SI', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (4, NULL, 'Tonne', 'g', 1000000, 'SI', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (5, NULL, 'Pound', 'g', 453.59237, 'International avoirdupois pound', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (6, NULL, 'Ounce', 'g', 28.349523125, 'International avoirdupois ounce', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (7, NULL, 'Millilitre', 'mL', 1, 'identity', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (8, NULL, 'Litre', 'mL', 1000, 'SI', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (9, NULL, 'Gallon Liquid (US)', 'mL', 3785.411784, 'US liquid gallon, 231 cubic inches', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (10, NULL, 'Quart Liquid (US)', 'mL', 946.352946, 'US liquid quart', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (11, NULL, 'Pint, Liquid (US)', 'mL', 473.176473, 'US liquid pint', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (12, NULL, 'Fluid Ounce (US)', 'mL', 29.5735295625, 'US fluid ounce', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (13, NULL, 'Nos', 'each', 1, 'identity', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (14, NULL, 'Unit', 'each', 1, 'identity', now(), 'migration 122', NULL, NULL);
+
+
+--
 -- Data for Name: mp_inventory_058_backup; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -2782,6 +2870,80 @@ INSERT INTO public.mp_inventory_item_rules (legacy_code, source_code, size_kind,
 
 --
 -- Data for Name: mp_lot_treatment_corrections; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_material_classes; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('freezer_tray', 'Dried tray', 'product', 'g', 'dry', 'Stored', false, false, NULL, 10);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('mushroom_powder', 'Mushroom powder', 'lot', 'g', 'dry_powder', 'Stored', false, true, 5, 20);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('extraction_batch', 'Extraction batch', 'lot', 'g', 'solvent_bearing', 'Extraction', false, false, 1, 30);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('liquid_extract', 'Liquid extract fraction', 'lot', 'ml', 'solvent_bearing', 'Extraction', false, false, 3, 40);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('aqueous_extract', 'Aqueous extract fraction', 'lot', 'ml', 'aqueous', 'Extraction', false, false, 7, 50);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('combined_extract', 'Combined extract', 'lot', 'ml', 'liquid', 'Extraction', false, false, 6, 60);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('concentrated_extract', 'Concentrated extract', 'lot', 'ml', 'concentrated', 'Extraction', false, false, 8, 70);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('marc', 'Retained marc', 'lot', 'g', 'residual_solid', 'Extraction', true, false, 14, 80);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('spent_material', 'Spent material', 'lot', 'g', 'residual_solid', 'Extraction', true, false, 10, 90);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('extract_powder', 'Extract powder', 'lot', 'g', 'dry_powder', 'Stored', false, true, 4, 100);
+
+
+--
+-- Data for Name: mp_material_package_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_material_package_items (item_id, class_key, package_form, active) VALUES (12, 'mushroom_powder', 'powder', true);
+INSERT INTO public.mp_material_package_items (item_id, class_key, package_form, active) VALUES (11, 'mushroom_powder', 'capsule', true);
+INSERT INTO public.mp_material_package_items (item_id, class_key, package_form, active) VALUES (13, 'extract_powder', 'powder', true);
+INSERT INTO public.mp_material_package_items (item_id, class_key, package_form, active) VALUES (9, 'extract_powder', 'capsule', true);
+
+
+--
+-- Data for Name: mp_material_transformation_additions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_material_transformation_inputs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_material_transformation_outputs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_material_transformations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_packing_slip_jobs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_packing_slip_requests; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_packing_slip_settings; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_packing_slips; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -3330,6 +3492,12 @@ END $function$
 
 
 --
+-- Data for Name: mp_shipping_box_cartons; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_shipping_box_units; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3354,6 +3522,18 @@ END $function$
 
 
 --
+-- Data for Name: mp_shipping_carton_events; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_shipping_cartons; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_shipping_cost_events; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3361,6 +3541,12 @@ END $function$
 
 --
 -- Data for Name: mp_shipping_internal_labels; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_shipping_packed_sizes; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -3375,6 +3561,87 @@ END $function$
 -- Data for Name: mp_shipping_tracking_events; Type: TABLE DATA; Schema: public; Owner: -
 --
 
+
+
+--
+-- Data for Name: mp_transformation_type_classes; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('milling', 'input', 'freezer_tray');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('separation', 'input', 'extraction_batch');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'input', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'input', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('packaging', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('packaging', 'input', 'extract_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('milling', 'output', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('separation', 'output', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('separation', 'output', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('separation', 'output', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'output', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'output', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'output', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'output', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'output', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'output', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'output', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'output', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'output', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'output', 'extract_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'extract_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'extract_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'extraction_batch');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'extract_powder');
+
+
+--
+-- Data for Name: mp_transformation_types; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('milling', 'Mill dried trays to powder', 'reducing', 'lot', false, false, true, 10);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('separation', 'Separate an extraction batch', 'measured', 'lot', false, true, true, 20);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('aqueous_extraction', 'Aqueous extraction phase', 'measured', 'lot', false, true, true, 30);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('ultrasound_assisted_extraction', 'Ultrasound-assisted extraction phase', 'measured', 'lot', false, true, true, 40);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('combination', 'Combine liquid fractions', 'reducing', 'lot', false, false, true, 50);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('concentration', 'Concentrate a liquid', 'reducing', 'lot', false, false, true, 60);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('drying', 'Dry a liquid to extract powder', 'measured', 'lot', false, false, true, 70);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('transfer', 'Split, transfer or consolidate', 'conserved', 'lot', true, false, true, 80);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('packaging', 'Package powder', 'conserved', 'product', false, false, true, 90);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('disposal', 'Dispose of material', 'conserved', 'none', false, false, true, 100);
 
 
 --
@@ -3405,6 +3672,12 @@ INSERT INTO public.personnel_review_subjects (nocopk, subject_code, full_name, a
 
 --
 -- Data for Name: qr_scan_log; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: qr_scan_log_retention_runs; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -3443,7 +3716,7 @@ INSERT INTO public.personnel_review_subjects (nocopk, subject_code, full_name, a
 -- Name: application_setting_history_history_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.application_setting_history_history_id_seq', 19, true);
+SELECT pg_catalog.setval('public.application_setting_history_history_id_seq', 26, true);
 
 
 --
@@ -3485,7 +3758,7 @@ SELECT pg_catalog.setval('public.item_recipe_components_nocopk_seq', 1, false);
 -- Name: items_nocopk_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.items_nocopk_seq', 2, true);
+SELECT pg_catalog.setval('public.items_nocopk_seq', 14, true);
 
 
 --
@@ -3580,6 +3853,41 @@ SELECT pg_catalog.setval('public.mp_heat_treatment_default_changes_change_id_seq
 
 
 --
+-- Name: mp_ingredient_erp_items_link_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_erp_items_link_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_inventory_inventory_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_inventory_inventory_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_receipt_events_event_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_receipt_events_event_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_receipts_receipt_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_receipts_receipt_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_uom_conversions_conversion_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_uom_conversions_conversion_id_seq', 14, true);
+
+
+--
 -- Name: mp_lc_spec_history_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
@@ -3601,6 +3909,20 @@ SELECT pg_catalog.setval('public.mp_lot_treatment_corrections_correction_id_seq'
 
 
 --
+-- Name: mp_material_transformations_transformation_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_material_transformations_transformation_id_seq', 1, false);
+
+
+--
+-- Name: mp_packing_slip_jobs_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_packing_slip_jobs_id_seq', 1, false);
+
+
+--
 -- Name: mp_reconciliation_location_state_policy_history_history_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
@@ -3619,6 +3941,13 @@ SELECT pg_catalog.setval('public.mp_shipping_audit_id_seq', 1, false);
 --
 
 SELECT pg_catalog.setval('public.mp_shipping_carrier_policy_audit_id_seq', 1, false);
+
+
+--
+-- Name: mp_shipping_carton_events_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_shipping_carton_events_id_seq', 1, false);
 
 
 --
@@ -3661,6 +3990,13 @@ SELECT pg_catalog.setval('public.products_nocopk_seq', 1, false);
 --
 
 SELECT pg_catalog.setval('public.qr_scan_log_nocopk_seq', 1, false);
+
+
+--
+-- Name: qr_scan_log_retention_runs_run_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.qr_scan_log_retention_runs_run_id_seq', 1, false);
 
 
 --

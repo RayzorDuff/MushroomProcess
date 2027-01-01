@@ -50,6 +50,10 @@ bash scripts/deploy_latest_migrations.sh "${args[@]}" --skip-verify \
 bash scripts/deploy_latest_migrations.sh "${args[@]}" --verify
 ```
 
+The plan and `--verify` also print `CATALOG_REVIEW`: how many listings exist and how many are set to sell without a
+lifecycle row. A schema upgrade never creates those rows or activates a listing; see
+[Review existing listings](#review-existing-listings).
+
 Some migrations grant a restricted role only when it already exists, so step 3 is required whenever the roles are created after the upgrade or a clean install. RootedOps deployments run these steps through its commerce release tool.
 
 When the source release is not proven, the plan lists each missing table, view, column and function as a `MISSING:` line. Keep that output with the refusal: it is what a reviewed forward correction is built from. It contains object names only and the listing reads in a read-only transaction.
@@ -378,6 +382,29 @@ payment state could not be loaded.
 
 To roll back, restore the previous Appsmith export and workflow. Keep the migration and its records.
 
+### Second card processor (118)
+
+`118_capture_processors.sql` requires 114. It adds an empty list of processor accounts, so Clover stays the only accepted
+card processor. It rewrites no order, payment or receipt. Roles that admit orders receive the new query from the migration;
+if you create such a login later, run `ops/commerce_role_grants.sql`.
+
+One thing changes at once, also for Clover and cash: an admitted order whose WooCommerce payment method changes is refused
+and waits for review. Before you install it, list orders that already hold both kinds of payment and reconcile them. The
+query should return nothing:
+
+```sql
+SELECT m.external_order_id, m.processor
+FROM public.mp_commerce_payment_matches m
+JOIN public.mp_commerce_cash_receipts r USING (provider, site_key, external_order_id)
+WHERE m.processor <> 'cash';
+```
+
+Enabling a processor is a separate, reviewed step after the matching RootedOps release and processor qualification. As the
+migration owner, insert its `processor`, `provider_environment`, `merchant_id` and `review_reference`, with `enabled` true.
+To stop new orders, set `enabled` to false. Keep the row, because earlier payments still refer to it.
+
+To roll back, disable the account and restore the previous RootedOps release. Keep the migration.
+
 ### Mapping stabilization (117)
 
 `117_mapping_stabilization.sql` requires 115 and 116. It adds `mp_catalog_mappings.editorial_verified_fields`,
@@ -393,6 +420,17 @@ create a standalone product. Use it with the matching RootedOps release. Steps, 
 3. Import the Appsmith export, check the datasource bindings and publish it.
 
 To roll back, restore the previous export and RootedOps revision. Keep the migration; older code ignores what it adds.
+
+### Inventory transitions (119)
+
+`119_inventory_transitions.sql` requires 095, 110 and 116. It adds the guarded Product retirement and the casing source,
+changes the treatment fallback for casing to **Pasteurize**, and sets that default on coir, peat and casing records that have
+none. Configured defaults, runs, lots and products do not change; each new default is recorded in the treatment history.
+
+Install it **before** you import the matching Appsmith export: the Lots and Products pages call the new functions. If
+Appsmith uses its own login instead of the database owner, run `ops/lifecycle_state_reconciliation_role_grants.sql` for it again.
+
+To roll back, restore the previous export and keep the migration. Do not roll back 116 afterwards, because 119 reads its tables.
 
 #### Check a variation that reported drift after activation
 
@@ -422,6 +460,181 @@ still `drift_detected`, the page names the differing fields, or WooCommerce real
 there, then use **Check Editorial Content** under Advanced Administration, which only reads. In WooCommerce, also
 open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
 created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
+
+## Review existing listings
+
+A catalog that was sold before **Inventory & Commerce Mapping** has listings without a lifecycle row. They look
+installed but cannot be managed, and the reviewed stock and order services ignore them. Before and after an upgrade,
+save this read-only report (it contains product identities, no customer data):
+
+```bash
+psql -X -qAt -v ON_ERROR_STOP=1 -f schema/pgsql/operations/catalog_review.sql > catalog-review.json
+```
+
+Compare `evidence_sha256`: it is equal when no listed fact changed. A difference after a schema upgrade needs an
+explanation (an order or a stock movement in between changes holds and order counts). `next_step` names what a person
+decides for each listing:
+
+| `next_step` | Meaning |
+| --- | --- |
+| `review_enrollment` | Sells in WooCommerce without a lifecycle row, and its own identities are complete. Enroll it only with the evidence below. |
+| `resolve_identity` | SKU, product ID, item or stock specification is missing or shared with another listing. Correct it first. |
+| `confirm_channel` | Sync is on for another channel, such as the former Ecwid store. Confirm that the channel still sells, or turn sync off. |
+| `confirm_disabled` | Has identities but sync is off. Confirm that this is intended. |
+| `classify_unlisted` | Never listed. Decide whether it is planned, disabled or obsolete. Keep the row when orders refer to it. |
+| `none` | Already managed, or abandoned. |
+
+This report sees MushroomProcess only. Before enrolling a listing, also confirm in the other systems: the exact
+WooCommerce product or variation ID, SKU and source key; one ERPNext Item with one channel link; and the tax and
+geographic reviews. Enrollment uses the existing restricted `bootstrap_cohort` worker action, which refuses a
+different SKU or product ID, keeps listings that are already enrolled and can be repeated. It activates the listing,
+so it needs operator approval. Do not repeat it on an installation that reports no `review_enrollment` listings. The
+RootedOps helper for it accepts only the original 24 products; another catalog needs a reviewed RootedOps change first.
+
+`findings` also lists UPC problems: `upc_duplicate` (two different products share a code; `upc_conflicts` names them),
+`upc_malformed` (wrong length or check digit), `upc_not_plain_text` (for example scientific notation), `upc_missing`
+and `upc_not_in_pool`. One product on two channels may share its code. Nothing is corrected automatically: decide
+which product keeps the code printed on existing labels.
+
+### Production lineage graph (120)
+
+`120_reporting_lineage_graph.sql` requires 037, 043 and 108. It is read-only and additive: it adds the
+`v_reporting_lineage_nodes` and `v_reporting_lineage_edges` reporting views, the
+`mp_reporting_lineage_graph(...)` traversal and three `reporting.lineage_graph_*` settings. No existing view,
+function or row changes, and Lifecycle Trace, the adjacent lineage table and Cohort analytics are untouched.
+
+It needs no Appsmith export and no workflow: the current Reporting page does not call it yet. Install it on its
+own, then confirm the state query reports `applied`:
+
+```bash
+psql -X -At -f schema/pgsql/operations/upgrade_checks/120_reporting_lineage_graph.sql
+```
+
+The three settings are traversal ceilings an administrator can lower: maximum depth (4), maximum nodes in one
+response (200) and children expanded per node (25). A caller may ask for less, never more. Changing them affects
+later requests only; nothing is stored per graph.
+
+To roll back, drop the two views, the two functions and the three settings rows; nothing else refers to them.
+
+### Lifecycle forecasting layer (121)
+
+`121_lifecycle_forecasting.sql` requires 036, 108 and 110. It is read-only and additive: it adds the
+`v_forecasting_lot_ancestry`, `v_forecasting_lot_identity` and `v_forecasting_lot_observations` views and the
+`mp_forecast_*` and `mp_predict_*` functions. No lot column, workflow function or label changes, so no Appsmith
+export, workflow or print-daemon change goes with it, and nothing calculates a forecast until a later change calls
+these functions.
+
+The five `forecasting.*` settings were registered as *prospective* by migration 108. This file re-registers them as
+*implemented* with the same keys, types and bounds. A value an administrator has already chosen is preserved.
+
+Install it on its own, then confirm the state query reports `applied`:
+
+```bash
+psql -X -At -f schema/pgsql/operations/upgrade_checks/121_lifecycle_forecasting.sql
+```
+
+To roll back, drop the three views and the five functions and set the five settings back to `prospective`; no other
+object refers to them.
+
+### Ingredient receipts (122)
+
+`122_ingredient_receipts.sql` requires 033 and 108. It only adds tables, functions and exact unit definitions; recipes,
+Ingredients and existing inventory do not change. Nothing uses it until an Ingredient is linked, so it can be installed
+before RootedOps is ready.
+
+Before the first refresh, an operator must separately approve:
+
+1. The RootedOps release with `purchase_receipts.list_lines`, its setting `mp_purchase_receipt_read_enabled`, and an
+   ERPNext user that can only read Purchase Receipt.
+2. A database login for the workflow. The migration grants nothing; the login needs `EXECUTE` on
+   `mp_ingredient_receipt_run_begin`, `mp_ingredient_receipts_project` and `mp_ingredient_receipt_run_fail` only.
+3. The inactive **MushroomProcess - Ingredient Receipts - PGSQL** workflow with its three private credentials and
+   `MP_PURCHASING_ERP_BASE_URL`.
+
+To roll back, unpublish the workflow and keep the migration and its records.
+
+### Shipping cartons (123)
+
+`123_shipping_cartons.sql` requires 102. It adds a carton catalog with stock, packed product sizes and the carton recorded for
+a box. It is additive: no existing table, function, box, quote or label changes, and the catalog starts empty.
+
+Install it **before** you import the matching Appsmith export. Roles that may run `mp_shipping_action` receive the one new
+function; `operations/066_shipping_provision.sql` and `066_shipping_grants.sql` grant it on new installations. With the old
+export nothing changes; with the new export on an older database only the optional carton controls report an error.
+
+To roll back, restore the previous export and keep the migration and its stock history.
+
+### Material transformations (125)
+
+`125_material_transformations.sql` requires 036, 042, 050, 051 and 110. It adds `lots.remaining_weight_g`, twelve Items
+(`MAT-*` for materials, `PKG-*` for powder and capsule packages), and the transformation tables, views and functions. It does
+not change an existing Lot, Product or function. An extraction batch that is already open can continue in the new steps.
+The migration stops if one of the `MAT-*` codes already exists with another category.
+
+No Appsmith import is needed. NocoDB must synchronize the `lots` table before it can show the new column. Keep the migration
+when you roll back an application release: after the first recorded step its tables are inventory history.
+
+### Packing slips (126)
+
+`126_packing_slips.sql` requires 066 and 114. It adds four tables, their functions and one trigger on `mp_commerce_orders` that asks
+for a slip when an order becomes ready. Nothing is asked for or printed until an owner runs the set-up, so installing it is
+quiet, and orders that were ready before are never printed automatically.
+
+1. Apply the migration, then run `operations/066_shipping_provision.sql` or `066_shipping_grants.sql` if the restricted roles do
+   not exist yet. Existing shipping roles receive the new functions from the migration.
+2. Import the matching Appsmith export. An older database only makes the new Packing slips section report an error.
+3. Follow [Packing slips](operations/commerce.md#packing-slips) for the workflow, the print computer and the set-up call.
+
+To stop automatic copies, run the set-up again with `"automatic": false`. To roll back, also restore the previous export and
+deactivate the workflow. Keep the migration and its documents.
+
+### Delivery photo store (127)
+
+`127_delivery_photos.sql` requires 066 and 091. It adds one private table, its functions and one trigger that makes a stored photo final
+when the delivery is recorded. No page uses it yet, so nothing changes for operators. Existing shipping roles receive
+`mp_delivery_photo` from the migration. Photos are part of every database backup, which grows by their size.
+
+### On-demand list refresh (no migration)
+
+The export binds a new REST datasource, `mushroomprocess-catalog-lookup`. Before you publish it:
+
+1. Import and publish **RootedOps - Catalog Lookup** with its own Header Auth credential, as described in the RootedOps
+   commerce guide.
+2. Import the Appsmith export and set the datasource to this environment's n8n origin and webhook prefix, with the same
+   header. Do not reuse a credential of another workflow.
+3. Open **Inventory & Commerce Mapping** and choose **Refresh Lists**. The message names each list.
+
+Without step 1, set the datasource but leave the workflow unpublished: the page then uses the scheduled refresh.
+To roll back, unpublish the workflow.
+
+### QR usage analytics and retention (128)
+
+`128_qr_scan_analytics.sql` requires 030 and 108. It is additive: it adds the minimized `v_qr_scan_analytics`
+projection, the `mp_qr_analytics_*` report functions, the `mp_qr_log_apply_retention(...)` operator action with its
+append-only `qr_scan_log_retention_runs` record, and four `qr_analytics.*` settings. The resolver, the
+`qr_scan_log` table and `mp_qr_log_scan(...)` are unchanged, so no n8n workflow or Appsmith export changes with it.
+
+Install it on its own, then confirm the state query reports `applied`:
+
+```bash
+psql -X -At -f schema/pgsql/operations/upgrade_checks/128_qr_scan_analytics.sql
+```
+
+**Decide the retention policy before running retention.** The defaults keep the raw visitor IP, forwarded-for
+chain, coordinates, postal code, request ray, user agent, referrer, accepted language and raw query for 30 days
+and keep the redacted scan record indefinitely. Nothing is removed until an operator runs retention, and the
+default run is a dry run that only reports what it would do:
+
+```bash
+psql -X -At -c "SELECT jsonb_pretty(public.mp_qr_log_apply_retention('you@example.org'))"
+```
+
+Pass `false` as the second argument to apply it. The operator needs the `settings.write` administrator boundary,
+and every run, dry or not, is recorded. To run it on a schedule, call it from the existing n8n scheduling rather
+than adding a new timer.
+
+To roll back, drop the view, the five functions, the table and the four settings rows. Retention that has already
+been applied cannot be undone: restore from backup if the policy was wrong.
 
 ## Commerce migration order
 

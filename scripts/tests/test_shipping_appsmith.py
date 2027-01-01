@@ -237,7 +237,8 @@ class NativeShippingExport(unittest.TestCase):
         self.assertEqual(sum(d['name']==SHIPPING_DATASOURCE for d in self.app['datasourceList']),1)
         pairs=[('Fulfillment','qFulfillmentStage','list')]+[
             (p,q,fn) for p in PAGES for q,fn in [('qShippingList','list'),('qShippingAction','action')]]+[
-            (p,'qShippingCorrect','correct_manual') for p in PAGES if p!='Carrier Pickup']
+            (p,'qShippingCorrect','correct_manual') for p in PAGES if p!='Carrier Pickup']+[
+            ('Shipment Preparation','qShippingCarton','carton')]
         for page,query,fn in pairs:
             a=actions[f'{page}_{query}']
             self.assertEqual(a['pluginType'],'DB')
@@ -247,7 +248,7 @@ class NativeShippingExport(unittest.TestCase):
                 self.assertEqual(d['datasource']['name'],SHIPPING_DATASOURCE)
                 self.assertTrue(d['actionConfiguration']['pluginSpecifiedTemplates'][0]['value'])
                 self.assertIn(f'public.mp_shipping_{fn}(',d['actionConfiguration']['body'])
-                if fn in ('action','correct_manual') or query=='qFulfillmentStage':
+                if fn in ('action','correct_manual','carton') or query=='qFulfillmentStage':
                     self.assertEqual(d['runBehaviour'],'MANUAL')
         completion=actions['Delivery and Completion_qOrderCompletion']['unpublishedAction']
         self.assertEqual((completion['datasource']['name'],completion['runBehaviour']),(SHIPPING_DATASOURCE,'MANUAL'))
@@ -263,6 +264,8 @@ class NativeShippingExport(unittest.TestCase):
                 self.assertEqual(c[side]['body'],(ROOT/'appsmith'/stage_sources[page]).read_text())
                 self.assertEqual(c[side]['pageId'],page)
         for side in ('publishedCollection','unpublishedCollection'):
+            self.assertEqual(collections['Shipment Preparation_Cartons'][side]['body'],
+                             (ROOT/'appsmith/shipping_cartons.js').read_text())
             self.assertEqual(collections['Fulfillment_WooFulfillment'][side]['body'],
                              (ROOT/'appsmith/woo_fulfillment_ui.js').read_text())
             self.assertEqual(collections['Print Queue_ShippingPrintQueue'][side]['body'],
@@ -276,6 +279,7 @@ class NativeShippingExport(unittest.TestCase):
         import re
         checked_collections = {
             ('Shipment Preparation', 'ShippingOps'),
+            ('Shipment Preparation', 'Cartons'),
             ('Carrier Pickup', 'ShippingOps'),
             ('Carrier Pickup', 'CarrierPickup'),
             ('Delivery and Completion', 'ShippingOps'),

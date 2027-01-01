@@ -49,7 +49,10 @@ const visibilityRows = [
 ];
 
 let resetHook = null;
+// The webhook datasource is not configured unless a test answers for it (#217).
+let lookupReply = () => { throw new Error('Datasource is not configured'); };
 const ctx = {
+  apiCatalogLookup: { run: async (...args) => lookupReply(...args) },
   appsmith: { store, user: { email: 'op@example.test' } },
   ProductFamilies: { open: () => false, membership: () => null, families: () => [], reload: async () => {},
     parseValues: () => ({}) },
@@ -848,6 +851,46 @@ const defaultIndex = () => Function('CatalogMapping', 'return (' + tableWidget.d
   assert(CatalogMapping.itemGroupText().includes('Refresh requested by op@example.test: Submitted'));
   assert.strictEqual(CatalogMapping.itemGroupRefreshIssue(), 'The lists are already being refreshed; this takes up to five minutes.');
   assert(CatalogMapping.outstandingRequests().includes('item_groups'));
+  // #217: the queued refresh is run now through n8n; the scheduled run stays the fallback.
+  {
+    const queued = itemGroupState;
+    const idle = { ...itemGroupState, refresh: { automation: { state: 'active' }, last_failure: null, request: null } };
+    const attempt = async (reply) => {
+      itemGroupState = idle;
+      await CatalogMapping.loadItemGroups();
+      const order = [];
+      const before = actionCalls.length;
+      const unconfigured = lookupReply;
+      lookupReply = (...args) => {
+        assert.deepStrictEqual(args, [], 'the lookup sends no parameters');
+        order.push(...actionCalls.slice(before).map(c => c.action));
+        assert(!ctx.appsmith.store.catalog_busy, 'the page stays usable during the lookup');
+        if (reply instanceof Error) throw reply;
+        return reply;
+      };
+      await CatalogMapping.requestItemGroupRefresh();
+      await CatalogMapping.stopAutoRefresh(false);
+      lookupReply = unconfigured;
+      assert(order.includes('request_item_group_refresh'), 'the refresh is queued before the lookup');
+      return { alert: alerts[alerts.length - 1], after: actionCalls.slice(before + order.length).map(c => c.action) };
+    };
+    const state = (groups, tax, categories) => ({ status: 'ok', lists: { item_groups: { state: groups },
+      tax_classifications: { state: tax }, categories: { state: categories } } });
+    let r = await attempt(state('refreshed', 'refreshed', 'current'));
+    assert.strictEqual(r.alert.msg, 'The ERPNext and WooCommerce lists are up to date.');
+    for (const action of ['item_groups', 'tax_options', 'storefront_categories']) assert(r.after.includes(action), action + ' is read again');
+    r = await attempt(state('refreshed', 'refreshed', 'disabled'));
+    assert.strictEqual(r.alert.level, 'warning');
+    assert(r.alert.msg.includes('Could not read now: WooCommerce categories.'));
+    r = await attempt(state('running', 'running', 'refreshed'));
+    assert(r.alert.msg.startsWith('Still being read: ERPNext Item Groups, tax classifications.'));
+    for (const reply of [new Error('ECONNREFUSED'), undefined, { message: 'Workflow not active' }, '<html>']) {
+      r = await attempt(reply);
+      assert(r.alert.msg.startsWith('Requested the Item Groups') && r.alert.msg.includes('within about five minutes'));
+    }
+    itemGroupState = queued;
+    await CatalogMapping.loadItemGroups();
+  }
   // A failure older than the list in use was superseded by a later successful refresh (test3 finding):
   // a new queued request must not bring it back.
   itemGroupState = { ...itemGroupState, observed_at: '2026-12-20T14:00:00Z', refresh: { ...itemGroupState.refresh,

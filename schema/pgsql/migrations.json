@@ -1238,6 +1238,131 @@
       "origin_path": "schema/pgsql/117_mapping_stabilization.sql"
     },
     {
+      "id": "118_capture_processors",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/118_capture_processors.sql",
+      "sha256": "e79b175f1b2d853f4725689407011b655c18825f72d309d89c175b7acdfacdb3",
+      "released": false,
+      "requires": [
+        "114_cash_collection"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "119_inventory_transitions",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/119_inventory_transitions.sql",
+      "sha256": "4b050c24ea02194624323e06dde57261cbb956bfd7b8043766ce73e8baee8b1e",
+      "released": false,
+      "requires": [
+        "060_fulfillment_allocation",
+        "095_heat_treatment",
+        "110_lifecycle_state_reconciliation",
+        "116_lc_package_to_order"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "120_reporting_lineage_graph",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/120_reporting_lineage_graph.sql",
+      "sha256": "605d9589b15237553992fd5c61bca75a896bed47c00e3753809c7e1aaea32099",
+      "released": false,
+      "requires": [
+        "037_reporting_lineage",
+        "043_product_return_lineage",
+        "108_application_settings"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "121_lifecycle_forecasting",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/121_lifecycle_forecasting.sql",
+      "sha256": "1f251765bc6b62cf4ef4399f274afcebf63a4ad1e4ee431be87fc72128b5571f",
+      "released": false,
+      "requires": [
+        "036_reporting_lifecycle",
+        "108_application_settings",
+        "110_lifecycle_state_reconciliation"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "122_ingredient_receipts",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/122_ingredient_receipts.sql",
+      "sha256": "42dc53e20ec0db46e923ed8168eae29ddab955caeab5d169bc911f88bdbcc153",
+      "released": false,
+      "requires": [
+        "033_recipe_document_model",
+        "108_application_settings"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "123_shipping_cartons",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/123_shipping_cartons.sql",
+      "sha256": "61d181013aeef421a8379cd1b7c72f52b7026d8cf5c907365b35e3498388759b",
+      "released": false,
+      "requires": [
+        "102_manual_shipment_correction"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "125_material_transformations",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/125_material_transformations.sql",
+      "sha256": "a2f4a8df4afa4fee116cf450563e1ef037548988cc8df66505b018714dbcd3a5",
+      "released": false,
+      "requires": [
+        "036_reporting_lifecycle",
+        "042_product_return_to_lot",
+        "050_extraction_batch_phase_1",
+        "051_extraction_batch_provenance",
+        "110_lifecycle_state_reconciliation"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "126_packing_slips",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/126_packing_slips.sql",
+      "sha256": "dc8ef9d9c1e7d5a4370d33f1a562c33caa9e457694bf5e3bb4224049b1698929",
+      "released": false,
+      "requires": [
+        "066_shipment_preparation",
+        "114_cash_collection"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "127_delivery_photos",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/127_delivery_photos.sql",
+      "sha256": "44083b709c53c13458dd9d7cb9a05e87e92b58453ef3e955eb0a495457c938f4",
+      "released": false,
+      "requires": [
+        "066_shipment_preparation",
+        "091_method_specific_fulfillment_milestones"
+      ],
+      "release": "1.6.0"
+    },
+    {
+      "id": "128_qr_scan_analytics",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/128_qr_scan_analytics.sql",
+      "sha256": "92d374e6e8efde1560b67a2637577395c32898bbb1458ca7e99dcbc9148f01a0",
+      "released": false,
+      "requires": [
+        "030_qr_scan_log",
+        "108_application_settings"
+      ],
+      "release": "1.6.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",

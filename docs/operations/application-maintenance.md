@@ -105,13 +105,16 @@ Recheck after every import. These behaviors are documented against the
    non-Git-connected application. The workspace-level import creates a new
    application and is only for a disposable first import. Follow the Appsmith
    Git update path for a Git-connected app after a separately qualified review
-   of environment bindings. Keep the candidate private during staging and
-   treat imports as live changes unless the isolated rehearsal proves their
-   publication behavior for the installed version.
+   of environment bindings. **On v2.4.2 this import reaches users at once,
+   before Deploy**, and replaces unpublished editor changes. Review the
+   candidate in an isolated instance first, and import only in an approved
+   window with the private prior export ready.
 6. Verify the editor bindings, workspace inventory, application identity,
    permissions, URLs and existing live page behavior. Re-run read-only probes
    against the updated editor. Compare all action bindings, then run
-   `pre-publish` with fresh evidence. Publish the exact reviewed application
+   `pre-publish` with fresh evidence. Because the import is already live, a
+   failed gate means restoring the prior export, not merely withholding Deploy.
+   Publish the exact reviewed application
    through Appsmith only after the gate passes. Repeat the same read-only
    checks in View mode and run `post-publish` before recording completion.
 
@@ -163,7 +166,10 @@ candidate twice via the existing-application path. Compare workspace datasource
 IDs, endpoints, query bindings, action permissions, URLs and authenticated
 probe results at every step. Compare the published definitions before and
 after each import and verify that publication affects only the intended app.
-Then restore a private prior export to the same app and recheck. A source check
+Then restore a private prior export to the same app and recheck. The browser
+job does this on a disposable instance for the committed export
+(`e2e/appsmith/reimport.py`); it does not cover the installed application's own
+identities, the REST datasources' credentials or instance recovery. A source check
 or a synthetic evidence check alone cannot establish this acceptance.
 
 ## Workflow updates

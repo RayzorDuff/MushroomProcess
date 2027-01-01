@@ -36,5 +36,28 @@ REVOKE ALL ON FUNCTION public.mp_commerce_completion_status(text, text) FROM PUB
 GRANT EXECUTE ON FUNCTION public.mp_commerce_completion_status(text, text) TO mp_shipping_operator;
 \endif
 
+-- Installed by migration 123.
+SELECT to_regprocedure('public.mp_shipping_carton(jsonb)') IS NOT NULL AS has_cartons \gset
+\if :has_cartons
+REVOKE ALL ON FUNCTION public.mp_shipping_carton(jsonb) FROM PUBLIC, mp_shipping_print, mp_shipping_worker;
+GRANT EXECUTE ON FUNCTION public.mp_shipping_carton(jsonb) TO mp_shipping_operator;
+\endif
+
+-- Installed by migration 126. The print login also stores the order facts that its n8n workflow reads.
+SELECT to_regprocedure('public.mp_packing_slip(jsonb)') IS NOT NULL AS has_packing_slips \gset
+\if :has_packing_slips
+REVOKE ALL ON FUNCTION public.mp_packing_slip(jsonb), public.mp_packing_slip_print(jsonb), public.mp_packing_slip_worker(jsonb)
+    FROM PUBLIC, mp_shipping_operator, mp_shipping_print, mp_shipping_worker;
+GRANT EXECUTE ON FUNCTION public.mp_packing_slip(jsonb) TO mp_shipping_operator;
+GRANT EXECUTE ON FUNCTION public.mp_packing_slip_print(jsonb), public.mp_packing_slip_worker(jsonb) TO mp_shipping_print;
+\endif
+
+-- Installed by migration 127.
+SELECT to_regprocedure('public.mp_delivery_photo(jsonb)') IS NOT NULL AS has_delivery_photos \gset
+\if :has_delivery_photos
+REVOKE ALL ON FUNCTION public.mp_delivery_photo(jsonb) FROM PUBLIC, mp_shipping_operator, mp_shipping_print, mp_shipping_worker;
+GRANT EXECUTE ON FUNCTION public.mp_delivery_photo(jsonb) TO mp_shipping_operator;
+\endif
+
 \ir 066_shipping_verify_roles.inc
 COMMIT;

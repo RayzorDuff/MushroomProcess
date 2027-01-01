@@ -7,8 +7,8 @@ assert(page);
 const collection=app.actionCollectionList.find(c=>c.id==='Fulfillment_WooFulfillment');
 assert(collection);
 assert(!app.actionCollectionList.some(c=>c.id==='Fulfillment_FulfillmentUI'));
-const actions=app.actionList.filter(a=>a.id.startsWith('Fulfillment_')&&!a.id.startsWith('Fulfillment_WooFulfillment.')&&!a.id.startsWith('Fulfillment_CashDesk.'));
-assert.deepStrictEqual(actions.map(a=>a.id).sort(),['Fulfillment_apiWooAdmission','Fulfillment_apiWooAdmissionDecision','Fulfillment_apiWooAdmissionRetry','Fulfillment_apiWooOpenOrder','Fulfillment_apiWooOrders','Fulfillment_qFulfillmentStage','Fulfillment_qWooAssign','Fulfillment_qWooCash','Fulfillment_qWooCashCollect','Fulfillment_qWooCashResume','Fulfillment_qWooInventorySearch'].sort());
+const actions=app.actionList.filter(a=>a.id.startsWith('Fulfillment_')&&!a.id.startsWith('Fulfillment_WooFulfillment.')&&!a.id.startsWith('Fulfillment_CashDesk.')&&!a.id.startsWith('Fulfillment_PackingSlips.'));
+assert.deepStrictEqual(actions.map(a=>a.id).sort(),['Fulfillment_apiWooAdmission','Fulfillment_apiWooAdmissionDecision','Fulfillment_apiWooAdmissionRetry','Fulfillment_apiWooOpenOrder','Fulfillment_apiWooOrders','Fulfillment_qFulfillmentStage','Fulfillment_qPackingSlip','Fulfillment_qWooAssign','Fulfillment_qWooCash','Fulfillment_qWooCashCollect','Fulfillment_qWooCashResume','Fulfillment_qWooInventorySearch'].sort());
 for(const side of ['publishedAction','unpublishedAction']){
  for(const a of actions){
   const d=a[side];assert.strictEqual(d.runBehaviour,'MANUAL');
@@ -33,6 +33,12 @@ for(const side of ['publishedAction','unpublishedAction']){
    assert.strictEqual(d.datasource.name,'mushroomprocess-shipping');
    assert.strictEqual(d.actionConfiguration.pluginSpecifiedTemplates[0].value,true);
    assert(d.actionConfiguration.body.includes('public.mp_shipping_list('));
+  }else if(a.id==='Fulfillment_qPackingSlip'){
+   assert.strictEqual(a.pluginType,'DB');
+   assert.strictEqual(d.datasource.name,'mushroomprocess-shipping');
+   assert.strictEqual(d.actionConfiguration.pluginSpecifiedTemplates[0].value,true);
+   // The signed-in person is taken from Appsmith, never from the packet.
+   assert(/public\.mp_packing_slip\([\s\S]*\|\| jsonb_build_object\(\s*'operator',\{\{ String\(appsmith\.user\.email/.test(d.actionConfiguration.body));
   }else if(a.id.startsWith('Fulfillment_apiWooAdmission')){
    const isMutation=a.id.endsWith('Retry')||a.id.endsWith('Decision');
    assert.strictEqual(d.datasource.name,'mushroomprocess-commerce-admission');

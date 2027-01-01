@@ -590,6 +590,72 @@ exist. Never restore an old whole database over live inventory to undo this feat
 
 Verify actual Appsmith import/browser navigation, installed Woo API compatibility, isolated restore, physical 4 × 6 barcode output and Zebra regression. Native PostgreSQL lifecycle/concurrency and synthetic renderer tests do not establish those gates. Carrier account, OAuth, payment arrangement, Labels/Payments privileges and TEM/production approval are separate. Automated pickup and tracking polling are not included.
 
+### Packing slips
+
+Product Fulfillment ends with a **Packing slips** section (migration 126). A slip is a US Letter PDF with a revision number.
+
+| Document | Content | When |
+| --- | --- | --- |
+| Whole order | Ordered items with a box to tick, prices, discounts, shipping, tax, total and payment state | One automatic copy when the order becomes ready; or **Prepare** |
+| Package | Ordered, in this box, in other boxes, still to follow. No prices | **Prepare** for a package that has units |
+
+The whole-order slip says what was ordered, not what was packed. Put the package slip in a parcel that holds only a part of the order.
+
+- **Prepare** reads the order again. Unchanged facts keep the revision. Changed facts make a new one and never print by themselves.
+- **Download PDF** works without the print service and never queues a print. Older revisions stay available.
+- **Print on sheet printer** queues one copy. *Accepted by the printer* does not prove that paper came out: use **Confirm paper copy**.
+- After an error, print again. A print without any answer stays closed to retries: look at the printer, enter what you found and use
+  **Close unanswered print**.
+- An order that is cancelled or refunded before its automatic copy prints is not printed.
+
+The facts come from the sales channel through the n8n workflow *MushroomProcess - Packing Slips - PGSQL*. The database accepts them
+only when currency, total, lines and quantities equal the admitted order and the sums are right; otherwise the section shows the
+reason and nothing is printed. Payment state comes only from payment evidence in MushroomProcess. Another sales channel needs its
+own reader that sends the same facts to `mp_packing_slip_worker`.
+
+ERPNext was reviewed as the source of the template. Its Packing Slip needs a Delivery Note, which this integration does not create,
+and its Sales Order has no original product names, coupons or recipient of the order. The document is therefore made here.
+
+#### Set up printing
+
+1. Import the workflow, check its credentials (*MP Shipping Print*, its webhook header and *WP DankMushrooms*) and activate it.
+   It stores no execution data because orders contain addresses.
+2. On the computer that prints Sterilizer Sheets, set `PACKING_SLIPS_ENABLED=true`, `PACKING_SLIP_API_URL` (the workflow's private webhook
+   URL) and `PACKING_SLIP_API_KEY` (the same header secret as the shipping labels). The printer is `STERI_SHEET_PRINTER`. Run
+   `--check-config`, then restart the service. The shipping-only instance refuses this setting.
+3. As the database owner, run the set-up. It also binds printing to this database server:
+
+```sql
+SELECT public.mp_packing_slip_configure(jsonb_build_object(
+  'merchant', '<merchant name>', 'contact', jsonb_build_array('<email>', '<web address>'),
+  'timezone', 'America/Denver', 'logo_base64', '<logo>', 'automatic', false));
+```
+
+`logo` is a baseline JPEG, dark on white, as one line of base64. The storefront logo is light on transparent, so convert it:
+`convert logo.png -alpha extract -negate -colorspace Gray -interlace none -quality 85 logo.jpg && base64 -w0 logo.jpg`.
+Print one synthetic or test order by hand first. Then run the same call with `'automatic', true`.
+
+A database restored on another server, or under another name, does not match the set-up: it neither requests nor prints slips. Running
+the set-up there would allow it. A physical copy of the same server files keeps its identity, so leave the workflow inactive there.
+
+Slips contain names and addresses. They stay in the database, in a table without direct access, and the print computer deletes its
+temporary file after each print. There is no automatic deletion of old slips yet.
+
+### Delivery photo store
+
+Migration 127 can keep one private photo for each local delivery package. **No page or customer email uses it yet.** The rules it enforces:
+
+- A photo can be added, replaced or removed only between departure and the recorded delivery, and only with the matching order and
+  package. It never completes a delivery. A delivery without a photo stays valid.
+- Recording the delivery makes the photo final. Repeating an upload after a lost answer never stores a second one.
+- Only baseline JPEG up to 6 MB and 12,000 pixels a side is accepted. Location, device, comments, embedded previews and data after the
+  picture are removed before storage; only the orientation is kept. The uploaded original is not kept.
+- The photo goes to the customer only when that was chosen. The text for the customer is separate from the private delivery note.
+- Uploads, removals and views are recorded in the shipping audit, without the picture.
+
+Removing a photo erases the picture at once. To erase older ones, the database owner runs for example
+`SELECT public.mp_delivery_photo_purge(180);`. It keeps who, when and the hash. Nothing runs it automatically, and backups keep their copies.
+
 ### Carton selection and USPS Ground Advantage Cubic
 
 Choose a carton that fits the assigned items, required orientation, and protective
@@ -597,6 +663,28 @@ packing. Pack first, then enter the filled parcel's maximum outside length, widt
 height, and total weight. Catalog dimensions can guide carton selection. Save the
 measured parcel values before requesting a quote. If the fit or carton changes,
 update the measurements and obtain fresh approval before purchasing the label.
+
+#### Carton suggestion and stock
+
+**Suggest carton** on Shipment Preparation shows the smallest active carton in stock that holds the units of the box
+(migration 123). It is optional. Packing, quotes and postage work the same without it, and it never fills in the measured
+package. The suggestion uses inside dimensions to test the fit and outside dimensions to compare cartons.
+
+1. Open **Manage cartons and packed sizes** once to add each carton: stock code, inside and outside dimensions in inches and
+   empty weight in ounces. Measure a real carton; a supplier's nominal size is usually the inside.
+2. Select the carton in the table and use **Add received cartons**. **Set counted stock** corrects the number and needs a reason.
+3. Save the packed size of each product and package size, with the padding that it needs on every side. Select **Keep
+   upright** for products that must not lie down. The size is used again for every later order.
+4. Use **Suggest carton**, then **Use this carton** for the one you really pack, suggested or not. This takes one from stock.
+   Another choice, or **Return carton to stock**, puts it back.
+5. Pack, measure the filled parcel and enter its outside size and total weight.
+
+A recorded carton can be changed until **Save package**; afterwards reopen the package, which also clears its quote. Using a
+carton with no counted stock is allowed. Its stock then goes below zero and the page asks for a count.
+
+A suggestion means that an arrangement was found in which every unit, with its padding, rests on the bottom or on another
+unit. It does not know how much weight a unit can carry or how fragile it is: the packer decides. *No arrangement was
+found* is not proof that a tight one is impossible. The check supports 30 units per box and does not split an order.
 
 USPS Ground Advantage Commercial Cubic permits eligible parcels up to 20 lb,
 22 inches along the longest side, and 1 cubic foot across ten tiers. Rolls and tubes
@@ -882,6 +970,10 @@ the content as equal when the text, links, images and formatting are the same.
 ##### Tax classification
 
 The list comes from ERPNext and includes classifications added there later. **Refresh Lists** loads it again, together with the ERPNext Item Groups and the WooCommerce categories.
+The page shows the stored lists at once and asks the **RootedOps - Catalog Lookup** n8n workflow to read the new ones.
+It then reports each list as read, unchanged, busy or failed, and keeps the stored list after a failure. If the
+workflow is not available, the request stays queued for the next scheduled run. Opening a list that was never read
+does the same. The page sends no search text, address or identity to n8n.
 The text below shows what ERPNext returned: the classification, its effective date and reviewer.
 *Not classified*, *not read yet* and *ERPNext not available* are different states. The page never
 chooses a classification itself.
