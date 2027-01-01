@@ -10,9 +10,9 @@ On **Heat Treatment – In**, select the planned Item, recipe/component plan and
 
 - A recipe's treatment applies first. A multi-recipe Item uses its component recipes when they all agree.
 - Otherwise the Item's treatment applies. This also settles component recipes that disagree, such as an all-in-one bag that is sterilized as a whole.
-- Otherwise heat-treatable materials default to **Sterilize**.
+- Otherwise casing material defaults to **Pasteurize** and other heat-treatable material to **Sterilize**.
 
-Coco coir/CVG substrate and peat moss casing are configured to **Pasteurize**; grain, hardwood and Masters Mix to **Sterilize**. Materials configured as needing no treatment are not offered.
+Coco coir/CVG substrate and casing materials are configured to **Pasteurize**; grain, hardwood and Masters Mix to **Sterilize**. Materials configured as needing no treatment are not offered.
 
 If the physical process differs, choose the other treatment, enter the reason and tick the confirmation before **Create Run**. When component recipes disagree and nothing settles them, the page selects nothing until you choose and explain. A new run is a plan, not evidence that material has been processed. Repeated clicks on **Create Run** create one run.
 
@@ -62,6 +62,8 @@ On **Lab - Spawn to Bulk**, refresh grain and substrate lists, select compatible
 
 On **Lots**, use category/status/strain and regulation filters to inspect material and its current location. Refresh before selecting **Shake Lots**, **Modify Lots**, **Transition Lots**, **Package Lots** or **Retire Lots**. Review all selected IDs, action-specific fields and confirmation text. A location transition is an operational event, not a rewrite of its earlier lineage.
 
+With **Apply Casing** in **Modify Lots** you can also choose the **Casing source lot**. It is optional and records only where the casing came from: nothing is deducted from the source, and one source can serve many blocks. The list leaves out casing that is not ready, retired, shipped or held for an order. Choosing no source keeps a source that was recorded earlier.
+
 Lots is the inspection/maintenance hub. Inoculation, spawning, syringe drawing and harvest use their dedicated pages; old plans for duplicate Lots modals are historical. Do not recreate missing legacy widgets from archived specifications.
 
 ## Harvest and process
@@ -94,4 +96,4 @@ Supported payloads include canonical `LOT-*` and `PROD-*` business IDs (includin
 
 Default per-interface cohort dimensions are centralized in `appsmith/qr_scan_context.js` under the `qr_context.*` allowlisted policy keys so future **Administration → Settings** (#91) can configure optional peer-grouping dimensions without editing individual pages or weakening mandatory eligibility and transaction guards. Camera scanning on physical mobile devices requires operator acceptance on the target hardware; manual entry remains available as fallback.
 
-Use **Products** for **Move to Freeze Dryer**, tray retirement and **Package Freeze Dried**. **Start Extraction** accepts an eligible active freezer tray with positive available weight and records measured material, solvent type/volume/proof and notes into an identified extraction Lot. It queues the extraction label through the database. This baseline starts an in-process batch; it does not supply extraction completion, forecasting or commercial extract packaging. [Inventory](inventory.md) covers downstream package and reconciliation work.
+Use **Products** for **Move to Freeze Dryer**, **Retire / Spoil / Compost** ([Inventory](inventory.md#retire-products)) and **Package Freeze Dried**. **Start Extraction** accepts an eligible active freezer tray with positive available weight and records measured material, solvent type/volume/proof and notes into an identified extraction Lot. It queues the extraction label through the database. This baseline starts an in-process batch; it does not supply extraction completion, forecasting or commercial extract packaging. [Inventory](inventory.md) covers downstream package and reconciliation work.

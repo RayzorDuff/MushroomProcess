@@ -126,6 +126,7 @@ Files in `migrations/`. The registry lists the current batch.
 - [116_lc_package_to_order.sql](migrations/116_lc_package_to_order.sql)
 - [117_mapping_stabilization.sql](migrations/117_mapping_stabilization.sql)
 - [118_capture_processors.sql](migrations/118_capture_processors.sql)
+- [119_inventory_transitions.sql](migrations/119_inventory_transitions.sql)
 
 ## Archived transition 1.3.0 (from 1.2.0)
 

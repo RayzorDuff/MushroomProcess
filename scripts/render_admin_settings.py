@@ -1,4 +1,4 @@
-"""Render the Administration -> Settings page into the canonical Appsmith export (#91)."""
+"""Render the Administration -> Settings page into the canonical Appsmith export (#91, #210)."""
 import argparse
 import copy
 import json
@@ -20,6 +20,7 @@ PAGE_NAME = 'Settings'
 PAGE_SLUG = 'settings'
 DATASOURCE_NAME = 'mushroomprocess-postgres'
 COLLECTION_NAME = 'AdminSettings'
+POLICY_COLLECTION = 'LocationPolicies'
 PAGE_STATES = ('unpublishedPage', 'publishedPage')
 
 OPERATOR_EXPR = "CAST({{ String(appsmith.user.email || appsmith.user.name || '').trim().toLowerCase() }} AS text)"
@@ -45,6 +46,29 @@ HISTORY_COLUMNS = {
     'changed_by': 'Changed by',
     'change_reason_display': 'Reason',
     'setting_version': 'Ver',
+}
+
+
+POLICY_COLUMNS = {
+    'location_name': 'Location',
+    'expected_status': 'Expected state',
+    'status_display': 'Status',
+    'notes': 'Notes',
+    'updated_at_display': 'Last changed',
+    'updated_by': 'Changed by',
+    'version': 'Ver',
+    'location_id': 'ID',
+}
+
+POLICY_HISTORY_COLUMNS = {
+    'changed_at_display': 'Changed at',
+    'location_name': 'Location',
+    'action': 'Action',
+    'old_display': 'Before',
+    'new_display': 'After',
+    'changed_by': 'Changed by',
+    'change_reason': 'Reason',
+    'policy_version': 'Ver',
 }
 
 
@@ -74,6 +98,21 @@ def ensure_queries(app):
             'qSettingsAction',
             "SELECT public.mp_settings_admin_action("
             "CAST({{ this.params.payload }} AS jsonb) || "
+            f"jsonb_build_object('operator', {OPERATOR_EXPR})) AS result;",
+        ),
+        (
+            'qLocationPolicies',
+            'SELECT public.mp_reconciliation_location_state_list(true, true) AS result;',
+        ),
+        (
+            'qLocationPolicyHistory',
+            'SELECT public.mp_reconciliation_location_state_history('
+            'CAST({{ this.params.location_id ?? null }} AS bigint), 100) AS result;',
+        ),
+        (
+            'qLocationPolicyAction',
+            'SELECT public.mp_reconciliation_location_state_admin_action('
+            'CAST({{ this.params.payload }} AS jsonb) || '
             f"jsonb_build_object('operator', {OPERATOR_EXPR})) AS result;",
         ),
     ]
@@ -384,6 +423,8 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         widgets.append(tbl_history)
         row += 25
 
+        row = location_policy_widgets(widgets, mk, bind_js, row)
+
         def spacer(name, top):
             widget = mk('text', name, top, 1, 0, 64, text='')
             widget['rootedopsSpacer'] = True
@@ -398,11 +439,69 @@ def build_widgets(app, page_obj, prep_root, nav_widget):
         configure_page_load(app, layout, state, PAGE_NAME, 'AdminSettings.init', 'qSettingsList')
 
 
+def location_policy_widgets(widgets, mk, bind_js, row):
+    """Expected lot state by location: table, audited editor and history (#210)."""
+    def add(widget, **bindings):
+        for key, expression in bindings.items():
+            trigger = key.startswith('on')
+            bind_js(widget, key, f'{POLICY_COLLECTION}.{expression}',
+                    'dynamicTriggerPathList' if trigger else 'dynamicBindingPathList')
+        widgets.append(widget)
+        return widget
+
+    plain_table = dict(multiRowSelection=False, isVisibleDownload=False, isVisibleFilters=False)
+    add(mk('text', 'txtPolicyHeading', row, 6, 0, 64, overflow='SCROLL'), text='heading()')
+    row += 7
+    table = mk('table', 'tblLocationPolicies', row, 28, 0, 64, primaryColumnId='location_id',
+               isVisibleSearch=False, defaultSelectedRowIndex=0, **plain_table)
+    add(table, tableData='rows()', defaultSelectedRowIndex='selectedRowIndex()', onRowSelected='select()')
+    tables(table, POLICY_COLUMNS, hidden=('location_id',))
+    table['columnWidthMap'] = {'location_name': 220, 'expected_status': 140, 'status_display': 190, 'notes': 280,
+                               'updated_at_display': 140, 'updated_by': 190, 'version': 60}
+    row += 29
+    add(mk('text', 'txtPolicySelected', row, 4, 0, 64, overflow='SCROLL'), text='selectedText()')
+    row += 5
+    add(mk('select', 'selPolicyState', row, 7, 0, 24, label='Expected state', labelText='Expected state',
+           optionLabel='label', optionValue='value'),
+        sourceData='stateOptions()', defaultOptionValue='draft().state', isDisabled='editIssue() !== ""',
+        onOptionChange='edit("state")')
+    add(mk('checkbox', 'chkPolicyEnabled', row, 7, 25, 40, label='Enabled'),
+        defaultCheckedState='draft().enabled', isDisabled='editIssue() !== ""', onCheckChange='edit("enabled")')
+    row += 8
+    add(mk('input', 'inpPolicyNotes', row, 7, 0, 32, label='Notes', labelText='Notes', inputType='TEXT', onSubmit=''),
+        defaultText='draft().notes', isDisabled='editIssue() !== ""', onTextChanged='edit("notes")')
+    add(mk('input', 'inpPolicyReason', row, 7, 33, 64, label='Change reason (saved to audit history)',
+           labelText='Change reason (saved to audit history)', inputType='TEXT', onSubmit=''),
+        defaultText='draft().reason', isDisabled='editIssue() !== ""', onTextChanged='edit("reason")')
+    row += 8
+    add(mk('button', 'btnPolicySave', row, 5, 0, 18, text='Save Mapping'),
+        isDisabled='saveIssue() !== ""', tooltip='saveIssue()', onClick='save()')
+    add(mk('button', 'btnPolicyRemove', row, 5, 19, 37, text='Remove Mapping', buttonVariant='SECONDARY'),
+        isDisabled='removeIssue() !== ""', tooltip='removeIssue()', onClick='remove()')
+    add(mk('checkbox', 'chkPolicyRemove', row, 5, 38, 64, label='Confirm removal'),
+        defaultCheckedState='draft().confirmRemove', isDisabled='editIssue() !== ""', onCheckChange='edit("remove")')
+    row += 6
+    add(mk('text', 'txtPolicyStatus', row, 5, 0, 64, overflow='SCROLL'), text='statusText()')
+    row += 6
+    widgets.append(mk('text', 'txtPolicyHistoryHeading', row, 4, 0, 44, text='Location mapping history'))
+    add(mk('checkbox', 'chkPolicyHistoryAll', row, 4, 45, 64, label='All locations', defaultCheckedState=False),
+        onCheckChange='toggleHistory()')
+    row += 5
+    history = mk('table', 'tblLocationPolicyHistory', row, 24, 0, 64, primaryColumnId='history_id',
+                 isVisibleSearch=False, defaultSelectedRowIndex=-1, **plain_table)
+    add(history, tableData='historyRows()')
+    tables(history, POLICY_HISTORY_COLUMNS)
+    history['columnWidthMap'] = {'changed_at_display': 150, 'location_name': 200, 'action': 95, 'old_display': 170,
+                                 'new_display': 170, 'changed_by': 190, 'change_reason': 260, 'policy_version': 60}
+    return row + 25
+
+
 def render_admin_settings(original):
     app = copy.deepcopy(original)
     page_obj = ensure_page_shell(app)
     ensure_queries(app)
     update_collection(app, PAGE_NAME, COLLECTION_NAME, 'admin_settings.js')
+    update_collection(app, PAGE_NAME, POLICY_COLLECTION, 'location_state_policies.js')
     pages = {p['unpublishedPage']['name']: p for p in app['pageList']}
     prep_root = pages['Shipment Preparation']['unpublishedPage']['layouts'][0]['dsl']
     nav_widget = named(pages['Fulfillment']['unpublishedPage']['layouts'][0]['dsl']['children'], 'navMainNavigation')

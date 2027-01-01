@@ -1249,6 +1249,20 @@
       "release": "1.6.0"
     },
     {
+      "id": "119_inventory_transitions",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/119_inventory_transitions.sql",
+      "sha256": "4b050c24ea02194624323e06dde57261cbb956bfd7b8043766ce73e8baee8b1e",
+      "released": false,
+      "requires": [
+        "060_fulfillment_allocation",
+        "095_heat_treatment",
+        "110_lifecycle_state_reconciliation",
+        "116_lc_package_to_order"
+      ],
+      "release": "1.6.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",

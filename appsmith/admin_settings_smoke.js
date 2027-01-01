@@ -13,7 +13,7 @@ const source = fs.readFileSync(path.join(ROOT, 'appsmith/admin_settings.js'), 'u
 function makeHarness({ canWrite = true, operator = 'admin@example.test', settings = null, onAction = null } = {}) {
   const store = {};
   const alerts = [];
-  const calls = { list: [], history: [], action: [] };
+  const calls = { list: [], history: [], action: [], policies: [] };
   let currentSettings = settings || [
     {
       setting_key: 'system.cultivation_operating_timezone',
@@ -289,6 +289,7 @@ function makeHarness({ canWrite = true, operator = 'admin@example.test', setting
         throw new Error('Unsupported action');
       },
     },
+    LocationPolicies: { init: async () => { calls.policies.push('init'); }, refresh: async () => { calls.policies.push('refresh'); } },
     ...widgets,
   };
 
@@ -302,6 +303,7 @@ async function run() {
   const h = makeHarness({ canWrite: true });
   await h.AdminSettings.init();
   assert.strictEqual(h.AdminSettings.canWrite(), true);
+  assert.deepStrictEqual(h.calls.policies, ['init', 'refresh']);  // the page loads the location policies too (#210)
   assert.strictEqual(h.AdminSettings.filteredSettings().length, 8);
 
   // Read-only setting blocks edit/save/reset even for authorized admin.
