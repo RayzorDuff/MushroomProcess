@@ -421,6 +421,26 @@ create a standalone product. Use it with the matching RootedOps release. Steps, 
 
 To roll back, restore the previous export and RootedOps revision. Keep the migration; older code ignores what it adds.
 
+### Production lineage graph (120)
+
+`120_reporting_lineage_graph.sql` requires 037, 043 and 108. It is read-only and additive: it adds the
+`v_reporting_lineage_nodes` and `v_reporting_lineage_edges` reporting views, the
+`mp_reporting_lineage_graph(...)` traversal and three `reporting.lineage_graph_*` settings. No existing view,
+function or row changes, and Lifecycle Trace, the adjacent lineage table and Cohort analytics are untouched.
+
+It needs no Appsmith export and no workflow: the current Reporting page does not call it yet. Install it on its
+own, then confirm the state query reports `applied`:
+
+```bash
+psql -X -At -f schema/pgsql/operations/upgrade_checks/120_reporting_lineage_graph.sql
+```
+
+The three settings are traversal ceilings an administrator can lower: maximum depth (4), maximum nodes in one
+response (200) and children expanded per node (25). A caller may ask for less, never more. Changing them affects
+later requests only; nothing is stored per graph.
+
+To roll back, drop the two views, the two functions and the three settings rows; nothing else refers to them.
+
 #### Check a variation that reported drift after activation
 
 Before this release the stock publisher hashed the family page when it checked a variation, so every verified
