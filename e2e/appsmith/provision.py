@@ -96,6 +96,16 @@ def postgres(args, user, password):
                                'username': user, 'password': password, 'databaseName': args.database}}
 
 
+def import_export(client, workspace, export, application=None):
+    """Import into the workspace as a new application, or over the existing `application`."""
+    boundary = 'e2e' + secrets.token_hex(16)
+    content = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{export.name}"\r\n'
+               'Content-Type: application/json\r\n\r\n').encode() + export.read_bytes() + f'\r\n--{boundary}--\r\n'.encode()
+    target = f'?applicationId={application}' if application else ''
+    return client.call('POST', f'/api/v1/applications/import/{workspace}{target}', data=content,
+                       content_type=f'multipart/form-data; boundary={boundary}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--origin', required=True)
@@ -121,12 +131,7 @@ def main():
                        'E2E Admin')
     workspace = admin.call('POST', '/api/v1/workspaces', body={'name': f'e2e-{args.database}'})['id']
 
-    boundary = 'e2e' + secrets.token_hex(16)
-    content = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{args.export.name}"\r\n'
-               'Content-Type: application/json\r\n\r\n').encode() + args.export.read_bytes() + f'\r\n--{boundary}--\r\n'.encode()
-    imported = admin.call('POST', f'/api/v1/applications/import/{workspace}', data=content,
-                          content_type=f'multipart/form-data; boundary={boundary}')
-    application = imported['application']['id']
+    application = import_export(admin, workspace, args.export)['application']['id']
 
     found = {d['name']: d for d in admin.call('GET', f'/api/v1/datasources?workspaceId={workspace}')}
     owner = (os.environ['PGUSER'], os.environ['PGPASSWORD'])

@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Rehearse repeated imports into an existing application in the browser job (#159): identities, definitions, bindings, stored credentials and access are kept, and rollback works. Importing over an existing application reaches users before Deploy; the maintenance guide now says so. `make validate` refuses new objects that share a `gitSyncId`.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
