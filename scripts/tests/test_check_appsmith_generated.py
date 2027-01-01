@@ -69,6 +69,17 @@ class RepeatImportTests(unittest.TestCase):
             'actions': {'Lots/qNew': [None, '3'], 'Lots/qOne': ['1', '9'], 'Lots/qTwo': ['2', None]},
             'access': {'outsider': [False, True]}})
 
+    def test_the_candidate_changes_exactly_the_named_objects(self):
+        before = json.loads(gate.EXPORT.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            path, intended = reimport.changed_copy(gate.EXPORT, tmp, 'Lots', 'qProductLocations')
+            after = json.loads(path.read_text())
+        self.assertIn('query Lots/qProductLocations', intended)
+        self.assertEqual(len(intended), 2)
+        for kind in ('actionList', 'actionCollectionList'):
+            self.assertEqual(sum(a != b for a, b in zip(before[kind], after[kind])), 1, kind)
+        self.assertEqual(before['pageList'], after['pageList'])
+
     def test_the_probe_accepts_only_a_plain_select(self):
         def plain(body):
             return bool(reimport.PLAIN_SELECT.match(body)) and not reimport.CALL.search(body)
