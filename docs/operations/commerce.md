@@ -970,6 +970,10 @@ the content as equal when the text, links, images and formatting are the same.
 ##### Tax classification
 
 The list comes from ERPNext and includes classifications added there later. **Refresh Lists** loads it again, together with the ERPNext Item Groups and the WooCommerce categories.
+The page shows the stored lists at once and asks the **RootedOps - Catalog Lookup** n8n workflow to read the new ones.
+It then reports each list as read, unchanged, busy or failed, and keeps the stored list after a failure. If the
+workflow is not available, the request stays queued for the next scheduled run. Opening a list that was never read
+does the same. The page sends no search text, address or identity to n8n.
 The text below shows what ERPNext returned: the classification, its effective date and reviewer.
 *Not classified*, *not read yet* and *ERPNext not available* are different states. The page never
 chooses a classification itself.

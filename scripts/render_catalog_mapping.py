@@ -14,6 +14,8 @@ from render_shipment_operations import (anchor_hidden_bands, bind, clone, config
 PAGE_NAME = 'Inventory - Commerce Mapping'
 PAGE_SLUG = 'inventory-commerce-mapping'
 DATASOURCE_NAME = 'mushroomprocess-catalog'
+LOOKUP_DATASOURCE = 'mushroomprocess-catalog-lookup'
+LOOKUP_ACTION = 'apiCatalogLookup'
 COLLECTION_NAME = 'CatalogMapping'
 FAMILY_COLLECTION_NAME = 'ProductFamilies'
 PAGE_STATES = ('unpublishedPage', 'publishedPage')
@@ -173,6 +175,29 @@ def ensure_queries(app):
             action = copy.deepcopy(template)
             app['actionList'].append(action)
         configure_catalog_query(action, name, body, auto_load=auto_load)
+
+
+def ensure_lookup(app):
+    """The n8n webhook that runs a queued list refresh now (#217). It takes no parameters."""
+    if not any(ds['name'] == LOOKUP_DATASOURCE for ds in app['datasourceList']):
+        ds = copy.deepcopy(next(d for d in app['datasourceList'] if d['name'] == 'mushroomprocess-commerce-n8n'))
+        ds.update(name=LOOKUP_DATASOURCE, gitSyncId=git_sync_id('datasource', LOOKUP_DATASOURCE))
+        ds['datasourceConfiguration']['url'] = f'https://{LOOKUP_DATASOURCE}.invalid/webhook'
+        app['datasourceList'].append(ds)
+    identity = f'{PAGE_NAME}_{LOOKUP_ACTION}'
+    action = next((a for a in app['actionList'] if a['id'] == identity), None)
+    if action is None:
+        action = copy.deepcopy(next(a for a in app['actionList'] if a['id'] == 'Fulfillment_apiWooOrders'))
+        app['actionList'].append(action)
+    action.update(id=identity, gitSyncId=git_sync_id('action', identity))
+    for state in ('unpublishedAction', 'publishedAction'):
+        definition = action[state]
+        definition.update(name=LOOKUP_ACTION, fullyQualifiedName=LOOKUP_ACTION, pageId=PAGE_NAME, runBehaviour='MANUAL',
+                          userSetOnLoad=False, confirmBeforeExecute=False, dynamicBindingPathList=[], jsonPathKeys=[])
+        definition.pop('createdAt', None)
+        definition['datasource'].update(id=LOOKUP_DATASOURCE, name=LOOKUP_DATASOURCE)
+        definition['actionConfiguration'].update(path='/rootedops/catalog/lookup', httpMethod='POST', body='{}',
+                                                 headers=[], queryParameters=[], timeoutInMillisecond=60000)
 
 
 def ensure_page_shell(app):
@@ -977,6 +1002,7 @@ def render_catalog_mapping(original):
     ensure_datasource(app)
     page_obj = ensure_page_shell(app)
     ensure_queries(app)
+    ensure_lookup(app)
     update_collection(app, PAGE_NAME, COLLECTION_NAME, 'catalog_mapping.js')
     update_collection(app, PAGE_NAME, FAMILY_COLLECTION_NAME, 'product_families.js')
     pages = {p['unpublishedPage']['name']: p for p in app['pageList']}

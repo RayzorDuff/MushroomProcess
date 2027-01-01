@@ -594,6 +594,19 @@ deactivate the workflow. Keep the migration and its documents.
 when the delivery is recorded. No page uses it yet, so nothing changes for operators. Existing shipping roles receive
 `mp_delivery_photo` from the migration. Photos are part of every database backup, which grows by their size.
 
+### On-demand list refresh (no migration)
+
+The export binds a new REST datasource, `mushroomprocess-catalog-lookup`. Before you publish it:
+
+1. Import and publish **RootedOps - Catalog Lookup** with its own Header Auth credential, as described in the RootedOps
+   commerce guide.
+2. Import the Appsmith export and set the datasource to this environment's n8n origin and webhook prefix, with the same
+   header. Do not reuse a credential of another workflow.
+3. Open **Inventory & Commerce Mapping** and choose **Refresh Lists**. The message names each list.
+
+Without step 1, set the datasource but leave the workflow unpublished: the page then uses the scheduled refresh.
+To roll back, unpublish the workflow.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
