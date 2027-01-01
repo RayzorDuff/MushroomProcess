@@ -1351,6 +1351,18 @@
       "release": "1.6.0"
     },
     {
+      "id": "128_qr_scan_analytics",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/128_qr_scan_analytics.sql",
+      "sha256": "92d374e6e8efde1560b67a2637577395c32898bbb1458ca7e99dcbc9148f01a0",
+      "released": false,
+      "requires": [
+        "030_qr_scan_log",
+        "108_application_settings"
+      ],
+      "release": "1.6.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",

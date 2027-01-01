@@ -134,6 +134,7 @@ Files in `migrations/`. The registry lists the current batch.
 - [125_material_transformations.sql](migrations/125_material_transformations.sql)
 - [126_packing_slips.sql](migrations/126_packing_slips.sql)
 - [127_delivery_photos.sql](migrations/127_delivery_photos.sql)
+- [128_qr_scan_analytics.sql](migrations/128_qr_scan_analytics.sql)
 
 ## Archived transition 1.3.0 (from 1.2.0)
 

@@ -607,6 +607,35 @@ The export binds a new REST datasource, `mushroomprocess-catalog-lookup`. Before
 Without step 1, set the datasource but leave the workflow unpublished: the page then uses the scheduled refresh.
 To roll back, unpublish the workflow.
 
+### QR usage analytics and retention (128)
+
+`128_qr_scan_analytics.sql` requires 030 and 108. It is additive: it adds the minimized `v_qr_scan_analytics`
+projection, the `mp_qr_analytics_*` report functions, the `mp_qr_log_apply_retention(...)` operator action with its
+append-only `qr_scan_log_retention_runs` record, and four `qr_analytics.*` settings. The resolver, the
+`qr_scan_log` table and `mp_qr_log_scan(...)` are unchanged, so no n8n workflow or Appsmith export changes with it.
+
+Install it on its own, then confirm the state query reports `applied`:
+
+```bash
+psql -X -At -f schema/pgsql/operations/upgrade_checks/128_qr_scan_analytics.sql
+```
+
+**Decide the retention policy before running retention.** The defaults keep the raw visitor IP, forwarded-for
+chain, coordinates, postal code, request ray, user agent, referrer, accepted language and raw query for 30 days
+and keep the redacted scan record indefinitely. Nothing is removed until an operator runs retention, and the
+default run is a dry run that only reports what it would do:
+
+```bash
+psql -X -At -c "SELECT jsonb_pretty(public.mp_qr_log_apply_retention('you@example.org'))"
+```
+
+Pass `false` as the second argument to apply it. The operator needs the `settings.write` administrator boundary,
+and every run, dry or not, is recorded. To run it on a schedule, call it from the existing n8n scheduling rather
+than adding a new timer.
+
+To roll back, drop the view, the five functions, the table and the four settings rows. Retention that has already
+been applied cannot be undone: restore from backup if the policy was wrong.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
