@@ -219,6 +219,7 @@ def main():
         # A hypothetical next release: the finished batch is archived and runs from there.
         rotated = work / 'rotated'
         run('git', 'clone', '-q', ROOT, rotated)
+        run('git', '-C', rotated, 'tag', '-f', f'v{target}')  # Publish the whole batch, in this clone only.
         run(sys.executable, rotated / 'scripts/migration_manifest.py', '--root', rotated, 'rotate', '--next', '1.9.0')
         run('git', '-C', rotated, 'add', '-A')
         run('git', '-C', rotated, '-c', 'user.name=ci', '-c', 'user.email=ci@localhost', 'commit', '-qm', 'rotate')
