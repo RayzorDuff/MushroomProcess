@@ -7,3 +7,5 @@ The aggregate `000_run_component_smoke_tests.sql` requires explicit `-v allow_sc
 The [native PostgreSQL CI workflow](../../../.github/workflows/commerce-postgres.yml) is the executable clean-rebuild/synthetic-seed, regression and concurrency recipe. `commerce_ci_seed.sql` refuses anything except an empty disposable commerce_test database; it is not a production or browser-fixture installer. The standalone Ecwid job deliberately tests its restricted prerequisite path separately from the full Woo schema.
 
 Exact-named tests cover lifecycle/labels/components, Product return, reconciliation, reporting, admission, shared stock, cash, Product IDs and Woo assignment. UI state, browser/camera, OS spooler and provider acceptance require their own scoped checks. Historical issue coverage tables remain in the source archive and must not override implemented later behavior.
+
+`catalog_review.py` checks the read-only listing review on a synthetic catalog from before lifecycle rows. It rolls back.

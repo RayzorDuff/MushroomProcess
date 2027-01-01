@@ -339,6 +339,21 @@ else
   echo "  ROLE_VERIFICATION_OK"
 fi
 
+# Listings that sell without a lifecycle row predate migration 074. A schema upgrade
+# never activates them, so name them here instead of leaving the upgrade looking complete (#179).
+if (( DRY_RUN || VERIFY_ONLY )); then
+  review="$SCHEMA_DIR/operations/catalog_review.sql"
+  if [[ -f "$review" ]]; then
+    reviewed_file "$review"
+    if counts="$(psql_file "$review" -qAt 2>/dev/null | sed '/^BEGIN$/d; /^SET$/d; /^ROLLBACK$/d' |
+        python3 -c 'import json,sys; s=json.load(sys.stdin)["summary"]; print("listings=%d selling_without_lifecycle_row=%d" % (s["listings"], s["selling_without_lifecycle_row"]))' 2>/dev/null)"; then
+      echo "  CATALOG_REVIEW: $counts (details: schema/pgsql/operations/catalog_review.sql)"
+    else
+      echo "  CATALOG_REVIEW: not available on this database (needs migration 074); run it after the upgrade"
+    fi
+  fi
+fi
+
 if (( DRY_RUN )); then
   echo "DEPLOY_LATEST_MIGRATIONS_PLAN_OK: pending_first=$pending_count (no database writes)"
   exit 0

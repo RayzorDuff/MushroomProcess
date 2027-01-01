@@ -49,7 +49,9 @@ elif '-qAt' in args and 'BEGIN' not in (first := sys.stdin.readline()):
     sys.stdin.read()
 else:
     sql = locals().get('first', '') + sys.stdin.read()
-    if 'UNION ALL SELECT' in sql and 'ORDER BY 1;' in sql:
+    if 'catalog review fixture' in sql:
+        print(os.environ.get('REVIEW', 'ERROR: no such table'))
+    elif 'UNION ALL SELECT' in sql and 'ORDER BY 1;' in sql:
         print('BEGIN\ncolumn public.lots.gone\nROLLBACK')
     elif 'BEGIN READ ONLY;' in sql:
         name = re.search(r'probe (\w+)', sql).group(1)
@@ -147,6 +149,22 @@ else:
         self.assertEqual(ans.returncode, 0, ans.stderr)
         self.assertIn('applied=0 already_applied=4', ans.stdout)
         self.assertEqual((self.root/'writes').read_text().splitlines(), expected)
+
+    def test_plan_and_verify_name_listings_without_lifecycle_rows(self):
+        self.assertNotIn('CATALOG_REVIEW', self.invoke('--dry-run').stdout)
+        self.put('schema/pgsql/operations/catalog_review.sql', 'BEGIN READ ONLY; -- catalog review fixture\n')
+        self.commit()
+        report = json.dumps({'summary': {'listings': 30, 'selling_without_lifecycle_row': 24}}, indent=4)
+        ans = self.invoke('--dry-run', REVIEW=report)
+        self.assertEqual(ans.returncode, 0, ans.stderr)
+        self.assertIn('CATALOG_REVIEW: listings=30 selling_without_lifecycle_row=24', ans.stdout)
+        # Older schemas cannot answer; the plan still succeeds and says so.
+        ans = self.invoke('--dry-run')
+        self.assertEqual(ans.returncode, 0, ans.stderr)
+        self.assertIn('CATALOG_REVIEW: not available', ans.stdout)
+        self.assertFalse((self.root/'writes').exists())
+        self.assertNotIn('CATALOG_REVIEW', self.invoke(REVIEW=report).stdout)
+        self.assertIn('CATALOG_REVIEW: listings=30', self.invoke('--verify', REVIEW=report).stdout)
 
     def refused(self, message, *args, **extra):
         ans = self.invoke(*args, **extra)
