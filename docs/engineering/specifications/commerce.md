@@ -8,6 +8,10 @@ Admission serializes under the shared transaction advisory lock. Reservations co
 
 Payment verification is a distinct role from order receipt and operational fulfillment. Verified capture, unrefunded state and reviewed ERP document links establish confirmation where required. Names/status alone do not prove accounting. Separate cash receipt UUIDs record explicit full tender and immutable commercial snapshots, with accounting acknowledgment only after ERP commits. Packing is not receipt; cash is not Clover capture; bank deposits are not another sale. Invoker helpers revoke PUBLIC execution; install reviewed minimal rights for actual roles rather than public endpoints or guessed grants.
 
+Card processors (118): Clover is always accepted. Any other processor needs a reviewed row in `mp_commerce_capture_accounts` with its environment and merchant account; one account per processor can be enabled. `mp_commerce_capture_processors()` returns the accepted names, and RootedOps reads it before it admits such an order. `mp_commerce_match_payment` applies the same checks to every processor, and for a processor other than Clover the evidence must also name a listed account. A disabled account takes no new orders but still matches payments of orders already admitted.
+
+An admitted order keeps its tender. A snapshot that changes `payment_processor` from cash or from a card processor is refused with nothing changed, whatever the order status; only an order without a tender (`manual_unpaid`) may still take one. Cash and a card payment cannot both be recorded for one order. These rules are triggers on the order, match and receipt tables, so they cover every writer.
+
 ## Shared stock and publication
 
 ERPNext owns commercial Item/price/content. MP owns unit eligibility, packages and lineage. Human-reviewed `erp_item_code` and SKU/variant mappings are required; one MP Item is insufficient to infer every commercial variant. Storefront stock must not be copied back into physical inventory.
