@@ -7,6 +7,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 - Rotate the published 1.5.0 migration batch into `schema/pgsql/migrations/archive/v1.5.0/` and open the 1.6.0 transition (#186). The SQL is unchanged and is exactly what tag v1.5.0 contains.
 
 - Migration allocation sees other open branches (#186): `migration_manifest.py survey` fails when two unmerged branches claim one number, and `next-id --refs` skips claimed numbers. Rotation now archives only what the release tag contains; a migration merged after the tag moves to the next release instead of being recorded as already published.
+- Qualify in-place Appsmith Git connection in isolation (#219): identities are preserved; Pull publishes immediately; six actions sharing one sync ID lose `qPackageLots` on Pull and must be fixed before connecting an installed application. No repository created, nothing deployed.
 
 ## [1.5.0] - 2026-12-28
 

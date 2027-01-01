@@ -10,6 +10,7 @@
 #   E2E_APP_ROOT       checkout of the application under test
 #   E2E_EXPORT         its Appsmith export, relative to E2E_APP_ROOT
 #   E2E_DB_BUILD       command that builds the empty database named by PGDATABASE; replaces the steps below
+#   E2E_AFTER          command run after the journeys (E2E_ORIGIN, E2E_STATE, E2E_OUT); first database only
 #   E2E_EXTRA_FILES    files copied next to the extra journeys file (/private in the browser container)
 #   E2E_DATASOURCES, E2E_RESTRICTED_DATASOURCES, E2E_USERS, E2E_INVITED   see provision.py
 set -euo pipefail
@@ -95,6 +96,10 @@ for database in ${E2E_DATABASES:?}; do
   fi
   if [[ -n "${E2E_BEFORE:-}" ]]; then PGDATABASE="$database" bash -c "$E2E_BEFORE"; fi
   accept "$database" "${journeys[@]}"
+  # A further step against the imported, published application (first database only).
+  if [[ -n "${E2E_AFTER:-}" && "$database" == "$first" ]]; then
+    E2E_ORIGIN="$origin" E2E_STATE="$private/state.json" E2E_OUT="$out" bash -c "$E2E_AFTER" || failed=1
+  fi
 done
 
 if [[ "${E2E_RESTORE:-}" == 1 ]]; then

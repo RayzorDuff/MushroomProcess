@@ -11,9 +11,28 @@ Follow SignatureGate's arrangement:
 | UI source (pages, actions, JS objects, widgets, identities) | `MushroomProcess-Appsmith` | Appsmith's native Git layout |
 | Domain SQL, n8n contracts, datasource manifest | MushroomProcess | unchanged |
 | Installation, recovery and CI artifact | MushroomProcess | `appsmith/MushroomProcess.json`, generated from two exact commits, with provenance |
-| Routine update | existing application | Git Pull, preview, Deploy |
+| Routine update | existing application | Git Pull (publishes immediately) after isolated review |
 
 The packaged JSON stops being edited. It is never the routine publication route.
+
+## Isolated qualification results
+
+Disposable Appsmith CE 2.4.2 with the committed export and a throwaway SSH Git server (`e2e/appsmith/git_connect.py`; run by the RootedOps workflow `appsmith-git-qualification.yml`). Nothing here describes the installed application, which stage 1 must record.
+
+| Question | Result |
+| --- | --- |
+| Connect the existing application in place | Application, page, action and JS object IDs, slugs, datasource bindings, access and permissions unchanged |
+| Links | Slug links keep their query (for example `?lot=`); Appsmith adds `branch=`. The `/applications/{id}/pages/{id}` form drops the query both before and after connecting |
+| Pull | **Publishes immediately.** There is no preview before users see the change |
+| Repository content | No datasource password |
+| Committed export | **Loses `Lots/qPackageLots` on Pull.** It shares one `gitSyncId` with five other actions; with unique IDs nothing is lost |
+| SSH | Appsmith CE accepts any server host key |
+
+Consequences:
+
+- Give every object a unique `gitSyncId`, in the export, its renderers and **the installed application**, and verify that before connecting production. Changing the export alone does not change the installed application's IDs.
+- Treat Pull as publication: review in an isolated instance, and pull only in an approved window.
+- Appsmith pushes back to the repository after Pull, so the production connection needs write access.
 
 ## Where this differs from SignatureGate
 
