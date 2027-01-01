@@ -64,8 +64,20 @@ BEGIN
   IF (SELECT implementation_status FROM public.application_settings WHERE setting_key = 'system.cultivation_operating_timezone') <> 'implemented' THEN
     RAISE EXCEPTION 'system.cultivation_operating_timezone must be marked implemented';
   END IF;
-  IF (SELECT count(*) FROM public.application_settings WHERE setting_group IN ('Forecasting', 'QR Context', 'Commerce', 'Payments', 'Printing') AND implementation_status <> 'prospective') <> 0 THEN
+  -- Migration 121 (#90) implements the Forecasting group and re-registers those
+  -- keys as implemented; every other group seeded here stays prospective until
+  -- its own feature lands.
+  IF (SELECT count(*) FROM public.application_settings
+      WHERE setting_group IN ('QR Context', 'Commerce', 'Payments', 'Printing')
+        AND implementation_status <> 'prospective') <> 0 THEN
     RAISE EXCEPTION 'Prospective settings must be explicitly marked prospective';
+  END IF;
+  IF (SELECT count(*) FROM public.application_settings
+      WHERE setting_group = 'Forecasting'
+        AND implementation_status <> CASE
+              WHEN to_regprocedure('public.mp_forecast_duration(bigint,text,timestamp without time zone)') IS NULL
+              THEN 'prospective' ELSE 'implemented' END) <> 0 THEN
+    RAISE EXCEPTION 'Forecasting settings must follow whether migration 121 is installed';
   END IF;
 
   -- 2. Typed getters for existing settings and safe fallback for missing optional settings.
