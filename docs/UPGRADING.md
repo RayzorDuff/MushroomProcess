@@ -433,6 +433,20 @@ export nothing changes; with the new export on an older database only the option
 
 To roll back, restore the previous export and keep the migration and its stock history.
 
+### Packing slips (125)
+
+`125_packing_slips.sql` requires 066 and 114. It adds four tables, their functions and one trigger on `mp_commerce_orders` that asks
+for a slip when an order becomes ready. Nothing is asked for or printed until an owner runs the set-up, so installing it is
+quiet, and orders that were ready before are never printed automatically.
+
+1. Apply the migration, then run `operations/066_shipping_provision.sql` or `066_shipping_grants.sql` if the restricted roles do
+   not exist yet. Existing shipping roles receive the new functions from the migration.
+2. Import the matching Appsmith export. An older database only makes the new Packing slips section report an error.
+3. Follow [Packing slips](operations/commerce.md#packing-slips) for the workflow, the print computer and the set-up call.
+
+To stop automatic copies, run the set-up again with `"automatic": false`. To roll back, also restore the previous export and
+deactivate the workflow. Keep the migration and its documents.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

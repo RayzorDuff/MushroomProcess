@@ -1057,6 +1057,33 @@
         "userPermissions": [],
         "variables": []
       }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "7952325d5f9d03e127c4fb52_22b308d3-4b85-5d46-a953-96768a76ec32",
+      "id": "Fulfillment_PackingSlips",
+      "publishedCollection": {
+        "actions": [],
+        "archivedActions": [],
+        "body": "// Packing slips on Product Fulfillment (#181, migration 125). Nothing here changes the order or its stock.\nexport default {\n  order() {\n    return WooFulfillment.order();\n  },\n  // The last answer, and only while its order is still the selected one.\n  data() {\n    const saved = appsmith.store.packing_slips;\n    return saved?.order && saved.order === String(this.order().order_id || '') ? saved.data : {};\n  },\n  busy() {\n    return !!appsmith.store.packing_slips_busy;\n  },\n  targets() {\n    return [{value: 'order', label: 'Whole order'}].concat((this.data().boxes || []).map(box => ({value: box.id, label: 'Package ' + box.reference})));\n  },\n  name(slip) {\n    return (slip.box_id ? 'Package ' + slip.box : 'Whole order') + ' · revision ' + slip.revision;\n  },\n  slips() {\n    const newest = {};\n    return (this.data().slips || []).map(slip => {\n      const key = slip.box_id || 'order';\n      const current = !newest[key];\n      newest[key] = true;\n      return {value: slip.id, label: this.name(slip) + (current ? ' (current)' : '')};\n    });\n  },\n  lastPrint() {\n    return (this.data().jobs || []).find(job => job.slip_id === selSlip.selectedOptionValue) || {};\n  },\n  summary() {\n    if (!this.order().order_id) return 'Select an order to see its packing slips.';\n    const data = this.data();\n    if (!data.slips) return 'Use Show packing slips to see the documents of this order.';\n    const waiting = data.request\n      ? data.request.stopped ? 'The order facts could not be read. ' + (data.request.error || '') + ' Use Prepare to try again.'\n        : 'Waiting for the order facts from the store. This normally takes a minute; then use Show packing slips.' + (data.request.error ? ' Last try: ' + data.request.error + '.' : '')\n      : '';\n    const states = {queued: 'waiting for the printer', printing: 'sent to the printer service, no answer yet', submitted: 'accepted by the printer; confirm the paper copy',\n      failed: 'failed', confirmed: 'paper copy confirmed', void: 'not printed'};\n    const slips = data.slips || [];\n    const jobs = (data.jobs || []).slice(0, 3).map(job => 'Print ' + job.id + ' (' + (job.automatic ? 'automatic' : job.by) + ', ' +\n      this.name(slips.find(slip => slip.id === job.slip_id) || {revision: '?'}) + '): ' + states[job.state] + (job.error ? ' – ' + job.error : '') + '.');\n    return [\n      waiting,\n      slips.length ? '' : data.request ? '' : 'No packing slip yet. Use Prepare.',\n      data.open ? '' : 'This order is cancelled or refunded. Do not pack from an older copy.',\n      ...jobs,\n      data.printing ? '' : 'Printing from this page is not set up here. Download the PDF and print it from your computer.'\n    ].filter(Boolean).join('\\n') || 'Choose a packing slip to download or print.';\n  },\n  issue(action) {\n    if (this.busy()) return 'Wait for the current operation.';\n    if (!this.order().order_id) return 'Select an order.';\n    if (action === 'load') return '';\n    if (!this.data().slips) return 'Use Show packing slips first.';\n    if (action === 'prepare') {\n      return selSlipFor.selectedOptionValue === 'order' || (this.data().slips || []).some(slip => !slip.box_id) ? '' : 'Prepare the slip of the whole order first.';\n    }\n    if (!selSlip.selectedOptionValue) return 'Choose a packing slip.';\n    const state = this.lastPrint().state;\n    if (action === 'print') {\n      if (!this.data().printing) return 'Printing is not set up here. Download the PDF instead.';\n      return ['queued', 'printing'].includes(state) ? 'A copy is already waiting for the printer.' : '';\n    }\n    if (action === 'confirm') return ['submitted', 'printing'].includes(state) ? '' : 'There is no sent copy to confirm.';\n    if (action === 'recover') {\n      return state !== 'printing' ? 'No print is without an answer.' : String(inpSlipReason.text ?? '').trim() ? '' : 'Enter what you found at the printer.';\n    }\n    return '';\n  },\n  async call(packet) {\n    const order = String(this.order().order_id);\n    const rows = await qPackingSlip.run({payload: JSON.stringify({site_key: 'danks.store', external_order_id: order, ...packet})});\n    const result = rows?.[0]?.result;\n    if (!result) throw new Error('The database returned no answer.');\n    return {order, result: typeof result === 'string' ? JSON.parse(result) : result};\n  },\n  async read() {\n    const {order, result} = await this.call({action: 'status'});\n    await storeValue('packing_slips', {order, data: result}, false);\n  },\n  // The same click keeps its reference after a lost answer, so a retry cannot print twice.\n  async reference(slip) {\n    const pending = appsmith.store.packing_slip_reference;\n    const reference = pending?.slip === slip ? pending.reference : 'slip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);\n    await storeValue('packing_slip_reference', {slip, reference}, false);\n    return reference;\n  },\n  async run(action) {\n    const issue = this.issue(action);\n    if (issue) return showAlert(issue, 'warning');\n    // Read the fields first: a store change can evaluate their bound defaults again.\n    const target = selSlipFor.selectedOptionValue;\n    const slip = selSlip.selectedOptionValue;\n    const job = this.lastPrint().id;\n    const reason = String(inpSlipReason.text ?? '').trim();\n    await storeValue('packing_slips_busy', true, false);\n    try {\n      if (action === 'download') {\n        const {result} = await this.call({action: 'pdf', slip_id: slip});\n        await download('data:application/pdf;base64,' + result.pdf_base64, result.name, 'application/pdf');\n      } else if (action === 'prepare') {\n        await this.call(target === 'order' ? {action: 'prepare'} : {action: 'package', box_id: target});\n      } else if (action === 'print') {\n        await this.call({action: 'print', slip_id: slip, reason, reference: await this.reference(slip)});\n        await removeValue('packing_slip_reference');\n      } else if (action !== 'load') {\n        await this.call({action, job_id: job, reason});\n      }\n      await this.read();\n      const done = {prepare: target === 'order' ? 'Requested. The slip is ready in about a minute.' : 'The package slip is ready.', print: 'Sent to the print queue.', confirm: 'Paper copy confirmed.', recover: 'Print closed. You can print again.'}[action];\n      if (done) showAlert(done, 'success');\n    } catch (error) {\n      showAlert(String(error?.message || error || 'The packing slip request failed.'), 'error');\n    } finally {\n      await removeValue('packing_slips_busy');\n    }\n  }\n};\n",
+        "name": "PackingSlips",
+        "pageId": "Fulfillment",
+        "pluginId": "js-plugin",
+        "pluginType": "JS",
+        "userPermissions": [],
+        "variables": []
+      },
+      "unpublishedCollection": {
+        "actions": [],
+        "archivedActions": [],
+        "body": "// Packing slips on Product Fulfillment (#181, migration 125). Nothing here changes the order or its stock.\nexport default {\n  order() {\n    return WooFulfillment.order();\n  },\n  // The last answer, and only while its order is still the selected one.\n  data() {\n    const saved = appsmith.store.packing_slips;\n    return saved?.order && saved.order === String(this.order().order_id || '') ? saved.data : {};\n  },\n  busy() {\n    return !!appsmith.store.packing_slips_busy;\n  },\n  targets() {\n    return [{value: 'order', label: 'Whole order'}].concat((this.data().boxes || []).map(box => ({value: box.id, label: 'Package ' + box.reference})));\n  },\n  name(slip) {\n    return (slip.box_id ? 'Package ' + slip.box : 'Whole order') + ' · revision ' + slip.revision;\n  },\n  slips() {\n    const newest = {};\n    return (this.data().slips || []).map(slip => {\n      const key = slip.box_id || 'order';\n      const current = !newest[key];\n      newest[key] = true;\n      return {value: slip.id, label: this.name(slip) + (current ? ' (current)' : '')};\n    });\n  },\n  lastPrint() {\n    return (this.data().jobs || []).find(job => job.slip_id === selSlip.selectedOptionValue) || {};\n  },\n  summary() {\n    if (!this.order().order_id) return 'Select an order to see its packing slips.';\n    const data = this.data();\n    if (!data.slips) return 'Use Show packing slips to see the documents of this order.';\n    const waiting = data.request\n      ? data.request.stopped ? 'The order facts could not be read. ' + (data.request.error || '') + ' Use Prepare to try again.'\n        : 'Waiting for the order facts from the store. This normally takes a minute; then use Show packing slips.' + (data.request.error ? ' Last try: ' + data.request.error + '.' : '')\n      : '';\n    const states = {queued: 'waiting for the printer', printing: 'sent to the printer service, no answer yet', submitted: 'accepted by the printer; confirm the paper copy',\n      failed: 'failed', confirmed: 'paper copy confirmed', void: 'not printed'};\n    const slips = data.slips || [];\n    const jobs = (data.jobs || []).slice(0, 3).map(job => 'Print ' + job.id + ' (' + (job.automatic ? 'automatic' : job.by) + ', ' +\n      this.name(slips.find(slip => slip.id === job.slip_id) || {revision: '?'}) + '): ' + states[job.state] + (job.error ? ' – ' + job.error : '') + '.');\n    return [\n      waiting,\n      slips.length ? '' : data.request ? '' : 'No packing slip yet. Use Prepare.',\n      data.open ? '' : 'This order is cancelled or refunded. Do not pack from an older copy.',\n      ...jobs,\n      data.printing ? '' : 'Printing from this page is not set up here. Download the PDF and print it from your computer.'\n    ].filter(Boolean).join('\\n') || 'Choose a packing slip to download or print.';\n  },\n  issue(action) {\n    if (this.busy()) return 'Wait for the current operation.';\n    if (!this.order().order_id) return 'Select an order.';\n    if (action === 'load') return '';\n    if (!this.data().slips) return 'Use Show packing slips first.';\n    if (action === 'prepare') {\n      return selSlipFor.selectedOptionValue === 'order' || (this.data().slips || []).some(slip => !slip.box_id) ? '' : 'Prepare the slip of the whole order first.';\n    }\n    if (!selSlip.selectedOptionValue) return 'Choose a packing slip.';\n    const state = this.lastPrint().state;\n    if (action === 'print') {\n      if (!this.data().printing) return 'Printing is not set up here. Download the PDF instead.';\n      return ['queued', 'printing'].includes(state) ? 'A copy is already waiting for the printer.' : '';\n    }\n    if (action === 'confirm') return ['submitted', 'printing'].includes(state) ? '' : 'There is no sent copy to confirm.';\n    if (action === 'recover') {\n      return state !== 'printing' ? 'No print is without an answer.' : String(inpSlipReason.text ?? '').trim() ? '' : 'Enter what you found at the printer.';\n    }\n    return '';\n  },\n  async call(packet) {\n    const order = String(this.order().order_id);\n    const rows = await qPackingSlip.run({payload: JSON.stringify({site_key: 'danks.store', external_order_id: order, ...packet})});\n    const result = rows?.[0]?.result;\n    if (!result) throw new Error('The database returned no answer.');\n    return {order, result: typeof result === 'string' ? JSON.parse(result) : result};\n  },\n  async read() {\n    const {order, result} = await this.call({action: 'status'});\n    await storeValue('packing_slips', {order, data: result}, false);\n  },\n  // The same click keeps its reference after a lost answer, so a retry cannot print twice.\n  async reference(slip) {\n    const pending = appsmith.store.packing_slip_reference;\n    const reference = pending?.slip === slip ? pending.reference : 'slip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);\n    await storeValue('packing_slip_reference', {slip, reference}, false);\n    return reference;\n  },\n  async run(action) {\n    const issue = this.issue(action);\n    if (issue) return showAlert(issue, 'warning');\n    // Read the fields first: a store change can evaluate their bound defaults again.\n    const target = selSlipFor.selectedOptionValue;\n    const slip = selSlip.selectedOptionValue;\n    const job = this.lastPrint().id;\n    const reason = String(inpSlipReason.text ?? '').trim();\n    await storeValue('packing_slips_busy', true, false);\n    try {\n      if (action === 'download') {\n        const {result} = await this.call({action: 'pdf', slip_id: slip});\n        await download('data:application/pdf;base64,' + result.pdf_base64, result.name, 'application/pdf');\n      } else if (action === 'prepare') {\n        await this.call(target === 'order' ? {action: 'prepare'} : {action: 'package', box_id: target});\n      } else if (action === 'print') {\n        await this.call({action: 'print', slip_id: slip, reason, reference: await this.reference(slip)});\n        await removeValue('packing_slip_reference');\n      } else if (action !== 'load') {\n        await this.call({action, job_id: job, reason});\n      }\n      await this.read();\n      const done = {prepare: target === 'order' ? 'Requested. The slip is ready in about a minute.' : 'The package slip is ready.', print: 'Sent to the print queue.', confirm: 'Paper copy confirmed.', recover: 'Print closed. You can print again.'}[action];\n      if (done) showAlert(done, 'success');\n    } catch (error) {\n      showAlert(String(error?.message || error || 'The packing slip request failed.'), 'error');\n    } finally {\n      await removeValue('packing_slips_busy');\n    }\n  }\n};\n",
+        "name": "PackingSlips",
+        "pageId": "Fulfillment",
+        "pluginId": "js-plugin",
+        "pluginType": "JS",
+        "userPermissions": [],
+        "variables": []
+      }
     }
   ],
   "actionList": [
@@ -118857,6 +118884,1274 @@
         "userPermissions": [],
         "userSetOnLoad": false
       }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "4d8cc3db1dd0b62cf825fc22_b037f0c6-e7e5-50ac-a353-baada0b3eed0",
+      "id": "Fulfillment_PackingSlips.order",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    return WooFulfillment.order();\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.order",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    return WooFulfillment.order();\n  }"
+        ],
+        "messages": [],
+        "name": "order",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    return WooFulfillment.order();\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.order",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    return WooFulfillment.order();\n  }"
+        ],
+        "messages": [],
+        "name": "order",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "eb5c78ee20ba5d6418824e2f_57a05603-3ea6-512a-9031-16a693bea5fd",
+      "id": "Fulfillment_PackingSlips.data",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    const saved = appsmith.store.packing_slips;\n    return saved?.order && saved.order === String(this.order().order_id || '') ? saved.data : {};\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.data",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    const saved = appsmith.store.packing_slips;\n    return saved?.order && saved.order === String(this.order().order_id || '') ? saved.data : {};\n  }"
+        ],
+        "messages": [],
+        "name": "data",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    const saved = appsmith.store.packing_slips;\n    return saved?.order && saved.order === String(this.order().order_id || '') ? saved.data : {};\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.data",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    const saved = appsmith.store.packing_slips;\n    return saved?.order && saved.order === String(this.order().order_id || '') ? saved.data : {};\n  }"
+        ],
+        "messages": [],
+        "name": "data",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "6b7bdcfe85d5509ed2ffa649_0ff413f2-7678-5759-b6d6-e1ac9679baf1",
+      "id": "Fulfillment_PackingSlips.busy",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    return !!appsmith.store.packing_slips_busy;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.busy",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    return !!appsmith.store.packing_slips_busy;\n  }"
+        ],
+        "messages": [],
+        "name": "busy",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    return !!appsmith.store.packing_slips_busy;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.busy",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    return !!appsmith.store.packing_slips_busy;\n  }"
+        ],
+        "messages": [],
+        "name": "busy",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "813abe4047d7fbacab294c0c_351bd236-3784-5202-ab59-10266e21fff3",
+      "id": "Fulfillment_PackingSlips.targets",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    return [{value: 'order', label: 'Whole order'}].concat((this.data().boxes || []).map(box => ({value: box.id, label: 'Package ' + box.reference})));\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.targets",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    return [{value: 'order', label: 'Whole order'}].concat((this.data().boxes || []).map(box => ({value: box.id, label: 'Package ' + box.reference})));\n  }"
+        ],
+        "messages": [],
+        "name": "targets",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    return [{value: 'order', label: 'Whole order'}].concat((this.data().boxes || []).map(box => ({value: box.id, label: 'Package ' + box.reference})));\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.targets",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    return [{value: 'order', label: 'Whole order'}].concat((this.data().boxes || []).map(box => ({value: box.id, label: 'Package ' + box.reference})));\n  }"
+        ],
+        "messages": [],
+        "name": "targets",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "73ffeb0a2febf45610265203_26be22f4-f5db-5b07-af70-c71eddecd34b",
+      "id": "Fulfillment_PackingSlips.name",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function (slip) {\n    return (slip.box_id ? 'Package ' + slip.box : 'Whole order') + ' · revision ' + slip.revision;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "slip"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.name",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function (slip) {\n    return (slip.box_id ? 'Package ' + slip.box : 'Whole order') + ' · revision ' + slip.revision;\n  }"
+        ],
+        "messages": [],
+        "name": "name",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function (slip) {\n    return (slip.box_id ? 'Package ' + slip.box : 'Whole order') + ' · revision ' + slip.revision;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "slip"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.name",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function (slip) {\n    return (slip.box_id ? 'Package ' + slip.box : 'Whole order') + ' · revision ' + slip.revision;\n  }"
+        ],
+        "messages": [],
+        "name": "name",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "e8b4f78720d4ad1fd1455559_4212f7ff-9b69-5077-9d24-7e81e74f4c2a",
+      "id": "Fulfillment_PackingSlips.slips",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    const newest = {};\n    return (this.data().slips || []).map(slip => {\n      const key = slip.box_id || 'order';\n      const current = !newest[key];\n      newest[key] = true;\n      return {value: slip.id, label: this.name(slip) + (current ? ' (current)' : '')};\n    });\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.slips",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    const newest = {};\n    return (this.data().slips || []).map(slip => {\n      const key = slip.box_id || 'order';\n      const current = !newest[key];\n      newest[key] = true;\n      return {value: slip.id, label: this.name(slip) + (current ? ' (current)' : '')};\n    });\n  }"
+        ],
+        "messages": [],
+        "name": "slips",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    const newest = {};\n    return (this.data().slips || []).map(slip => {\n      const key = slip.box_id || 'order';\n      const current = !newest[key];\n      newest[key] = true;\n      return {value: slip.id, label: this.name(slip) + (current ? ' (current)' : '')};\n    });\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.slips",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    const newest = {};\n    return (this.data().slips || []).map(slip => {\n      const key = slip.box_id || 'order';\n      const current = !newest[key];\n      newest[key] = true;\n      return {value: slip.id, label: this.name(slip) + (current ? ' (current)' : '')};\n    });\n  }"
+        ],
+        "messages": [],
+        "name": "slips",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "0fa1045869abde9440feeaf5_8696b2a7-5e33-5762-8ac7-f51603cc280a",
+      "id": "Fulfillment_PackingSlips.lastPrint",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    return (this.data().jobs || []).find(job => job.slip_id === selSlip.selectedOptionValue) || {};\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.lastPrint",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    return (this.data().jobs || []).find(job => job.slip_id === selSlip.selectedOptionValue) || {};\n  }"
+        ],
+        "messages": [],
+        "name": "lastPrint",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    return (this.data().jobs || []).find(job => job.slip_id === selSlip.selectedOptionValue) || {};\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.lastPrint",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    return (this.data().jobs || []).find(job => job.slip_id === selSlip.selectedOptionValue) || {};\n  }"
+        ],
+        "messages": [],
+        "name": "lastPrint",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "9787b411801b2467b80ed395_5a57cd43-73e9-548d-a097-17217b250332",
+      "id": "Fulfillment_PackingSlips.summary",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    if (!this.order().order_id) return 'Select an order to see its packing slips.';\n    const data = this.data();\n    if (!data.slips) return 'Use Show packing slips to see the documents of this order.';\n    const waiting = data.request\n      ? data.request.stopped ? 'The order facts could not be read. ' + (data.request.error || '') + ' Use Prepare to try again.'\n        : 'Waiting for the order facts from the store. This normally takes a minute; then use Show packing slips.' + (data.request.error ? ' Last try: ' + data.request.error + '.' : '')\n      : '';\n    const states = {queued: 'waiting for the printer', printing: 'sent to the printer service, no answer yet', submitted: 'accepted by the printer; confirm the paper copy',\n      failed: 'failed', confirmed: 'paper copy confirmed', void: 'not printed'};\n    const slips = data.slips || [];\n    const jobs = (data.jobs || []).slice(0, 3).map(job => 'Print ' + job.id + ' (' + (job.automatic ? 'automatic' : job.by) + ', ' +\n      this.name(slips.find(slip => slip.id === job.slip_id) || {revision: '?'}) + '): ' + states[job.state] + (job.error ? ' – ' + job.error : '') + '.');\n    return [\n      waiting,\n      slips.length ? '' : data.request ? '' : 'No packing slip yet. Use Prepare.',\n      data.open ? '' : 'This order is cancelled or refunded. Do not pack from an older copy.',\n      ...jobs,\n      data.printing ? '' : 'Printing from this page is not set up here. Download the PDF and print it from your computer.'\n    ].filter(Boolean).join('\\n') || 'Choose a packing slip to download or print.';\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.summary",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    if (!this.order().order_id) return 'Select an order to see its packing slips.';\n    const data = this.data();\n    if (!data.slips) return 'Use Show packing slips to see the documents of this order.';\n    const waiting = data.request\n      ? data.request.stopped ? 'The order facts could not be read. ' + (data.request.error || '') + ' Use Prepare to try again.'\n        : 'Waiting for the order facts from the store. This normally takes a minute; then use Show packing slips.' + (data.request.error ? ' Last try: ' + data.request.error + '.' : '')\n      : '';\n    const states = {queued: 'waiting for the printer', printing: 'sent to the printer service, no answer yet', submitted: 'accepted by the printer; confirm the paper copy',\n      failed: 'failed', confirmed: 'paper copy confirmed', void: 'not printed'};\n    const slips = data.slips || [];\n    const jobs = (data.jobs || []).slice(0, 3).map(job => 'Print ' + job.id + ' (' + (job.automatic ? 'automatic' : job.by) + ', ' +\n      this.name(slips.find(slip => slip.id === job.slip_id) || {revision: '?'}) + '): ' + states[job.state] + (job.error ? ' – ' + job.error : '') + '.');\n    return [\n      waiting,\n      slips.length ? '' : data.request ? '' : 'No packing slip yet. Use Prepare.',\n      data.open ? '' : 'This order is cancelled or refunded. Do not pack from an older copy.',\n      ...jobs,\n      data.printing ? '' : 'Printing from this page is not set up here. Download the PDF and print it from your computer.'\n    ].filter(Boolean).join('\\n') || 'Choose a packing slip to download or print.';\n  }"
+        ],
+        "messages": [],
+        "name": "summary",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function () {\n    if (!this.order().order_id) return 'Select an order to see its packing slips.';\n    const data = this.data();\n    if (!data.slips) return 'Use Show packing slips to see the documents of this order.';\n    const waiting = data.request\n      ? data.request.stopped ? 'The order facts could not be read. ' + (data.request.error || '') + ' Use Prepare to try again.'\n        : 'Waiting for the order facts from the store. This normally takes a minute; then use Show packing slips.' + (data.request.error ? ' Last try: ' + data.request.error + '.' : '')\n      : '';\n    const states = {queued: 'waiting for the printer', printing: 'sent to the printer service, no answer yet', submitted: 'accepted by the printer; confirm the paper copy',\n      failed: 'failed', confirmed: 'paper copy confirmed', void: 'not printed'};\n    const slips = data.slips || [];\n    const jobs = (data.jobs || []).slice(0, 3).map(job => 'Print ' + job.id + ' (' + (job.automatic ? 'automatic' : job.by) + ', ' +\n      this.name(slips.find(slip => slip.id === job.slip_id) || {revision: '?'}) + '): ' + states[job.state] + (job.error ? ' – ' + job.error : '') + '.');\n    return [\n      waiting,\n      slips.length ? '' : data.request ? '' : 'No packing slip yet. Use Prepare.',\n      data.open ? '' : 'This order is cancelled or refunded. Do not pack from an older copy.',\n      ...jobs,\n      data.printing ? '' : 'Printing from this page is not set up here. Download the PDF and print it from your computer.'\n    ].filter(Boolean).join('\\n') || 'Choose a packing slip to download or print.';\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.summary",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function () {\n    if (!this.order().order_id) return 'Select an order to see its packing slips.';\n    const data = this.data();\n    if (!data.slips) return 'Use Show packing slips to see the documents of this order.';\n    const waiting = data.request\n      ? data.request.stopped ? 'The order facts could not be read. ' + (data.request.error || '') + ' Use Prepare to try again.'\n        : 'Waiting for the order facts from the store. This normally takes a minute; then use Show packing slips.' + (data.request.error ? ' Last try: ' + data.request.error + '.' : '')\n      : '';\n    const states = {queued: 'waiting for the printer', printing: 'sent to the printer service, no answer yet', submitted: 'accepted by the printer; confirm the paper copy',\n      failed: 'failed', confirmed: 'paper copy confirmed', void: 'not printed'};\n    const slips = data.slips || [];\n    const jobs = (data.jobs || []).slice(0, 3).map(job => 'Print ' + job.id + ' (' + (job.automatic ? 'automatic' : job.by) + ', ' +\n      this.name(slips.find(slip => slip.id === job.slip_id) || {revision: '?'}) + '): ' + states[job.state] + (job.error ? ' – ' + job.error : '') + '.');\n    return [\n      waiting,\n      slips.length ? '' : data.request ? '' : 'No packing slip yet. Use Prepare.',\n      data.open ? '' : 'This order is cancelled or refunded. Do not pack from an older copy.',\n      ...jobs,\n      data.printing ? '' : 'Printing from this page is not set up here. Download the PDF and print it from your computer.'\n    ].filter(Boolean).join('\\n') || 'Choose a packing slip to download or print.';\n  }"
+        ],
+        "messages": [],
+        "name": "summary",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "86f9c594526032b84014c3a5_8f158aaa-7280-5616-a68b-a80214b7b335",
+      "id": "Fulfillment_PackingSlips.issue",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "function (action) {\n    if (this.busy()) return 'Wait for the current operation.';\n    if (!this.order().order_id) return 'Select an order.';\n    if (action === 'load') return '';\n    if (!this.data().slips) return 'Use Show packing slips first.';\n    if (action === 'prepare') {\n      return selSlipFor.selectedOptionValue === 'order' || (this.data().slips || []).some(slip => !slip.box_id) ? '' : 'Prepare the slip of the whole order first.';\n    }\n    if (!selSlip.selectedOptionValue) return 'Choose a packing slip.';\n    const state = this.lastPrint().state;\n    if (action === 'print') {\n      if (!this.data().printing) return 'Printing is not set up here. Download the PDF instead.';\n      return ['queued', 'printing'].includes(state) ? 'A copy is already waiting for the printer.' : '';\n    }\n    if (action === 'confirm') return ['submitted', 'printing'].includes(state) ? '' : 'There is no sent copy to confirm.';\n    if (action === 'recover') {\n      return state !== 'printing' ? 'No print is without an answer.' : String(inpSlipReason.text ?? '').trim() ? '' : 'Enter what you found at the printer.';\n    }\n    return '';\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "action"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.issue",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function (action) {\n    if (this.busy()) return 'Wait for the current operation.';\n    if (!this.order().order_id) return 'Select an order.';\n    if (action === 'load') return '';\n    if (!this.data().slips) return 'Use Show packing slips first.';\n    if (action === 'prepare') {\n      return selSlipFor.selectedOptionValue === 'order' || (this.data().slips || []).some(slip => !slip.box_id) ? '' : 'Prepare the slip of the whole order first.';\n    }\n    if (!selSlip.selectedOptionValue) return 'Choose a packing slip.';\n    const state = this.lastPrint().state;\n    if (action === 'print') {\n      if (!this.data().printing) return 'Printing is not set up here. Download the PDF instead.';\n      return ['queued', 'printing'].includes(state) ? 'A copy is already waiting for the printer.' : '';\n    }\n    if (action === 'confirm') return ['submitted', 'printing'].includes(state) ? '' : 'There is no sent copy to confirm.';\n    if (action === 'recover') {\n      return state !== 'printing' ? 'No print is without an answer.' : String(inpSlipReason.text ?? '').trim() ? '' : 'Enter what you found at the printer.';\n    }\n    return '';\n  }"
+        ],
+        "messages": [],
+        "name": "issue",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "function (action) {\n    if (this.busy()) return 'Wait for the current operation.';\n    if (!this.order().order_id) return 'Select an order.';\n    if (action === 'load') return '';\n    if (!this.data().slips) return 'Use Show packing slips first.';\n    if (action === 'prepare') {\n      return selSlipFor.selectedOptionValue === 'order' || (this.data().slips || []).some(slip => !slip.box_id) ? '' : 'Prepare the slip of the whole order first.';\n    }\n    if (!selSlip.selectedOptionValue) return 'Choose a packing slip.';\n    const state = this.lastPrint().state;\n    if (action === 'print') {\n      if (!this.data().printing) return 'Printing is not set up here. Download the PDF instead.';\n      return ['queued', 'printing'].includes(state) ? 'A copy is already waiting for the printer.' : '';\n    }\n    if (action === 'confirm') return ['submitted', 'printing'].includes(state) ? '' : 'There is no sent copy to confirm.';\n    if (action === 'recover') {\n      return state !== 'printing' ? 'No print is without an answer.' : String(inpSlipReason.text ?? '').trim() ? '' : 'Enter what you found at the printer.';\n    }\n    return '';\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "action"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.issue",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "function (action) {\n    if (this.busy()) return 'Wait for the current operation.';\n    if (!this.order().order_id) return 'Select an order.';\n    if (action === 'load') return '';\n    if (!this.data().slips) return 'Use Show packing slips first.';\n    if (action === 'prepare') {\n      return selSlipFor.selectedOptionValue === 'order' || (this.data().slips || []).some(slip => !slip.box_id) ? '' : 'Prepare the slip of the whole order first.';\n    }\n    if (!selSlip.selectedOptionValue) return 'Choose a packing slip.';\n    const state = this.lastPrint().state;\n    if (action === 'print') {\n      if (!this.data().printing) return 'Printing is not set up here. Download the PDF instead.';\n      return ['queued', 'printing'].includes(state) ? 'A copy is already waiting for the printer.' : '';\n    }\n    if (action === 'confirm') return ['submitted', 'printing'].includes(state) ? '' : 'There is no sent copy to confirm.';\n    if (action === 'recover') {\n      return state !== 'printing' ? 'No print is without an answer.' : String(inpSlipReason.text ?? '').trim() ? '' : 'Enter what you found at the printer.';\n    }\n    return '';\n  }"
+        ],
+        "messages": [],
+        "name": "issue",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "212d7d0b618b1fe45128120b_a36e15e2-e603-562f-8296-59dbb27abf54",
+      "id": "Fulfillment_PackingSlips.call",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "async function (packet) {\n    const order = String(this.order().order_id);\n    const rows = await qPackingSlip.run({payload: JSON.stringify({site_key: 'danks.store', external_order_id: order, ...packet})});\n    const result = rows?.[0]?.result;\n    if (!result) throw new Error('The database returned no answer.');\n    return {order, result: typeof result === 'string' ? JSON.parse(result) : result};\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "packet"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.call",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function (packet) {\n    const order = String(this.order().order_id);\n    const rows = await qPackingSlip.run({payload: JSON.stringify({site_key: 'danks.store', external_order_id: order, ...packet})});\n    const result = rows?.[0]?.result;\n    if (!result) throw new Error('The database returned no answer.');\n    return {order, result: typeof result === 'string' ? JSON.parse(result) : result};\n  }"
+        ],
+        "messages": [],
+        "name": "call",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "async function (packet) {\n    const order = String(this.order().order_id);\n    const rows = await qPackingSlip.run({payload: JSON.stringify({site_key: 'danks.store', external_order_id: order, ...packet})});\n    const result = rows?.[0]?.result;\n    if (!result) throw new Error('The database returned no answer.');\n    return {order, result: typeof result === 'string' ? JSON.parse(result) : result};\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "packet"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.call",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function (packet) {\n    const order = String(this.order().order_id);\n    const rows = await qPackingSlip.run({payload: JSON.stringify({site_key: 'danks.store', external_order_id: order, ...packet})});\n    const result = rows?.[0]?.result;\n    if (!result) throw new Error('The database returned no answer.');\n    return {order, result: typeof result === 'string' ? JSON.parse(result) : result};\n  }"
+        ],
+        "messages": [],
+        "name": "call",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "ecd63f56374ada64750679ac_c064eaff-2642-5d16-8674-252f5615d227",
+      "id": "Fulfillment_PackingSlips.read",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "async function () {\n    const {order, result} = await this.call({action: 'status'});\n    await storeValue('packing_slips', {order, data: result}, false);\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.read",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function () {\n    const {order, result} = await this.call({action: 'status'});\n    await storeValue('packing_slips', {order, data: result}, false);\n  }"
+        ],
+        "messages": [],
+        "name": "read",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "async function () {\n    const {order, result} = await this.call({action: 'status'});\n    await storeValue('packing_slips', {order, data: result}, false);\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.read",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function () {\n    const {order, result} = await this.call({action: 'status'});\n    await storeValue('packing_slips', {order, data: result}, false);\n  }"
+        ],
+        "messages": [],
+        "name": "read",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "f888916f3b0d369bb5407934_8e6a2926-95e5-5de4-b78a-799865eafabe",
+      "id": "Fulfillment_PackingSlips.reference",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "async function (slip) {\n    const pending = appsmith.store.packing_slip_reference;\n    const reference = pending?.slip === slip ? pending.reference : 'slip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);\n    await storeValue('packing_slip_reference', {slip, reference}, false);\n    return reference;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "slip"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.reference",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function (slip) {\n    const pending = appsmith.store.packing_slip_reference;\n    const reference = pending?.slip === slip ? pending.reference : 'slip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);\n    await storeValue('packing_slip_reference', {slip, reference}, false);\n    return reference;\n  }"
+        ],
+        "messages": [],
+        "name": "reference",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "async function (slip) {\n    const pending = appsmith.store.packing_slip_reference;\n    const reference = pending?.slip === slip ? pending.reference : 'slip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);\n    await storeValue('packing_slip_reference', {slip, reference}, false);\n    return reference;\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "slip"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.reference",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function (slip) {\n    const pending = appsmith.store.packing_slip_reference;\n    const reference = pending?.slip === slip ? pending.reference : 'slip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);\n    await storeValue('packing_slip_reference', {slip, reference}, false);\n    return reference;\n  }"
+        ],
+        "messages": [],
+        "name": "reference",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "307d8af150ab2c04f682ac5a_303389f4-d11b-5ba1-a087-166a66459b0d",
+      "id": "Fulfillment_PackingSlips.run",
+      "pluginId": "js-plugin",
+      "pluginType": "JS",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "async function (action) {\n    const issue = this.issue(action);\n    if (issue) return showAlert(issue, 'warning');\n    // Read the fields first: a store change can evaluate their bound defaults again.\n    const target = selSlipFor.selectedOptionValue;\n    const slip = selSlip.selectedOptionValue;\n    const job = this.lastPrint().id;\n    const reason = String(inpSlipReason.text ?? '').trim();\n    await storeValue('packing_slips_busy', true, false);\n    try {\n      if (action === 'download') {\n        const {result} = await this.call({action: 'pdf', slip_id: slip});\n        await download('data:application/pdf;base64,' + result.pdf_base64, result.name, 'application/pdf');\n      } else if (action === 'prepare') {\n        await this.call(target === 'order' ? {action: 'prepare'} : {action: 'package', box_id: target});\n      } else if (action === 'print') {\n        await this.call({action: 'print', slip_id: slip, reason, reference: await this.reference(slip)});\n        await removeValue('packing_slip_reference');\n      } else if (action !== 'load') {\n        await this.call({action, job_id: job, reason});\n      }\n      await this.read();\n      const done = {prepare: target === 'order' ? 'Requested. The slip is ready in about a minute.' : 'The package slip is ready.', print: 'Sent to the print queue.', confirm: 'Paper copy confirmed.', recover: 'Print closed. You can print again.'}[action];\n      if (done) showAlert(done, 'success');\n    } catch (error) {\n      showAlert(String(error?.message || error || 'The packing slip request failed.'), 'error');\n    } finally {\n      await removeValue('packing_slips_busy');\n    }\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "action"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.run",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function (action) {\n    const issue = this.issue(action);\n    if (issue) return showAlert(issue, 'warning');\n    // Read the fields first: a store change can evaluate their bound defaults again.\n    const target = selSlipFor.selectedOptionValue;\n    const slip = selSlip.selectedOptionValue;\n    const job = this.lastPrint().id;\n    const reason = String(inpSlipReason.text ?? '').trim();\n    await storeValue('packing_slips_busy', true, false);\n    try {\n      if (action === 'download') {\n        const {result} = await this.call({action: 'pdf', slip_id: slip});\n        await download('data:application/pdf;base64,' + result.pdf_base64, result.name, 'application/pdf');\n      } else if (action === 'prepare') {\n        await this.call(target === 'order' ? {action: 'prepare'} : {action: 'package', box_id: target});\n      } else if (action === 'print') {\n        await this.call({action: 'print', slip_id: slip, reason, reference: await this.reference(slip)});\n        await removeValue('packing_slip_reference');\n      } else if (action !== 'load') {\n        await this.call({action, job_id: job, reason});\n      }\n      await this.read();\n      const done = {prepare: target === 'order' ? 'Requested. The slip is ready in about a minute.' : 'The package slip is ready.', print: 'Sent to the print queue.', confirm: 'Paper copy confirmed.', recover: 'Print closed. You can print again.'}[action];\n      if (done) showAlert(done, 'success');\n    } catch (error) {\n      showAlert(String(error?.message || error || 'The packing slip request failed.'), 'error');\n    } finally {\n      await removeValue('packing_slips_busy');\n    }\n  }"
+        ],
+        "messages": [],
+        "name": "run",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "async function (action) {\n    const issue = this.issue(action);\n    if (issue) return showAlert(issue, 'warning');\n    // Read the fields first: a store change can evaluate their bound defaults again.\n    const target = selSlipFor.selectedOptionValue;\n    const slip = selSlip.selectedOptionValue;\n    const job = this.lastPrint().id;\n    const reason = String(inpSlipReason.text ?? '').trim();\n    await storeValue('packing_slips_busy', true, false);\n    try {\n      if (action === 'download') {\n        const {result} = await this.call({action: 'pdf', slip_id: slip});\n        await download('data:application/pdf;base64,' + result.pdf_base64, result.name, 'application/pdf');\n      } else if (action === 'prepare') {\n        await this.call(target === 'order' ? {action: 'prepare'} : {action: 'package', box_id: target});\n      } else if (action === 'print') {\n        await this.call({action: 'print', slip_id: slip, reason, reference: await this.reference(slip)});\n        await removeValue('packing_slip_reference');\n      } else if (action !== 'load') {\n        await this.call({action, job_id: job, reason});\n      }\n      await this.read();\n      const done = {prepare: target === 'order' ? 'Requested. The slip is ready in about a minute.' : 'The package slip is ready.', print: 'Sent to the print queue.', confirm: 'Paper copy confirmed.', recover: 'Print closed. You can print again.'}[action];\n      if (done) showAlert(done, 'success');\n    } catch (error) {\n      showAlert(String(error?.message || error || 'The packing slip request failed.'), 'error');\n    } finally {\n      await removeValue('packing_slips_busy');\n    }\n  }",
+          "encodeParamsToggle": true,
+          "jsArguments": [
+            {
+              "name": "action"
+            }
+          ],
+          "paginationType": "NONE",
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 10000
+        },
+        "collectionId": "Fulfillment_PackingSlips",
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "UNUSED_DATASOURCE",
+          "pluginId": "js-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "PackingSlips.run",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          "async function (action) {\n    const issue = this.issue(action);\n    if (issue) return showAlert(issue, 'warning');\n    // Read the fields first: a store change can evaluate their bound defaults again.\n    const target = selSlipFor.selectedOptionValue;\n    const slip = selSlip.selectedOptionValue;\n    const job = this.lastPrint().id;\n    const reason = String(inpSlipReason.text ?? '').trim();\n    await storeValue('packing_slips_busy', true, false);\n    try {\n      if (action === 'download') {\n        const {result} = await this.call({action: 'pdf', slip_id: slip});\n        await download('data:application/pdf;base64,' + result.pdf_base64, result.name, 'application/pdf');\n      } else if (action === 'prepare') {\n        await this.call(target === 'order' ? {action: 'prepare'} : {action: 'package', box_id: target});\n      } else if (action === 'print') {\n        await this.call({action: 'print', slip_id: slip, reason, reference: await this.reference(slip)});\n        await removeValue('packing_slip_reference');\n      } else if (action !== 'load') {\n        await this.call({action, job_id: job, reason});\n      }\n      await this.read();\n      const done = {prepare: target === 'order' ? 'Requested. The slip is ready in about a minute.' : 'The package slip is ready.', print: 'Sent to the print queue.', confirm: 'Paper copy confirmed.', recover: 'Print closed. You can print again.'}[action];\n      if (done) showAlert(done, 'success');\n    } catch (error) {\n      showAlert(String(error?.message || error || 'The packing slip request failed.'), 'error');\n    } finally {\n      await removeValue('packing_slips_busy');\n    }\n  }"
+        ],
+        "messages": [],
+        "name": "run",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
+    },
+    {
+      "deleted": false,
+      "gitSyncId": "264ada518a383ed5e9859905_48c52ed1-7f6f-5285-965b-cbe84c1baec8",
+      "id": "Fulfillment_qPackingSlip",
+      "pluginId": "postgres-plugin",
+      "pluginType": "DB",
+      "publishedAction": {
+        "actionConfiguration": {
+          "body": "SELECT public.mp_packing_slip({{ this.params.payload }}::jsonb || jsonb_build_object(\n        'operator',{{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;",
+          "encodeParamsToggle": false,
+          "paginationType": "NONE",
+          "pluginSpecifiedTemplates": [
+            {
+              "value": true
+            }
+          ],
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 20000
+        },
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "id": "mushroomprocess-shipping",
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "mushroomprocess-shipping",
+          "pluginId": "postgres-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "qPackingSlip",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          " this.params.payload ",
+          " String(appsmith.user.email || appsmith.user.name || '') "
+        ],
+        "messages": [],
+        "name": "qPackingSlip",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      },
+      "unpublishedAction": {
+        "actionConfiguration": {
+          "body": "SELECT public.mp_packing_slip({{ this.params.payload }}::jsonb || jsonb_build_object(\n        'operator',{{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;",
+          "encodeParamsToggle": false,
+          "paginationType": "NONE",
+          "pluginSpecifiedTemplates": [
+            {
+              "value": true
+            }
+          ],
+          "selfReferencingDataPaths": [],
+          "timeoutInMillisecond": 20000
+        },
+        "confirmBeforeExecute": false,
+        "datasource": {
+          "deleted": false,
+          "id": "mushroomprocess-shipping",
+          "isAutoGenerated": false,
+          "messages": [],
+          "name": "mushroomprocess-shipping",
+          "pluginId": "postgres-plugin",
+          "policies": [],
+          "policyMap": {},
+          "userPermissions": []
+        },
+        "dynamicBindingPathList": [
+          {
+            "key": "body"
+          }
+        ],
+        "fullyQualifiedName": "qPackingSlip",
+        "invalids": [],
+        "isValid": true,
+        "jsonPathKeys": [
+          " this.params.payload ",
+          " String(appsmith.user.email || appsmith.user.name || '') "
+        ],
+        "messages": [],
+        "name": "qPackingSlip",
+        "pageId": "Fulfillment",
+        "policyMap": {},
+        "runBehaviour": "MANUAL",
+        "userPermissions": [],
+        "userSetOnLoad": false
+      }
     }
   ],
   "artifactJsonType": "APPLICATION",
@@ -182328,7 +183623,7 @@
             "deleted": false,
             "dsl": {
               "backgroundColor": "none",
-              "bottomRow": 2390,
+              "bottomRow": 2760,
               "canExtend": true,
               "children": [
                 {
@@ -183779,6 +185074,669 @@
                   "version": 1,
                   "widgetId": "eca10005ce",
                   "widgetName": "btnWooLabel"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 243,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicTriggerPathList": [],
+                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+                  "fontSize": "0.875rem",
+                  "fontStyle": "BOLD",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "1e76df08f9",
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 243,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 239,
+                  "needsErrorInfo": false,
+                  "originalBottomRow": 243,
+                  "originalTopRow": 239,
+                  "overflow": "NONE",
+                  "parentId": "0",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "shouldTruncate": false,
+                  "text": "Packing slips",
+                  "textAlign": "LEFT",
+                  "textColor": "#231f20",
+                  "topRow": 239,
+                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "type": "TEXT_WIDGET",
+                  "version": 1,
+                  "widgetId": "1e76df08f9",
+                  "widgetName": "txtSlipTitle",
+                  "dynamicPropertyPathList": []
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 254,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    },
+                    {
+                      "key": "text"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicTriggerPathList": [],
+                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+                  "fontSize": "0.875rem",
+                  "fontStyle": "BOLD",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "63d1a00afd",
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 254,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 243,
+                  "needsErrorInfo": false,
+                  "originalBottomRow": 254,
+                  "originalTopRow": 243,
+                  "overflow": "SCROLL",
+                  "parentId": "0",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "shouldTruncate": false,
+                  "text": "{{ PackingSlips.summary() }}",
+                  "textAlign": "LEFT",
+                  "textColor": "#231f20",
+                  "topRow": 243,
+                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "type": "TEXT_WIDGET",
+                  "version": 1,
+                  "widgetId": "63d1a00afd",
+                  "widgetName": "txtSlipStatus",
+                  "dynamicPropertyPathList": []
+                },
+                {
+                  "accentColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 262,
+                  "boxShadow": "none",
+                  "defaultOptionValue": "{{ \"order\" }}",
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "sourceData"
+                    },
+                    {
+                      "key": "defaultOptionValue"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [],
+                  "isDisabled": "{{ !!appsmith.store.woo_busy }}",
+                  "isFilterable": true,
+                  "isLoading": false,
+                  "isRequired": false,
+                  "isVisible": true,
+                  "key": "e1ae70285a",
+                  "label": "Prepare for",
+                  "labelAlignment": "left",
+                  "labelPosition": "Top",
+                  "labelText": "Prepare for",
+                  "labelTextSize": "0.875rem",
+                  "labelWidth": 5,
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 262,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 21,
+                  "mobileTopRow": 255,
+                  "needsErrorInfo": false,
+                  "onOptionChange": "",
+                  "optionLabel": "label",
+                  "optionValue": "value",
+                  "originalBottomRow": 262,
+                  "originalTopRow": 255,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placeholderText": "Select option",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 21,
+                  "serverSideFiltering": false,
+                  "sourceData": "{{ PackingSlips.targets() }}",
+                  "topRow": 255,
+                  "type": "SELECT_WIDGET",
+                  "version": 1,
+                  "widgetId": "e1ae70285a",
+                  "widgetName": "selSlipFor"
+                },
+                {
+                  "accentColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 262,
+                  "boxShadow": "none",
+                  "defaultOptionValue": "{{ PackingSlips.slips()[0]?.value || \"\" }}",
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "sourceData"
+                    },
+                    {
+                      "key": "defaultOptionValue"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [],
+                  "isDisabled": "{{ !!appsmith.store.woo_busy }}",
+                  "isFilterable": true,
+                  "isLoading": false,
+                  "isRequired": false,
+                  "isVisible": true,
+                  "key": "dc71c8f809",
+                  "label": "Packing slip",
+                  "labelAlignment": "left",
+                  "labelPosition": "Top",
+                  "labelText": "Packing slip",
+                  "labelTextSize": "0.875rem",
+                  "labelWidth": 5,
+                  "leftColumn": 21,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 262,
+                  "mobileLeftColumn": 21,
+                  "mobileRightColumn": 42,
+                  "mobileTopRow": 255,
+                  "needsErrorInfo": false,
+                  "onOptionChange": "",
+                  "optionLabel": "label",
+                  "optionValue": "value",
+                  "originalBottomRow": 262,
+                  "originalTopRow": 255,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placeholderText": "Select option",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 42,
+                  "serverSideFiltering": false,
+                  "sourceData": "{{ PackingSlips.slips() }}",
+                  "topRow": 255,
+                  "type": "SELECT_WIDGET",
+                  "version": 1,
+                  "widgetId": "dc71c8f809",
+                  "widgetName": "selSlip"
+                },
+                {
+                  "accentColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "animateLoading": true,
+                  "autoFocus": false,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 262,
+                  "boxShadow": "none",
+                  "defaultText": "",
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicTriggerPathList": [],
+                  "errorMessage": "",
+                  "iconAlign": "left",
+                  "inputType": "TEXT",
+                  "isDisabled": "{{ !WooFulfillment.canAssign() }}",
+                  "isLoading": false,
+                  "isRequired": false,
+                  "isVisible": true,
+                  "key": "8ddae39360",
+                  "label": "Reason or printer check",
+                  "labelAlignment": "left",
+                  "labelPosition": "Top",
+                  "labelStyle": "",
+                  "labelTextSize": "0.875rem",
+                  "labelWidth": 5,
+                  "leftColumn": 42,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 262,
+                  "mobileLeftColumn": 42,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 255,
+                  "needsErrorInfo": false,
+                  "onSubmit": "",
+                  "onTextChanged": "",
+                  "originalBottomRow": 262,
+                  "originalTopRow": 255,
+                  "parentColumnSpace": 10.296875,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placeholderText": "",
+                  "renderMode": "CANVAS",
+                  "resetOnSubmit": false,
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "showStepArrows": false,
+                  "topRow": 255,
+                  "type": "INPUT_WIDGET_V2",
+                  "version": 2,
+                  "widgetId": "8ddae39360",
+                  "widgetName": "inpSlipReason",
+                  "labelText": "Reason or printer check",
+                  "dynamicPropertyPathList": []
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 268,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"load\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "dca2d03c06",
+                  "leftColumn": 0,
+                  "minWidth": 120,
+                  "mobileBottomRow": 268,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 21,
+                  "mobileTopRow": 263,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"load\") }}",
+                  "originalBottomRow": 268,
+                  "originalTopRow": 263,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 21,
+                  "text": "Show packing slips",
+                  "tooltip": "{{ PackingSlips.issue(\"load\") }}",
+                  "topRow": 263,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "dca2d03c06",
+                  "widgetName": "btnSlipLoad",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 268,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"prepare\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "b1a8488460",
+                  "leftColumn": 21,
+                  "minWidth": 120,
+                  "mobileBottomRow": 268,
+                  "mobileLeftColumn": 21,
+                  "mobileRightColumn": 42,
+                  "mobileTopRow": 263,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"prepare\") }}",
+                  "originalBottomRow": 268,
+                  "originalTopRow": 263,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 42,
+                  "text": "Prepare",
+                  "tooltip": "{{ PackingSlips.issue(\"prepare\") }}",
+                  "topRow": 263,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "b1a8488460",
+                  "widgetName": "btnSlipPrepare",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 268,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"download\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "e648c9f7b1",
+                  "leftColumn": 42,
+                  "minWidth": 120,
+                  "mobileBottomRow": 268,
+                  "mobileLeftColumn": 42,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 263,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"download\") }}",
+                  "originalBottomRow": 268,
+                  "originalTopRow": 263,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 64,
+                  "text": "Download PDF",
+                  "tooltip": "{{ PackingSlips.issue(\"download\") }}",
+                  "topRow": 263,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "e648c9f7b1",
+                  "widgetName": "btnSlipDownload",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 274,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"print\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "bc6160dbb1",
+                  "leftColumn": 0,
+                  "minWidth": 120,
+                  "mobileBottomRow": 274,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 21,
+                  "mobileTopRow": 269,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"print\") }}",
+                  "originalBottomRow": 274,
+                  "originalTopRow": 269,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 21,
+                  "text": "Print on sheet printer",
+                  "tooltip": "{{ PackingSlips.issue(\"print\") }}",
+                  "topRow": 269,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "bc6160dbb1",
+                  "widgetName": "btnSlipPrint",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 274,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"confirm\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "4c4ee23ec0",
+                  "leftColumn": 21,
+                  "minWidth": 120,
+                  "mobileBottomRow": 274,
+                  "mobileLeftColumn": 21,
+                  "mobileRightColumn": 42,
+                  "mobileTopRow": 269,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"confirm\") }}",
+                  "originalBottomRow": 274,
+                  "originalTopRow": 269,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 42,
+                  "text": "Confirm paper copy",
+                  "tooltip": "{{ PackingSlips.issue(\"confirm\") }}",
+                  "topRow": 269,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "4c4ee23ec0",
+                  "widgetName": "btnSlipConfirm",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 274,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"recover\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "7f1a459eb2",
+                  "leftColumn": 42,
+                  "minWidth": 120,
+                  "mobileBottomRow": 274,
+                  "mobileLeftColumn": 42,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 269,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"recover\") }}",
+                  "originalBottomRow": 274,
+                  "originalTopRow": 269,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 64,
+                  "text": "Close unanswered print",
+                  "tooltip": "{{ PackingSlips.issue(\"recover\") }}",
+                  "topRow": 269,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "7f1a459eb2",
+                  "widgetName": "btnSlipRecover",
+                  "dynamicHeight": "FIXED"
                 },
                 {
                   "animateLoading": true,
@@ -187233,7 +189191,7 @@
             "deleted": false,
             "dsl": {
               "backgroundColor": "none",
-              "bottomRow": 2390,
+              "bottomRow": 2760,
               "canExtend": true,
               "children": [
                 {
@@ -188684,6 +190642,669 @@
                   "version": 1,
                   "widgetId": "eca10005ce",
                   "widgetName": "btnWooLabel"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 243,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicTriggerPathList": [],
+                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+                  "fontSize": "0.875rem",
+                  "fontStyle": "BOLD",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "1e76df08f9",
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 243,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 239,
+                  "needsErrorInfo": false,
+                  "originalBottomRow": 243,
+                  "originalTopRow": 239,
+                  "overflow": "NONE",
+                  "parentId": "0",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "shouldTruncate": false,
+                  "text": "Packing slips",
+                  "textAlign": "LEFT",
+                  "textColor": "#231f20",
+                  "topRow": 239,
+                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "type": "TEXT_WIDGET",
+                  "version": 1,
+                  "widgetId": "1e76df08f9",
+                  "widgetName": "txtSlipTitle",
+                  "dynamicPropertyPathList": []
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 254,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "fontFamily"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "truncateButtonColor"
+                    },
+                    {
+                      "key": "text"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicTriggerPathList": [],
+                  "fontFamily": "{{appsmith.theme.fontFamily.appFont}}",
+                  "fontSize": "0.875rem",
+                  "fontStyle": "BOLD",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "63d1a00afd",
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 254,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 243,
+                  "needsErrorInfo": false,
+                  "originalBottomRow": 254,
+                  "originalTopRow": 243,
+                  "overflow": "SCROLL",
+                  "parentId": "0",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "shouldTruncate": false,
+                  "text": "{{ PackingSlips.summary() }}",
+                  "textAlign": "LEFT",
+                  "textColor": "#231f20",
+                  "topRow": 243,
+                  "truncateButtonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "type": "TEXT_WIDGET",
+                  "version": 1,
+                  "widgetId": "63d1a00afd",
+                  "widgetName": "txtSlipStatus",
+                  "dynamicPropertyPathList": []
+                },
+                {
+                  "accentColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 262,
+                  "boxShadow": "none",
+                  "defaultOptionValue": "{{ \"order\" }}",
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "sourceData"
+                    },
+                    {
+                      "key": "defaultOptionValue"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [],
+                  "isDisabled": "{{ !!appsmith.store.woo_busy }}",
+                  "isFilterable": true,
+                  "isLoading": false,
+                  "isRequired": false,
+                  "isVisible": true,
+                  "key": "e1ae70285a",
+                  "label": "Prepare for",
+                  "labelAlignment": "left",
+                  "labelPosition": "Top",
+                  "labelText": "Prepare for",
+                  "labelTextSize": "0.875rem",
+                  "labelWidth": 5,
+                  "leftColumn": 0,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 262,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 21,
+                  "mobileTopRow": 255,
+                  "needsErrorInfo": false,
+                  "onOptionChange": "",
+                  "optionLabel": "label",
+                  "optionValue": "value",
+                  "originalBottomRow": 262,
+                  "originalTopRow": 255,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placeholderText": "Select option",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 21,
+                  "serverSideFiltering": false,
+                  "sourceData": "{{ PackingSlips.targets() }}",
+                  "topRow": 255,
+                  "type": "SELECT_WIDGET",
+                  "version": 1,
+                  "widgetId": "e1ae70285a",
+                  "widgetName": "selSlipFor"
+                },
+                {
+                  "accentColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 262,
+                  "boxShadow": "none",
+                  "defaultOptionValue": "{{ PackingSlips.slips()[0]?.value || \"\" }}",
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "sourceData"
+                    },
+                    {
+                      "key": "defaultOptionValue"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [],
+                  "isDisabled": "{{ !!appsmith.store.woo_busy }}",
+                  "isFilterable": true,
+                  "isLoading": false,
+                  "isRequired": false,
+                  "isVisible": true,
+                  "key": "dc71c8f809",
+                  "label": "Packing slip",
+                  "labelAlignment": "left",
+                  "labelPosition": "Top",
+                  "labelText": "Packing slip",
+                  "labelTextSize": "0.875rem",
+                  "labelWidth": 5,
+                  "leftColumn": 21,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 262,
+                  "mobileLeftColumn": 21,
+                  "mobileRightColumn": 42,
+                  "mobileTopRow": 255,
+                  "needsErrorInfo": false,
+                  "onOptionChange": "",
+                  "optionLabel": "label",
+                  "optionValue": "value",
+                  "originalBottomRow": 262,
+                  "originalTopRow": 255,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placeholderText": "Select option",
+                  "renderMode": "CANVAS",
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 42,
+                  "serverSideFiltering": false,
+                  "sourceData": "{{ PackingSlips.slips() }}",
+                  "topRow": 255,
+                  "type": "SELECT_WIDGET",
+                  "version": 1,
+                  "widgetId": "dc71c8f809",
+                  "widgetName": "selSlip"
+                },
+                {
+                  "accentColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "animateLoading": true,
+                  "autoFocus": false,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 262,
+                  "boxShadow": "none",
+                  "defaultText": "",
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "accentColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    }
+                  ],
+                  "dynamicHeight": "FIXED",
+                  "dynamicTriggerPathList": [],
+                  "errorMessage": "",
+                  "iconAlign": "left",
+                  "inputType": "TEXT",
+                  "isDisabled": "{{ !WooFulfillment.canAssign() }}",
+                  "isLoading": false,
+                  "isRequired": false,
+                  "isVisible": true,
+                  "key": "8ddae39360",
+                  "label": "Reason or printer check",
+                  "labelAlignment": "left",
+                  "labelPosition": "Top",
+                  "labelStyle": "",
+                  "labelTextSize": "0.875rem",
+                  "labelWidth": 5,
+                  "leftColumn": 42,
+                  "maxDynamicHeight": 9000,
+                  "minDynamicHeight": 4,
+                  "minWidth": 450,
+                  "mobileBottomRow": 262,
+                  "mobileLeftColumn": 42,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 255,
+                  "needsErrorInfo": false,
+                  "onSubmit": "",
+                  "onTextChanged": "",
+                  "originalBottomRow": 262,
+                  "originalTopRow": 255,
+                  "parentColumnSpace": 10.296875,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placeholderText": "",
+                  "renderMode": "CANVAS",
+                  "resetOnSubmit": false,
+                  "responsiveBehavior": "fill",
+                  "rightColumn": 64,
+                  "showStepArrows": false,
+                  "topRow": 255,
+                  "type": "INPUT_WIDGET_V2",
+                  "version": 2,
+                  "widgetId": "8ddae39360",
+                  "widgetName": "inpSlipReason",
+                  "labelText": "Reason or printer check",
+                  "dynamicPropertyPathList": []
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 268,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"load\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "dca2d03c06",
+                  "leftColumn": 0,
+                  "minWidth": 120,
+                  "mobileBottomRow": 268,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 21,
+                  "mobileTopRow": 263,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"load\") }}",
+                  "originalBottomRow": 268,
+                  "originalTopRow": 263,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 21,
+                  "text": "Show packing slips",
+                  "tooltip": "{{ PackingSlips.issue(\"load\") }}",
+                  "topRow": 263,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "dca2d03c06",
+                  "widgetName": "btnSlipLoad",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 268,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"prepare\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "b1a8488460",
+                  "leftColumn": 21,
+                  "minWidth": 120,
+                  "mobileBottomRow": 268,
+                  "mobileLeftColumn": 21,
+                  "mobileRightColumn": 42,
+                  "mobileTopRow": 263,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"prepare\") }}",
+                  "originalBottomRow": 268,
+                  "originalTopRow": 263,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 42,
+                  "text": "Prepare",
+                  "tooltip": "{{ PackingSlips.issue(\"prepare\") }}",
+                  "topRow": 263,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "b1a8488460",
+                  "widgetName": "btnSlipPrepare",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 268,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"download\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "e648c9f7b1",
+                  "leftColumn": 42,
+                  "minWidth": 120,
+                  "mobileBottomRow": 268,
+                  "mobileLeftColumn": 42,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 263,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"download\") }}",
+                  "originalBottomRow": 268,
+                  "originalTopRow": 263,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 64,
+                  "text": "Download PDF",
+                  "tooltip": "{{ PackingSlips.issue(\"download\") }}",
+                  "topRow": 263,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "e648c9f7b1",
+                  "widgetName": "btnSlipDownload",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 274,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"print\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "bc6160dbb1",
+                  "leftColumn": 0,
+                  "minWidth": 120,
+                  "mobileBottomRow": 274,
+                  "mobileLeftColumn": 0,
+                  "mobileRightColumn": 21,
+                  "mobileTopRow": 269,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"print\") }}",
+                  "originalBottomRow": 274,
+                  "originalTopRow": 269,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 21,
+                  "text": "Print on sheet printer",
+                  "tooltip": "{{ PackingSlips.issue(\"print\") }}",
+                  "topRow": 269,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "bc6160dbb1",
+                  "widgetName": "btnSlipPrint",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 274,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"confirm\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "4c4ee23ec0",
+                  "leftColumn": 21,
+                  "minWidth": 120,
+                  "mobileBottomRow": 274,
+                  "mobileLeftColumn": 21,
+                  "mobileRightColumn": 42,
+                  "mobileTopRow": 269,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"confirm\") }}",
+                  "originalBottomRow": 274,
+                  "originalTopRow": 269,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 42,
+                  "text": "Confirm paper copy",
+                  "tooltip": "{{ PackingSlips.issue(\"confirm\") }}",
+                  "topRow": 269,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "4c4ee23ec0",
+                  "widgetName": "btnSlipConfirm",
+                  "dynamicHeight": "FIXED"
+                },
+                {
+                  "animateLoading": true,
+                  "borderRadius": "{{appsmith.theme.borderRadius.appBorderRadius}}",
+                  "bottomRow": 274,
+                  "boxShadow": "none",
+                  "buttonColor": "{{appsmith.theme.colors.primaryColor}}",
+                  "buttonVariant": "PRIMARY",
+                  "disabledWhenInvalid": false,
+                  "dynamicBindingPathList": [
+                    {
+                      "key": "buttonColor"
+                    },
+                    {
+                      "key": "borderRadius"
+                    },
+                    {
+                      "key": "isDisabled"
+                    },
+                    {
+                      "key": "tooltip"
+                    }
+                  ],
+                  "dynamicPropertyPathList": [],
+                  "dynamicTriggerPathList": [
+                    {
+                      "key": "onClick"
+                    }
+                  ],
+                  "isDefaultClickDisabled": true,
+                  "isDisabled": "{{ !!PackingSlips.issue(\"recover\") }}",
+                  "isLoading": false,
+                  "isVisible": true,
+                  "key": "7f1a459eb2",
+                  "leftColumn": 42,
+                  "minWidth": 120,
+                  "mobileBottomRow": 274,
+                  "mobileLeftColumn": 42,
+                  "mobileRightColumn": 64,
+                  "mobileTopRow": 269,
+                  "needsErrorInfo": false,
+                  "onClick": "{{ PackingSlips.run(\"recover\") }}",
+                  "originalBottomRow": 274,
+                  "originalTopRow": 269,
+                  "parentColumnSpace": 10.25,
+                  "parentId": "0",
+                  "parentRowSpace": 10,
+                  "placement": "CENTER",
+                  "recaptchaType": "V3",
+                  "renderMode": "CANVAS",
+                  "resetFormOnClick": false,
+                  "responsiveBehavior": "hug",
+                  "rightColumn": 64,
+                  "text": "Close unanswered print",
+                  "tooltip": "{{ PackingSlips.issue(\"recover\") }}",
+                  "topRow": 269,
+                  "type": "BUTTON_WIDGET",
+                  "version": 1,
+                  "widgetId": "7f1a459eb2",
+                  "widgetName": "btnSlipRecover",
+                  "dynamicHeight": "FIXED"
                 },
                 {
                   "animateLoading": true,
