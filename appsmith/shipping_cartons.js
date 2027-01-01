@@ -1,4 +1,4 @@
-// Optional carton suggestion and carton stock on Shipment Preparation (#196, migration 120).
+// Optional carton suggestion and carton stock on Shipment Preparation (#196, migration 123).
 // Nothing here blocks packing: the package form, quote and postage work without a carton.
 export default {
   box() {

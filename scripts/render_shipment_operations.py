@@ -325,7 +325,7 @@ CARTON_ADMIN_ROWS = [
 
 
 def carton_controls(children, page, text, select, note, checkbox, button, table):
-    """Optional carton suggestion and carton stock (migration 120). appsmith/shipping_cartons.js holds the behavior."""
+    """Optional carton suggestion and carton stock (migration 123). appsmith/shipping_cartons.js holds the behavior."""
     children[:] = [w for w in children if not CARTON_WIDGETS.match(w['widgetName'])]
     managing = 'chkCartonManage.isChecked'
 

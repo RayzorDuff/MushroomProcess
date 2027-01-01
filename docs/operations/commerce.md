@@ -601,7 +601,7 @@ update the measurements and obtain fresh approval before purchasing the label.
 #### Carton suggestion and stock
 
 **Suggest carton** on Shipment Preparation shows the smallest active carton in stock that holds the units of the box
-(migration 120). It is optional. Packing, quotes and postage work the same without it, and it never fills in the measured
+(migration 123). It is optional. Packing, quotes and postage work the same without it, and it never fills in the measured
 package. The suggestion uses inside dimensions to test the fit and outside dimensions to compare cartons.
 
 1. Open **Manage cartons and packed sizes** once to add each carton: stock code, inside and outside dimensions in inches and

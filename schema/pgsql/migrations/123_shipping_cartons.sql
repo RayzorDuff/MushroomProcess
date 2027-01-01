@@ -5,7 +5,7 @@ SET LOCAL lock_timeout = '10s';
 DO $$ BEGIN
  IF to_regprocedure('public.mp_shipping_unit_display(public.mp_commerce_inventory_assignments)') IS NULL
     OR to_regprocedure('public.mp_shipping_correct_manual(jsonb)') IS NULL THEN
-  RAISE EXCEPTION 'Install migrations through 102 before 120';
+  RAISE EXCEPTION 'Install migrations through 102 before 123';
  END IF;
 END $$;
 

@@ -18,7 +18,7 @@ SELECT to_regprocedure('public.mp_commerce_completion_status(text,text)') IS NOT
 REVOKE ALL ON FUNCTION public.mp_commerce_completion_status(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.mp_commerce_completion_status(text, text) TO :"operator_role";
 \endif
--- Installed by migration 120.
+-- Installed by migration 123.
 SELECT to_regprocedure('public.mp_shipping_carton(jsonb)') IS NOT NULL AS has_cartons \gset
 \if :has_cartons
 REVOKE ALL ON FUNCTION public.mp_shipping_carton(jsonb) FROM PUBLIC;

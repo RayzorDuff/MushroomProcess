@@ -422,9 +422,9 @@ there, then use **Check Editorial Content** under Advanced Administration, which
 open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
 created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
 
-### Shipping cartons (120)
+### Shipping cartons (123)
 
-`120_shipping_cartons.sql` requires 102. It adds a carton catalog with stock, packed product sizes and the carton recorded for
+`123_shipping_cartons.sql` requires 102. It adds a carton catalog with stock, packed product sizes and the carton recorded for
 a box. It is additive: no existing table, function, box, quote or label changes, and the catalog starts empty.
 
 Install it **before** you import the matching Appsmith export. Roles that may run `mp_shipping_action` receive the one new
