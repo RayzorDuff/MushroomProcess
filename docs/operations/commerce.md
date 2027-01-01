@@ -590,6 +590,57 @@ exist. Never restore an old whole database over live inventory to undo this feat
 
 Verify actual Appsmith import/browser navigation, installed Woo API compatibility, isolated restore, physical 4 × 6 barcode output and Zebra regression. Native PostgreSQL lifecycle/concurrency and synthetic renderer tests do not establish those gates. Carrier account, OAuth, payment arrangement, Labels/Payments privileges and TEM/production approval are separate. Automated pickup and tracking polling are not included.
 
+### Packing slips
+
+Product Fulfillment ends with a **Packing slips** section (migration 126). A slip is a US Letter PDF with a revision number.
+
+| Document | Content | When |
+| --- | --- | --- |
+| Whole order | Ordered items with a box to tick, prices, discounts, shipping, tax, total and payment state | One automatic copy when the order becomes ready; or **Prepare** |
+| Package | Ordered, in this box, in other boxes, still to follow. No prices | **Prepare** for a package that has units |
+
+The whole-order slip says what was ordered, not what was packed. Put the package slip in a parcel that holds only a part of the order.
+
+- **Prepare** reads the order again. Unchanged facts keep the revision. Changed facts make a new one and never print by themselves.
+- **Download PDF** works without the print service and never queues a print. Older revisions stay available.
+- **Print on sheet printer** queues one copy. *Accepted by the printer* does not prove that paper came out: use **Confirm paper copy**.
+- After an error, print again. A print without any answer stays closed to retries: look at the printer, enter what you found and use
+  **Close unanswered print**.
+- An order that is cancelled or refunded before its automatic copy prints is not printed.
+
+The facts come from the sales channel through the n8n workflow *MushroomProcess - Packing Slips - PGSQL*. The database accepts them
+only when currency, total, lines and quantities equal the admitted order and the sums are right; otherwise the section shows the
+reason and nothing is printed. Payment state comes only from payment evidence in MushroomProcess. Another sales channel needs its
+own reader that sends the same facts to `mp_packing_slip_worker`.
+
+ERPNext was reviewed as the source of the template. Its Packing Slip needs a Delivery Note, which this integration does not create,
+and its Sales Order has no original product names, coupons or recipient of the order. The document is therefore made here.
+
+#### Set up printing
+
+1. Import the workflow, check its credentials (*MP Shipping Print*, its webhook header and *WP DankMushrooms*) and activate it.
+   It stores no execution data because orders contain addresses.
+2. On the computer that prints Sterilizer Sheets, set `PACKING_SLIPS_ENABLED=true`, `PACKING_SLIP_API_URL` (the workflow's private webhook
+   URL) and `PACKING_SLIP_API_KEY` (the same header secret as the shipping labels). The printer is `STERI_SHEET_PRINTER`. Run
+   `--check-config`, then restart the service. The shipping-only instance refuses this setting.
+3. As the database owner, run the set-up. It also binds printing to this database server:
+
+```sql
+SELECT public.mp_packing_slip_configure(jsonb_build_object(
+  'merchant', '<merchant name>', 'contact', jsonb_build_array('<email>', '<web address>'),
+  'timezone', 'America/Denver', 'logo_base64', '<logo>', 'automatic', false));
+```
+
+`logo` is a baseline JPEG, dark on white, as one line of base64. The storefront logo is light on transparent, so convert it:
+`convert logo.png -alpha extract -negate -colorspace Gray -interlace none -quality 85 logo.jpg && base64 -w0 logo.jpg`.
+Print one synthetic or test order by hand first. Then run the same call with `'automatic', true`.
+
+A database restored on another server, or under another name, does not match the set-up: it neither requests nor prints slips. Running
+the set-up there would allow it. A physical copy of the same server files keeps its identity, so leave the workflow inactive there.
+
+Slips contain names and addresses. They stay in the database, in a table without direct access, and the print computer deletes its
+temporary file after each print. There is no automatic deletion of old slips yet.
+
 ### Carton selection and USPS Ground Advantage Cubic
 
 Choose a carton that fits the assigned items, required orientation, and protective

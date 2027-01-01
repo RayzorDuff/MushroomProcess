@@ -574,6 +574,20 @@ The migration stops if one of the `MAT-*` codes already exists with another cate
 No Appsmith import is needed. NocoDB must synchronize the `lots` table before it can show the new column. Keep the migration
 when you roll back an application release: after the first recorded step its tables are inventory history.
 
+### Packing slips (126)
+
+`126_packing_slips.sql` requires 066 and 114. It adds four tables, their functions and one trigger on `mp_commerce_orders` that asks
+for a slip when an order becomes ready. Nothing is asked for or printed until an owner runs the set-up, so installing it is
+quiet, and orders that were ready before are never printed automatically.
+
+1. Apply the migration, then run `operations/066_shipping_provision.sql` or `066_shipping_grants.sql` if the restricted roles do
+   not exist yet. Existing shipping roles receive the new functions from the migration.
+2. Import the matching Appsmith export. An older database only makes the new Packing slips section report an error.
+3. Follow [Packing slips](operations/commerce.md#packing-slips) for the workflow, the print computer and the set-up call.
+
+To stop automatic copies, run the set-up again with `"automatic": false`. To roll back, also restore the previous export and
+deactivate the workflow. Keep the migration and its documents.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

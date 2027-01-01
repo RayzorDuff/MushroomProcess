@@ -1327,6 +1327,18 @@
       "release": "1.6.0"
     },
     {
+      "id": "126_packing_slips",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/126_packing_slips.sql",
+      "sha256": "dc8ef9d9c1e7d5a4370d33f1a562c33caa9e457694bf5e3bb4224049b1698929",
+      "released": false,
+      "requires": [
+        "066_shipment_preparation",
+        "114_cash_collection"
+      ],
+      "release": "1.6.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",

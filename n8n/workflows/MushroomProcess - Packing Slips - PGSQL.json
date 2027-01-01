@@ -1,0 +1,315 @@
+{
+  "name": "MushroomProcess - Packing Slips - PGSQL",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mushroomprocess/packing-slips/print",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Packing slip print",
+      "id": "c9b1088d-9828-55fb-9170-44dd108fd53a",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "a2335495-0170-5b50-a440-d9fb03c390a2",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Zqpp1Znwrk4aO0vn",
+          "name": "MP Shipping Print Webhook"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.mp_packing_slip_print($1::jsonb) AS result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.body) ] }}"
+        }
+      },
+      "name": "Claim or result",
+      "id": "8afa4ec8-88b6-5af3-b0e6-b08f6b10defa",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        288,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "vIiKO9QFUFSWiPEU",
+          "name": "MP Shipping Print"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.result }}",
+        "options": {}
+      },
+      "name": "Print response",
+      "id": "981794e9-8248-514f-9ccf-a3d39c8a7ea4",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "name": "Every minute",
+      "id": "0272b7e9-ca32-5014-b0e6-1fa9b66f2574",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.mp_packing_slip_worker('{\"action\":\"pending\",\"provider\":\"woocommerce\"}'::jsonb) AS result;",
+        "options": {}
+      },
+      "name": "Wanted orders",
+      "id": "ad356ce9-a336-5435-bafa-6177cd43b879",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        288,
+        260
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "vIiKO9QFUFSWiPEU",
+          "name": "MP Shipping Print"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item for each order whose facts are wanted. Only this store's numeric order IDs are read.\nreturn ($json.result || []).filter(row => row.provider === 'woocommerce' && row.site_key === 'danks.store' &&\n  /^[1-9][0-9]*$/.test(String(row.external_order_id))).map(json => ({json}));"
+      },
+      "name": "Each order",
+      "id": "cf6a299c-b5fa-50a6-b103-8d4028e4e968",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://dankmushrooms.net/wp-json/wc/v3/orders/' + $json.external_order_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 20000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "name": "Read WooCommerce order",
+      "id": "4db0aa09-bdf1-5676-bba2-5bd88fc899de",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        260
+      ],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "Vyxbw5EZJ51qjL0t",
+          "name": "WP DankMushrooms"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// WooCommerce order -> facts of the packing slip. No payment data, notes, phone or email leave this node.\nconst order = $json;\nconst text = value => String(value ?? '').replace(/<[^>]*>/g, '').trim();\nconst money = value => (Math.round(Number(value || 0) * 100) / 100).toFixed(2);\nconst sum = (rows, key) => money(rows.reduce((total, row) => total + Number(row[key] || 0), 0));\nconst person = who => [text(who?.first_name), text(who?.last_name)].filter(Boolean).join(' ');\nconst expected = $('Each order').item.json.external_order_id;\nif (String(order.id) !== String(expected)) throw new Error('WooCommerce returned another order');\nconst methods = (order.shipping_lines || []).map(row => String(row.method_id));\nconst titles = (order.shipping_lines || []).map(row => text(row.method_title));\nconst method = methods.some(m => /^(pickup$|pickup_location|local_pickup)/.test(m)) ? 'pickup'\n  : methods.some(m => /^(local_delivery|szbd-shipping-method)/.test(m)) || titles.some(t => /local delivery/i.test(t)) ? 'local_delivery' : 'shipping';\nconst to = order.shipping || {};\nconst address = method === 'pickup' ? [] : [text(to.company), text(to.address_1), text(to.address_2),\n  [text(to.city), [text(to.state), text(to.postcode)].filter(Boolean).join(' ')].filter(Boolean).join(', '), text(to.country)].filter(Boolean);\nconst lines = (order.line_items || []).map(row => ({line_id: String(row.id), name: text(row.name), sku: text(row.sku),\n  quantity: Number(row.quantity), subtotal: money(row.subtotal)}));\nconst fees = (order.fee_lines || []).map(row => ({label: text(row.name) || 'Fee', amount: Number(row.total || 0)}));\nconst coupons = (order.coupon_lines || []).map(row => ({label: text(row.code), amount: money(row.discount)}));\nconst discounts = sum(coupons, 'amount') === money(order.discount_total) ? coupons : [{label: 'total', amount: money(order.discount_total)}];\nreturn {json: {provider: 'woocommerce', site_key: 'danks.store', external_order_id: String(order.id), action: 'store', facts: {\n  order_number: text(order.number || order.id), ordered_at: order.date_created_gmt + 'Z',\n  paid_at: order.date_paid_gmt ? order.date_paid_gmt + 'Z' : null, currency: order.currency, method,\n  method_title: titles.join(' / ') || {pickup: 'Pickup', local_delivery: 'Local delivery', shipping: 'Shipping'}[method],\n  recipient: (method === 'pickup' ? '' : person(to)) || person(order.billing) || 'Guest',\n  address: method === 'pickup' || address.length ? address : ['No address recorded'], lines,\n  discounts: discounts.concat(fees.filter(fee => fee.amount < 0).map(fee => ({label: fee.label, amount: money(-fee.amount)}))).filter(row => Number(row.amount) > 0),\n  fees: fees.filter(fee => fee.amount > 0).map(fee => ({label: fee.label, amount: money(fee.amount)})),\n  subtotal: sum(lines, 'subtotal'), shipping: money(order.shipping_total), tax: money(order.total_tax), total: money(order.total)\n}}};"
+      },
+      "name": "Facts of the slip",
+      "id": "3c2d2723-0a48-5243-a34c-18e08cfcec1c",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.mp_packing_slip_worker($1::jsonb) AS result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json) ] }}"
+        }
+      },
+      "name": "Store facts",
+      "id": "4aaa835f-7c66-5a51-928f-29afe2141031",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1400,
+        140
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "vIiKO9QFUFSWiPEU",
+          "name": "MP Shipping Print"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.mp_packing_slip_worker($1::jsonb) AS result;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify({action:'failed', provider:'woocommerce', site_key:'danks.store', external_order_id:$('Each order').item.json.external_order_id, error:'The order could not be read from WooCommerce'}) ] }}"
+        }
+      },
+      "name": "Try again later",
+      "id": "1769da8a-4aa9-5a4e-8e1c-4138855b77ea",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1400,
+        360
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "vIiKO9QFUFSWiPEU",
+          "name": "MP Shipping Print"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Packing slip print": {
+      "main": [
+        [
+          {
+            "node": "Claim or result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim or result": {
+      "main": [
+        [
+          {
+            "node": "Print response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Wanted orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wanted orders": {
+      "main": [
+        [
+          {
+            "node": "Each order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Each order": {
+      "main": [
+        [
+          {
+            "node": "Read WooCommerce order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read WooCommerce order": {
+      "main": [
+        [
+          {
+            "node": "Facts of the slip",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Try again later",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Facts of the slip": {
+      "main": [
+        [
+          {
+            "node": "Store facts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Try again later",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "versionId": "f0aa3883-836b-5086-bae6-be736829b494",
+  "tags": []
+}

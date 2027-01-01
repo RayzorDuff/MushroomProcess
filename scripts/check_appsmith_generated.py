@@ -37,6 +37,7 @@ RENDERERS = (
     'scripts/render_qr_scanning.py',
     'scripts/render_admin_settings.py',
     'scripts/render_lc_preparation.py',
+    'scripts/render_packing_slips.py',
 )
 RETIRED = {
     # Its Fulfillment_FulfillmentUI collection was replaced by the Product Fulfillment
