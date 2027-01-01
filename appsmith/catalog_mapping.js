@@ -1287,23 +1287,54 @@ export default {
     const problem = this.itemGroupRefreshIssue();
     if (problem) return showAlert(problem, 'info');
     const m = this.selectedMapping();
+    let result;
     await storeValue('catalog_busy', true, false);
     try {
-      const result = this.parse(await qCatalogAction.run({payload: JSON.stringify({
+      result = this.parse(await qCatalogAction.run({payload: JSON.stringify({
         action: 'request_item_group_refresh', ecommerce_id: m?.ecommerce_id ?? null,
         reason: 'Requested from Inventory & Commerce Mapping'
       })}));
-      showAlert(result.duplicate ? 'The lists are already being refreshed.'
-        : 'Requested the Item Groups and tax classifications from ERPNext and the categories from WooCommerce. It runs within about five minutes; the lists update here.', 'success');
       await this.loadItemGroups();
-      await this.startAutoRefresh(true);
-      return result;
     } catch (error) {
       showAlert(error?.message || String(error), 'error');
       await this.loadItemGroups();
+      return undefined;
     } finally {
       await removeValue('catalog_busy');
     }
+    const report = this.lookupReport(await this.runLookup());
+    showAlert(report.message, report.style);
+    await this.startAutoRefresh(true);
+    return result;
+  },
+  // Have n8n do the queued refresh now (RootedOps - Catalog Lookup). It gets no parameters: the request
+  // above, which the database authorized, says what to read. Without an answer the scheduled run does it.
+  async runLookup() {
+    let answer = null;
+    try {
+      const raw = await apiCatalogLookup.run();
+      answer = raw && raw.lists ? raw : null;
+    } catch (_) {
+      return null;
+    }
+    if (!answer) return null;
+    await this.loadItemGroups();
+    await this.loadTaxOptions();
+    await this.loadCategories();
+    return answer;
+  },
+  lookupReport(answer) {
+    const scheduled = 'It runs within about five minutes; the lists update here.';
+    if (!answer) {
+      return {style: 'success', message: 'Requested the Item Groups and tax classifications from ERPNext and the categories from WooCommerce. ' + scheduled};
+    }
+    const names = {item_groups: 'ERPNext Item Groups', tax_classifications: 'tax classifications', categories: 'WooCommerce categories'};
+    const having = states => Object.keys(names).filter(k => states.includes(answer.lists[k]?.state)).map(k => names[k]).join(', ');
+    const failed = having(['failed', 'disabled', 'retry_later']);
+    if (failed) return {style: 'warning', message: `Could not read now: ${failed}. The previous lists stay in use and automatic processing tries again.`};
+    const running = having(['running']);
+    if (running) return {style: 'info', message: `Still being read: ${running}. ${scheduled}`};
+    return {style: 'success', message: 'The ERPNext and WooCommerce lists are up to date.'};
   },
   linkChecklist() {
     const m = this.selectedMapping();
@@ -2086,6 +2117,7 @@ export default {
       await qCatalogAction.run({payload: JSON.stringify({action: 'request_item_group_refresh',
         ecommerce_id: this.selectedMapping()?.ecommerce_id ?? null, reason: 'The product form needs the current lists'})});
       await this.loadItemGroups();
+      await this.runLookup();
       await this.startAutoRefresh(true);
       return true;
     } catch (_) {

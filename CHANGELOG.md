@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- **Refresh Lists** in **Inventory & Commerce Mapping** reads ERPNext Item Groups, tax classifications and WooCommerce categories within seconds through the RootedOps catalog lookup workflow, and names the result of each list (#217). The scheduled refresh stays the fallback. Needs the new `mushroomprocess-catalog-lookup` datasource before publishing; see [Upgrading](docs/UPGRADING.md#on-demand-list-refresh-no-migration).
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.

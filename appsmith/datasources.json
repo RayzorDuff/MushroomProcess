@@ -80,6 +80,19 @@
       "probe": "Inventory - Commerce Mapping_qCatalogList",
       "verification": "Verify the connected database and role, then execute the catalog list action."
     },
+    "mushroomprocess-catalog-lookup": {
+      "plugin": "restapi-plugin",
+      "required": true,
+      "endpoint": "Environment-local n8n private origin plus production webhook prefix",
+      "credential": "Header Auth credential used only by RootedOps - Catalog Lookup",
+      "services": [
+        "RootedOps - Catalog Lookup n8n workflow"
+      ],
+      "bindings": "Inventory - Commerce Mapping apiCatalogLookup",
+      "probe": "Inventory - Commerce Mapping_apiCatalogLookup",
+      "verification": "Run the action. It takes no parameters and reads a list only when a refresh is queued or due. Expect status and lists in the answer. When the workflow is not published, the page uses the scheduled refresh.",
+      "authentication": "apiKey"
+    },
     "mushroomprocess-postgres": {
       "plugin": "postgres-plugin",
       "required": true,
