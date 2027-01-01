@@ -641,6 +641,21 @@ the set-up there would allow it. A physical copy of the same server files keeps 
 Slips contain names and addresses. They stay in the database, in a table without direct access, and the print computer deletes its
 temporary file after each print. There is no automatic deletion of old slips yet.
 
+### Delivery photo store
+
+Migration 127 can keep one private photo for each local delivery package. **No page or customer email uses it yet.** The rules it enforces:
+
+- A photo can be added, replaced or removed only between departure and the recorded delivery, and only with the matching order and
+  package. It never completes a delivery. A delivery without a photo stays valid.
+- Recording the delivery makes the photo final. Repeating an upload after a lost answer never stores a second one.
+- Only baseline JPEG up to 6 MB and 12,000 pixels a side is accepted. Location, device, comments, embedded previews and data after the
+  picture are removed before storage; only the orientation is kept. The uploaded original is not kept.
+- The photo goes to the customer only when that was chosen. The text for the customer is separate from the private delivery note.
+- Uploads, removals and views are recorded in the shipping audit, without the picture.
+
+Removing a photo erases the picture at once. To erase older ones, the database owner runs for example
+`SELECT public.mp_delivery_photo_purge(180);`. It keeps who, when and the hash. Nothing runs it automatically, and backups keep their copies.
+
 ### Carton selection and USPS Ground Advantage Cubic
 
 Choose a carton that fits the assigned items, required orientation, and protective

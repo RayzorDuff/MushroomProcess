@@ -52,5 +52,12 @@ GRANT EXECUTE ON FUNCTION public.mp_packing_slip(jsonb) TO mp_shipping_operator;
 GRANT EXECUTE ON FUNCTION public.mp_packing_slip_print(jsonb), public.mp_packing_slip_worker(jsonb) TO mp_shipping_print;
 \endif
 
+-- Installed by migration 127.
+SELECT to_regprocedure('public.mp_delivery_photo(jsonb)') IS NOT NULL AS has_delivery_photos \gset
+\if :has_delivery_photos
+REVOKE ALL ON FUNCTION public.mp_delivery_photo(jsonb) FROM PUBLIC, mp_shipping_operator, mp_shipping_print, mp_shipping_worker;
+GRANT EXECUTE ON FUNCTION public.mp_delivery_photo(jsonb) TO mp_shipping_operator;
+\endif
+
 \ir 066_shipping_verify_roles.inc
 COMMIT;

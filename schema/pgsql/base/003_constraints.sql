@@ -636,6 +636,22 @@ ALTER TABLE ONLY public.mp_commerce_zero_balance_receipts
 
 
 --
+-- Name: mp_delivery_photos mp_delivery_photos_box_id_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_delivery_photos
+    ADD CONSTRAINT mp_delivery_photos_box_id_reference_key UNIQUE (box_id, reference);
+
+
+--
+-- Name: mp_delivery_photos mp_delivery_photos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_delivery_photos
+    ADD CONSTRAINT mp_delivery_photos_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: mp_ecwid_inventory_publications mp_ecwid_inventory_publications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3238,6 +3254,13 @@ CREATE INDEX mp_commerce_cash_events_receipt ON public.mp_commerce_cash_events U
 
 
 --
+-- Name: mp_delivery_photos_one_current; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX mp_delivery_photos_one_current ON public.mp_delivery_photos USING btree (box_id) WHERE (removed_at IS NULL);
+
+
+--
 -- Name: mp_fulfillment_allocations_order_line_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3452,6 +3475,20 @@ CREATE TRIGGER mp_commerce_guard_picked_product BEFORE UPDATE OF storage_locatio
 --
 
 CREATE TRIGGER mp_commerce_guard_zero_balance_revision BEFORE UPDATE OF snapshot ON public.mp_commerce_orders FOR EACH ROW EXECUTE FUNCTION public.mp_commerce_guard_zero_balance_revision();
+
+
+--
+-- Name: mp_shipping_boxes mp_delivery_photo_bind; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_delivery_photo_bind AFTER UPDATE OF delivered_at ON public.mp_shipping_boxes FOR EACH ROW WHEN (((old.delivered_at IS NULL) AND (new.delivered_at IS NOT NULL))) EXECUTE FUNCTION public.mp_delivery_photo_bind();
+
+
+--
+-- Name: mp_delivery_photos mp_delivery_photo_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_delivery_photo_immutable BEFORE DELETE OR UPDATE ON public.mp_delivery_photos FOR EACH ROW EXECUTE FUNCTION public.mp_delivery_photo_immutable();
 
 
 --
@@ -5819,6 +5856,14 @@ ALTER TABLE ONLY public.mp_commerce_shipped_products
 
 ALTER TABLE ONLY public.mp_commerce_zero_balance_receipts
     ADD CONSTRAINT mp_commerce_zero_balance_rece_provider_site_key_external_o_fkey FOREIGN KEY (provider, site_key, external_order_id) REFERENCES public.mp_commerce_orders(provider, site_key, external_order_id);
+
+
+--
+-- Name: mp_delivery_photos mp_delivery_photos_box_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_delivery_photos
+    ADD CONSTRAINT mp_delivery_photos_box_id_fkey FOREIGN KEY (box_id) REFERENCES public.mp_shipping_boxes(id);
 
 
 --

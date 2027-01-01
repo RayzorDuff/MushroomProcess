@@ -31,5 +31,11 @@ REVOKE ALL ON FUNCTION public.mp_packing_slip(jsonb), public.mp_packing_slip_pri
 GRANT EXECUTE ON FUNCTION public.mp_packing_slip(jsonb) TO :"operator_role";
 GRANT EXECUTE ON FUNCTION public.mp_packing_slip_print(jsonb), public.mp_packing_slip_worker(jsonb) TO :"daemon_role";
 \endif
+-- Installed by migration 127.
+SELECT to_regprocedure('public.mp_delivery_photo(jsonb)') IS NOT NULL AS has_delivery_photos \gset
+\if :has_delivery_photos
+REVOKE ALL ON FUNCTION public.mp_delivery_photo(jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.mp_delivery_photo(jsonb) TO :"operator_role";
+\endif
 -- No direct table/sequence grants. Functions have fixed search paths and fully qualified tables.
 COMMIT;
