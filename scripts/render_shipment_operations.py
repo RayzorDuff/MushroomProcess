@@ -301,6 +301,103 @@ def cash_controls(children, page, text, field, checkbox, button):
     children[:] = [w for w in children if w['widgetName'] not in names] + added
 
 
+CARTON_TEXT_FIELDS = {'Code': ('stock_code', 'Stock code'), 'Description': ('description', 'Description')}
+CARTON_NUMBER_FIELDS = {
+    'InnerLength': ('inner_length', 'Inside length (in)'), 'InnerWidth': ('inner_width', 'Inside width (in)'),
+    'InnerHeight': ('inner_height', 'Inside height (in)'), 'OuterLength': ('outer_length', 'Outside length (in)'),
+    'OuterWidth': ('outer_width', 'Outside width (in)'), 'OuterHeight': ('outer_height', 'Outside height (in)'),
+    'Weight': ('empty_weight_oz', 'Empty weight (oz)'),
+}
+CARTON_COLUMNS = {'stock_code': 'Stock code', 'description': 'Description', 'inside': 'Inside', 'outside': 'Outside',
+                  'empty_weight_oz': 'Empty weight (oz)', 'on_hand': 'In stock', 'active': 'Active', 'id': 'Carton identifier'}
+CARTON_WIDGETS = re.compile(r'(txt|sel|btn|inp|chk|tbl)(Carton|Packed)')
+CARTON_ROWS = [(7, ['selCarton', 'btnCartonSuggest', 'btnCartonUse', 'btnCartonReturn']), (9, ['txtCarton'])]
+CARTON_ADMIN_ROWS = [
+    (5, ['chkCartonManage']),
+    (7, ['selPackedProduct', 'inpPackedLength', 'inpPackedWidth', 'inpPackedHeight', 'inpPackedPadding']),
+    (5, ['chkPackedUpright', 'btnPackedSave']),
+    (24, ['tblCartons']),
+    (7, ['inpCartonCode', 'inpCartonDescription', 'inpCartonWeight']),
+    (7, [f'inpCarton{side}{axis}' for side in ('Inner', 'Outer') for axis in ('Length', 'Width', 'Height')]),
+    (5, ['chkCartonActive', 'btnCartonSave', 'btnCartonNew']),
+    (7, ['inpCartonQuantity', 'inpCartonReason', 'btnCartonReceive', 'btnCartonCount']),
+]
+
+
+def carton_controls(children, page, text, select, note, checkbox, button, table):
+    """Optional carton suggestion and carton stock (migration 123). appsmith/shipping_cartons.js holds the behavior."""
+    children[:] = [w for w in children if not CARTON_WIDGETS.match(w['widgetName'])]
+    managing = 'chkCartonManage.isChecked'
+
+    def add(template, name, visible, **props):
+        widget = clone(template, page, name, dynamicHeight='FIXED', **props)
+        for key in ('dynamicBindingPathList', 'dynamicTriggerPathList'):
+            widget[key] = [e for e in widget.get(key, []) if e['key'] not in
+                           {'text', 'label', 'placeholderText', 'defaultText', 'defaultOptionValue', 'isDisabled', 'onRowSelected'}]
+        bind(widget, 'isVisible', visible)
+        children.append(widget)
+        return widget
+
+    def field(name, label, default=None, kind='NUMBER'):
+        widget = add(note, name, managing, label=label, labelText=label, placeholderText='', defaultText='', inputType=kind)
+        if default:
+            bind(widget, 'defaultText', default)
+        bind(widget, 'isDisabled', 'Cartons.busy()')
+
+    def choice(name, visible, label, options, default):
+        widget = add(select, name, visible, label=label, labelText=label)
+        bind(widget, 'sourceData', options)
+        bind(widget, 'defaultOptionValue', default)
+        bind(widget, 'isDisabled', 'Cartons.busy()')
+
+    def check(name, visible, label, default=None):
+        widget = add(checkbox, name, visible, label=label, defaultCheckedState=False)
+        if default:
+            bind(widget, 'defaultCheckedState', default)
+
+    def act(name, label, action, visible):
+        widget = add(button, name, visible, text=label)
+        bind(widget, 'onClick', f'Cartons.run("{action}")', 'dynamicTriggerPathList')
+        bind(widget, 'isDisabled', f'!!Cartons.issue("{action}")')
+        bind(widget, 'tooltip', f'Cartons.issue("{action}")')
+
+    boxed, loaded = '!!ShippingOps.box().id', '!!Cartons.data().cartons'
+    summary = add(text, 'txtCarton', boxed)
+    bind(summary, 'text', 'Cartons.summary()')
+    choice('selCarton', loaded, 'Carton', 'Cartons.options()', 'Cartons.proposed()')
+    act('btnCartonSuggest', 'Suggest carton', 'load', boxed)
+    act('btnCartonUse', 'Use this carton', 'use', loaded)
+    act('btnCartonReturn', 'Return carton to stock', 'return', '!!Cartons.data().confirmed')
+    check('chkCartonManage', loaded, 'Manage cartons and packed sizes')
+
+    choice('selPackedProduct', managing, 'Product in this box', 'Cartons.products()', 'Cartons.firstProduct()')
+    for name, key, label in (('Length', 'length', 'Packed length (in)'), ('Width', 'width', 'Packed width (in)'),
+                             ('Height', 'height', 'Packed height (in)'), ('Padding', 'padding', 'Padding per side (in)')):
+        field('inpPacked' + name, label, f'Cartons.packed("{key}")')
+    check('chkPackedUpright', managing, 'Keep upright', 'Cartons.packed("keep_upright")')
+    act('btnPackedSave', 'Save packed size', 'packed_size', managing)
+
+    stock = add(table, 'tblCartons', managing, multiRowSelection=False, primaryColumnId='id', isVisibleDownload=False,
+                defaultSelectedRowIndices=[])
+    tables(stock, CARTON_COLUMNS, hidden=('id',), native_columns=True)
+    stock['columnWidthMap'] = {'stock_code': 140, 'description': 200, 'inside': 170, 'outside': 170}
+    table_rows(stock, 'Cartons.cartons().map(carton => ({...carton, active: carton.active ? "Yes" : "No", '
+               'inside: Cartons.size(carton, "inner"), outside: Cartons.size(carton, "outer")}))', CARTON_COLUMNS)
+    bind(stock, 'defaultSelectedRowIndex', 'Cartons.cartons().findIndex(carton => carton.id === Cartons.editing().id)')
+    bind(stock, 'onRowSelected', 'Cartons.edit(tblCartons.selectedRow.id)', 'dynamicTriggerPathList')
+    for name, (key, label) in CARTON_TEXT_FIELDS.items():
+        field('inpCarton' + name, label, f'Cartons.field("{key}")', 'TEXT')
+    for name, (key, label) in CARTON_NUMBER_FIELDS.items():
+        field('inpCarton' + name, label, f'Cartons.field("{key}")')
+    check('chkCartonActive', managing, 'Active', 'Cartons.editing().active !== false')
+    act('btnCartonSave', 'Save carton', 'save', managing)
+    act('btnCartonNew', 'Clear form for a new carton', 'new', managing)
+    field('inpCartonQuantity', 'Cartons received or counted')
+    field('inpCartonReason', 'Reason for the count', kind='TEXT')
+    act('btnCartonReceive', 'Add received cartons', 'receive', managing)
+    act('btnCartonCount', 'Set counted stock', 'count', managing)
+
+
 def update_stage(root, page, nav, date_template, detail_checkbox, service_select=None):
     children = root['children']
     stage = ['preparation', 'carrier', 'delivery'][PAGES.index(page)]
@@ -496,6 +593,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             bind(named(children, name), 'isDisabled', 'ShippingOps.busy() || ShippingOps.box().postage !== "none"')
         bind(named(children, 'btnShipPrint'), 'text',
              'ShippingOps.box().carrier_environment === "tem" ? "Queue TEM label (test)" : "Queue saved carrier label"')
+        carton_controls(children, page, checkout, select, named(children, 'inpShipNote'), detail_checkbox, button, units)
         quote = clone(checkout, page, 'txtShipApprovalQuote', dynamicHeight='FIXED')
         quote_visible = unpurchased + ' && ShippingOps.currentQuote(ShippingOps.box())'
         bind(quote, 'isVisible', quote_visible)
@@ -669,6 +767,7 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
             (6, ['txtShipUnitCount', 'btnShipSelectAll', 'btnShipClearUnits']),
             (36, ['tblShippingUnits']), (7, ['selOperationalMethod', 'inpShipNote']),
             (5, ['btnShipCreate', 'btnShipUnits', 'btnShipMethod', 'btnShipReopen']),
+        ] + CARTON_ROWS + [
             (7, ['inpShipFirst', 'inpShipLast', 'inpShipStreet', 'inpShipApt']),
             (7, ['inpShipCity', 'inpShipState', 'inpShipZip']),
             (7, ['inpShipPounds', 'inpShipOunces', 'inpShipLength', 'inpShipWidth', 'inpShipHeight']),
@@ -693,6 +792,8 @@ def update_stage(root, page, nav, date_template, detail_checkbox, service_select
     else:
         rows += [(6, ['txtWooCash'])] + CASH_ROWS + [(7, ['inpShipNote']), (5, ['btnShipLocal', 'btnShipDelivered', 'btnShipException']),
                  (7, ['selManualCarrier', 'inpManualTracking', 'btnShipCorrect'])]
+    if stage == 'preparation':
+        rows += CARTON_ADMIN_ROWS
     rows.append((5, ['chkShipDetails']))
     if stage == 'preparation':
         rows.append((6, ['btnShipTestLabel']))
@@ -1057,6 +1158,7 @@ def render_operations(original):
     }
     for page in PAGES:
         update_collection(app, page, 'ShippingOps', stage_sources[page])
+    update_collection(app, PAGES[0], 'Cartons', 'shipping_cartons.js')
     update_collection(app, 'Carrier Pickup', 'CarrierPickup', 'carrier_pickup.js')
     update_collection(app, 'Fulfillment', 'WooFulfillment', 'woo_fulfillment_ui.js')
     for page in ('Fulfillment', PAGES[2]):
@@ -1094,6 +1196,11 @@ SELECT CASE WHEN NULLIF(packet->>'id', '') IS NOT NULL
             configure_query(correction, 'qShippingCorrect', page, """SELECT public.mp_shipping_correct_manual({{ this.params.payload }}::jsonb || jsonb_build_object(
         'operator',{{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;""")
             app['actionList'].append(correction)
+    if not any(action['id'] == f'{PAGES[0]}_qShippingCarton' for action in app['actionList']):
+        carton = copy.deepcopy(action_template)
+        configure_query(carton, 'qShippingCarton', PAGES[0], """SELECT public.mp_shipping_carton({{ this.params.payload }}::jsonb || jsonb_build_object(
+        'operator',{{ String(appsmith.user.email || appsmith.user.name || '') }}::text)) AS result;""")
+        app['actionList'].append(carton)
     if not any(action['id'] == f'{PAGES[2]}_qOrderCompletion' for action in app['actionList']):
         completion = copy.deepcopy(action_template)
         configure_query(completion, 'qOrderCompletion', PAGES[2], """SELECT public.mp_commerce_completion_status(

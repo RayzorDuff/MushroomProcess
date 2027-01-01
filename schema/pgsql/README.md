@@ -130,6 +130,7 @@ Files in `migrations/`. The registry lists the current batch.
 - [120_reporting_lineage_graph.sql](migrations/120_reporting_lineage_graph.sql)
 - [121_lifecycle_forecasting.sql](migrations/121_lifecycle_forecasting.sql)
 - [122_ingredient_receipts.sql](migrations/122_ingredient_receipts.sql)
+- [123_shipping_cartons.sql](migrations/123_shipping_cartons.sql)
 
 ## Archived transition 1.3.0 (from 1.2.0)
 

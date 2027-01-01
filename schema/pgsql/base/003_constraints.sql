@@ -972,6 +972,14 @@ ALTER TABLE ONLY public.mp_shipping_audit
 
 
 --
+-- Name: mp_shipping_box_cartons mp_shipping_box_cartons_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_box_cartons
+    ADD CONSTRAINT mp_shipping_box_cartons_pkey PRIMARY KEY (box_id);
+
+
+--
 -- Name: mp_shipping_box_units mp_shipping_box_units_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1020,6 +1028,38 @@ ALTER TABLE ONLY public.mp_shipping_carrier_policy_audit
 
 
 --
+-- Name: mp_shipping_carton_events mp_shipping_carton_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_carton_events
+    ADD CONSTRAINT mp_shipping_carton_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: mp_shipping_carton_events mp_shipping_carton_events_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_carton_events
+    ADD CONSTRAINT mp_shipping_carton_events_reference_key UNIQUE (reference);
+
+
+--
+-- Name: mp_shipping_cartons mp_shipping_cartons_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_cartons
+    ADD CONSTRAINT mp_shipping_cartons_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: mp_shipping_cartons mp_shipping_cartons_stock_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_cartons
+    ADD CONSTRAINT mp_shipping_cartons_stock_code_key UNIQUE (stock_code);
+
+
+--
 -- Name: mp_shipping_cost_events mp_shipping_cost_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1049,6 +1089,14 @@ ALTER TABLE ONLY public.mp_shipping_internal_labels
 
 ALTER TABLE ONLY public.mp_shipping_internal_labels
     ADD CONSTRAINT mp_shipping_internal_labels_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: mp_shipping_packed_sizes mp_shipping_packed_sizes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_packed_sizes
+    ADD CONSTRAINT mp_shipping_packed_sizes_pkey PRIMARY KEY (item_id, package_size);
 
 
 --
@@ -3618,6 +3666,13 @@ CREATE TRIGGER mp_product_family_visibility BEFORE INSERT ON public.mp_catalog_p
 --
 
 CREATE TRIGGER mp_product_family_visibility BEFORE INSERT OR UPDATE OF intended_visibility ON public.mp_catalog_visibility FOR EACH ROW EXECUTE FUNCTION public.mp_product_family_visibility();
+
+
+--
+-- Name: mp_shipping_carton_events mp_shipping_carton_events_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_shipping_carton_events_immutable BEFORE DELETE OR UPDATE ON public.mp_shipping_carton_events FOR EACH ROW EXECUTE FUNCTION public.mp_shipping_carton_events_immutable();
 
 
 --
@@ -6205,6 +6260,30 @@ ALTER TABLE ONLY public.mp_shipping_audit
 
 
 --
+-- Name: mp_shipping_box_cartons mp_shipping_box_cartons_box_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_box_cartons
+    ADD CONSTRAINT mp_shipping_box_cartons_box_id_fkey FOREIGN KEY (box_id) REFERENCES public.mp_shipping_boxes(id);
+
+
+--
+-- Name: mp_shipping_box_cartons mp_shipping_box_cartons_carton_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_box_cartons
+    ADD CONSTRAINT mp_shipping_box_cartons_carton_id_fkey FOREIGN KEY (carton_id) REFERENCES public.mp_shipping_cartons(id);
+
+
+--
+-- Name: mp_shipping_box_cartons mp_shipping_box_cartons_suggested_carton_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_box_cartons
+    ADD CONSTRAINT mp_shipping_box_cartons_suggested_carton_id_fkey FOREIGN KEY (suggested_carton_id) REFERENCES public.mp_shipping_cartons(id);
+
+
+--
 -- Name: mp_shipping_box_units mp_shipping_box_units_box_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6237,6 +6316,22 @@ ALTER TABLE ONLY public.mp_shipping_carrier_config
 
 
 --
+-- Name: mp_shipping_carton_events mp_shipping_carton_events_box_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_carton_events
+    ADD CONSTRAINT mp_shipping_carton_events_box_id_fkey FOREIGN KEY (box_id) REFERENCES public.mp_shipping_boxes(id);
+
+
+--
+-- Name: mp_shipping_carton_events mp_shipping_carton_events_carton_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_carton_events
+    ADD CONSTRAINT mp_shipping_carton_events_carton_id_fkey FOREIGN KEY (carton_id) REFERENCES public.mp_shipping_cartons(id);
+
+
+--
 -- Name: mp_shipping_cost_events mp_shipping_cost_events_box_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6250,6 +6345,14 @@ ALTER TABLE ONLY public.mp_shipping_cost_events
 
 ALTER TABLE ONLY public.mp_shipping_internal_labels
     ADD CONSTRAINT mp_shipping_internal_labels_box_id_fkey FOREIGN KEY (box_id) REFERENCES public.mp_shipping_boxes(id);
+
+
+--
+-- Name: mp_shipping_packed_sizes mp_shipping_packed_sizes_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_shipping_packed_sizes
+    ADD CONSTRAINT mp_shipping_packed_sizes_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.items(nocopk);
 
 
 --

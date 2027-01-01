@@ -36,5 +36,12 @@ REVOKE ALL ON FUNCTION public.mp_commerce_completion_status(text, text) FROM PUB
 GRANT EXECUTE ON FUNCTION public.mp_commerce_completion_status(text, text) TO mp_shipping_operator;
 \endif
 
+-- Installed by migration 123.
+SELECT to_regprocedure('public.mp_shipping_carton(jsonb)') IS NOT NULL AS has_cartons \gset
+\if :has_cartons
+REVOKE ALL ON FUNCTION public.mp_shipping_carton(jsonb) FROM PUBLIC, mp_shipping_print, mp_shipping_worker;
+GRANT EXECUTE ON FUNCTION public.mp_shipping_carton(jsonb) TO mp_shipping_operator;
+\endif
+
 \ir 066_shipping_verify_roles.inc
 COMMIT;

@@ -1301,6 +1301,17 @@
       "release": "1.6.0"
     },
     {
+      "id": "123_shipping_cartons",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/123_shipping_cartons.sql",
+      "sha256": "61d181013aeef421a8379cd1b7c72f52b7026d8cf5c907365b35e3498388759b",
+      "released": false,
+      "requires": [
+        "102_manual_shipment_correction"
+      ],
+      "release": "1.6.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",
