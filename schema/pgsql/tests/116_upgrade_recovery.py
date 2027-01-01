@@ -163,8 +163,9 @@ def main():
         populate(SOURCE)
         before, shape = fingerprint(SOURCE)
 
+        paths = {path.stem: path for path in migrations}
         for migration in NEW:
-            sql = (SCHEMA / f'migrations/{migration}.sql').read_text()
+            sql = paths[migration].read_text()
             check(f'{migration} is pending', state(SOURCE, migration) == 'pending')
             head, commit, tail = sql.rpartition('\nCOMMIT;')
             check(f'{migration} is one transaction', commit and '\nCOMMIT;' not in head)
@@ -174,11 +175,11 @@ def main():
             check(f'{migration} interrupted', lost.returncode != 0)
             check(f'{migration} left nothing behind', state(SOURCE, migration) == 'pending'
                   and fingerprint(SOURCE, shape)[0] == before)
-            psql(SOURCE, file=SCHEMA / f'migrations/{migration}.sql')
+            psql(SOURCE, file=paths[migration])
             check(f'{migration} applied after the interruption', state(SOURCE, migration) == 'applied')
             check(f'{migration} kept existing mappings, orders and availability',
                   fingerprint(SOURCE, shape)[0] == before)
-            again = psql(SOURCE, file=SCHEMA / f'migrations/{migration}.sql', check=False)
+            again = psql(SOURCE, file=paths[migration], check=False)
             check(f'{migration} refuses a second run without changing anything', again.returncode != 0
                   and state(SOURCE, migration) == 'applied' and fingerprint(SOURCE, shape)[0] == before)
 

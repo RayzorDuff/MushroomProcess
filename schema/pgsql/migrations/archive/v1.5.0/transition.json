@@ -1,0 +1,203 @@
+{
+  "from": "1.4.0",
+  "to": "1.5.0",
+  "runnable": true,
+  "migrations": [
+    {
+      "id": "065_production_printer_routing",
+      "sha256": "8cd3f55c22760a94264a42bb5534ae195ec21be0f1fa0dcfc6320b5b4064804f"
+    },
+    {
+      "id": "066_shipment_preparation",
+      "sha256": "53986e1bfba2ea4c2ab141786e2dbc19e32bbf596bc29a34053273ef189757a0"
+    },
+    {
+      "id": "067_usps_worker_recovery",
+      "sha256": "d4230b087b7c13e35dae6fd51f82b42494ea552be697a6032f8fbf9e7d77b805"
+    },
+    {
+      "id": "068_shipment_operations",
+      "sha256": "411a0bc10e1ace566084b86ef0114995f28849237a83bfc24af9dbf26a9a0b70"
+    },
+    {
+      "id": "069_shipping_zip_and_print_target",
+      "sha256": "ef136b6bf5443de4f7aa6e0b22ad41be685da5e833567fa6390fcce7b84bad46"
+    },
+    {
+      "id": "071_woo_zero_balance",
+      "sha256": "038b86001c7b82ce7a82258a9531ad2ef3f760f2e6434528cd0c359789d790d9"
+    },
+    {
+      "id": "072_usps_carrier_provenance",
+      "sha256": "45f4cff13184218382ae627638e15d265a95c46351d43dfe618ec393b8b5781d"
+    },
+    {
+      "id": "073_usps_pickups",
+      "sha256": "02aa520c501603a5974144aa73bf89cfbd2924ed2885514b4c6f68a5d3a4d52c"
+    },
+    {
+      "id": "074_inventory_commerce_mapping",
+      "sha256": "593aa0b5d45e76a42158c352fbfd92a8b44c5d57aeefbb7beee52745d1b8a8cb"
+    },
+    {
+      "id": "075_dried_weight_eligibility",
+      "sha256": "ea8ba0549745eef3b1e3d6f291f26a4852ce9dbf05be2b5da06417271ebb32bc"
+    },
+    {
+      "id": "076_shipping_operator_readiness",
+      "sha256": "05f9cef0ff7f877baff015650c3f1580c9d5df12ad1713bf959f0f732ced34ea"
+    },
+    {
+      "id": "077_preserve_disabled_order_holds",
+      "sha256": "f4e7bf92b2b515d7fdbc67e1221ba765bb8c84883f34eec9716070b80f81cfef"
+    },
+    {
+      "id": "078_shipping_carrier_scope",
+      "sha256": "c867d51ef6442e6876e5b41fb4cb52b1784350d57abf67ced6d7a91be9861d83"
+    },
+    {
+      "id": "079_shipping_print_confirmation_retry",
+      "sha256": "364939c3c95797b1f28859c237ecd21a74c644543fa45ec4bb7e2e644f7b4bfd"
+    },
+    {
+      "id": "080_catalog_tax_readiness",
+      "sha256": "af4c505b60b8149588b38d30bd56eea01faa1a5a86b735ad83b73d6acc53481f"
+    },
+    {
+      "id": "081_catalog_tax_commit",
+      "sha256": "8fc218f24e49f3f3e53ae7d4633b54e7877406a3684e142d0cb71da0b26c8805"
+    },
+    {
+      "id": "082_catalog_activation_upsert",
+      "sha256": "44dae65ee730f2c11da8c929f827426e1fc6876408440dc911136f1da31cd201"
+    },
+    {
+      "id": "083_catalog_tax_revocation",
+      "sha256": "4c4adc79584738b85665da7a918f2a8a113e7136d91d39e663e6697af0354a93"
+    },
+    {
+      "id": "084_shipping_unit_display_size",
+      "sha256": "d72cea7d211890297ca3823adfcbc6a7391e22d8801cf6148ba55dffb5a16036"
+    },
+    {
+      "id": "085_production_shipping_policy",
+      "sha256": "59a602221c71bc233c761de0945eccc6784d0077833ab571c920ce1432f9828f"
+    },
+    {
+      "id": "086_production_carrier_pickup",
+      "sha256": "9e0930064379e8183f628551e86c22b3d0e18f28751a7c7a102a2e7cbce20e6f"
+    },
+    {
+      "id": "088_shipping_policy_readonly_and_roles",
+      "sha256": "ed30c11411b2af1f5dba7566d8e3a77ddc80776f667102a5124640e73fed54c9"
+    },
+    {
+      "id": "089_usps_tracking_and_custody",
+      "sha256": "ba9a22648eb3646163a16088315528825eba3e60bfa96362886ddd5ca83ed431"
+    },
+    {
+      "id": "089_shipping_tracking_grants",
+      "sha256": "bec5b314c5b672369a241deb392d8a247b62cc3367a9a977e64044b81c1f26f2"
+    },
+    {
+      "id": "090_bulk_manual_custody_confirmation",
+      "sha256": "088c90eb53fa75d751ae87f6654376aafdc5f16ab3cd527de40ed8a97406b40a"
+    },
+    {
+      "id": "091_method_specific_fulfillment_milestones",
+      "sha256": "153540a6a8de27e2710c58f9e07ebebb01545661d093631a2bedca9a3abad434"
+    },
+    {
+      "id": "092_local_delivery_label",
+      "sha256": "9ad4f0c85a0ae9b099600619ba705e4f03dda2fe453b5f8765886fea33b66674"
+    },
+    {
+      "id": "093_catalog_list_performance",
+      "sha256": "71a9c79a45d1475e6294319467cd626127d0cdab30838d8d28f072fef70bf692"
+    },
+    {
+      "id": "094_catalog_visibility",
+      "sha256": "f25ed9ff2ae6efa8d6b0992f6837a028ba19f475033472175639049aeb1101e8"
+    },
+    {
+      "id": "095_heat_treatment",
+      "sha256": "62e5d0277127794b8b78297d22c2697742eb34e072ae3d26a7908040eca7f42f"
+    },
+    {
+      "id": "096_catalog_product_workflow",
+      "sha256": "8d98729eec5b6d6fd67ff4e1195fe7f6430a453eb8359155d7c032d992b96bfd"
+    },
+    {
+      "id": "097_catalog_local_lifecycle",
+      "sha256": "35a3a247744daca491fde5338c2901d98cc03754229483b9829ba8104006abc3"
+    },
+    {
+      "id": "098_catalog_publication_readiness",
+      "sha256": "81fdfd25e50aa1da49713c5a6c94307161eda03f76aadec55ead114ec8a896f9"
+    },
+    {
+      "id": "099_catalog_automatic_processing",
+      "sha256": "bd8f4527527f7ed2d7b4f784c5293da0296257c3a11423acb7e9a3dc06b8b06a"
+    },
+    {
+      "id": "101_generated_id_collisions",
+      "sha256": "bf19f595c72e0395d3e501b00030d97ee440fdc86b98234daac78450f56ed683"
+    },
+    {
+      "id": "102_manual_shipment_correction",
+      "sha256": "72a2da25b4cbbe4a2d4bd1e8a55c81a5dc11e2ebb91b0fcc60ae88c4d24ced42"
+    },
+    {
+      "id": "103_order_completion",
+      "sha256": "0b0bd505f1d72a247ae87a23b58651b5a9e0137ff82857e6fe419b553425c6c7"
+    },
+    {
+      "id": "104_stock_publisher",
+      "sha256": "de2014d2fd59d620deff34d62c8947cbf05f783573f8bb26392b1a9f55ff5246"
+    },
+    {
+      "id": "105_publish_and_activate",
+      "sha256": "578aeedcb49ee9a881ed7ac69fa66f0c168d1da125d333ad7867edbf38e8af74"
+    },
+    {
+      "id": "106_catalog_storefront_details",
+      "sha256": "08e0d957e8441d9c2a6a9e9d8901159b3123599be88582a14d3a317097ce93c7"
+    },
+    {
+      "id": "107_harvest_multiple_lots",
+      "sha256": "0fc953d12dddf3928b70477662daf6cce6680d9ee1cc3b05e5758a6a96a6fb79"
+    },
+    {
+      "id": "108_application_settings",
+      "sha256": "ca710d43ab352e380714d5b2e975ad66e518f793a617c9c3828d131effe3f74c"
+    },
+    {
+      "id": "109_cash_orders",
+      "sha256": "c811af6bb28636053ca5186400b2f746c5f10d1f3282fd82737b1a6907fbfb56"
+    },
+    {
+      "id": "110_lifecycle_state_reconciliation",
+      "sha256": "63fdf69ae51436edee2ea77a4cc85401f6e5874faaf8b021e4f22c003a64cc60"
+    },
+    {
+      "id": "111_cash_deferral_shipping_methods",
+      "sha256": "f49ab9ea68d287fd8a5ea3f7dfdcc24b27f6bb8088ecf9d726bc16fac64f8117"
+    },
+    {
+      "id": "114_cash_collection",
+      "sha256": "08b4d616d145e043b2859838f8952bfba4b13c7f47a2b46b6d4044e73c17182c"
+    },
+    {
+      "id": "115_product_families",
+      "sha256": "5d3fb7fbfbaba00692985b2e4fcbfd535b0738e324824a6f00f98a1bbc38321f"
+    },
+    {
+      "id": "116_lc_package_to_order",
+      "sha256": "51ceca75566de3103fb4aa52be837c588307a0ac5045e9a5fa93a41196099b8e"
+    },
+    {
+      "id": "117_mapping_stabilization",
+      "sha256": "fc075eca4c5579b6f32a1bb1692d6d776b0379db7cd768cc533b06c501a5c756"
+    }
+  ]
+}
