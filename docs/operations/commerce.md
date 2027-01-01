@@ -598,6 +598,28 @@ height, and total weight. Catalog dimensions can guide carton selection. Save th
 measured parcel values before requesting a quote. If the fit or carton changes,
 update the measurements and obtain fresh approval before purchasing the label.
 
+#### Carton suggestion and stock
+
+**Suggest carton** on Shipment Preparation shows the smallest active carton in stock that holds the units of the box
+(migration 120). It is optional. Packing, quotes and postage work the same without it, and it never fills in the measured
+package. The suggestion uses inside dimensions to test the fit and outside dimensions to compare cartons.
+
+1. Open **Manage cartons and packed sizes** once to add each carton: stock code, inside and outside dimensions in inches and
+   empty weight in ounces. Measure a real carton; a supplier's nominal size is usually the inside.
+2. Select the carton in the table and use **Add received cartons**. **Set counted stock** corrects the number and needs a reason.
+3. Save the packed size of each product and package size, with the padding that it needs on every side. Select **Keep
+   upright** for products that must not lie down. The size is used again for every later order.
+4. Use **Suggest carton**, then **Use this carton** for the one you really pack, suggested or not. This takes one from stock.
+   Another choice, or **Return carton to stock**, puts it back.
+5. Pack, measure the filled parcel and enter its outside size and total weight.
+
+A recorded carton can be changed until **Save package**; afterwards reopen the package, which also clears its quote. Using a
+carton with no counted stock is allowed. Its stock then goes below zero and the page asks for a count.
+
+A suggestion means that an arrangement was found in which every unit, with its padding, rests on the bottom or on another
+unit. It does not know how much weight a unit can carry or how fragile it is: the packer decides. *No arrangement was
+found* is not proof that a tight one is impossible. The check supports 30 units per box and does not split an order.
+
 USPS Ground Advantage Commercial Cubic permits eligible parcels up to 20 lb,
 22 inches along the longest side, and 1 cubic foot across ten tiers. Rolls and tubes
 are excluded. For rigid parcels, USPS floors each outside dimension to a quarter

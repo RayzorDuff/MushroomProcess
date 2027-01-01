@@ -3330,6 +3330,12 @@ END $function$
 
 
 --
+-- Data for Name: mp_shipping_box_cartons; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_shipping_box_units; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3354,6 +3360,18 @@ END $function$
 
 
 --
+-- Data for Name: mp_shipping_carton_events; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_shipping_cartons; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_shipping_cost_events; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3361,6 +3379,12 @@ END $function$
 
 --
 -- Data for Name: mp_shipping_internal_labels; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_shipping_packed_sizes; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 
@@ -3619,6 +3643,13 @@ SELECT pg_catalog.setval('public.mp_shipping_audit_id_seq', 1, false);
 --
 
 SELECT pg_catalog.setval('public.mp_shipping_carrier_policy_audit_id_seq', 1, false);
+
+
+--
+-- Name: mp_shipping_carton_events_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_shipping_carton_events_id_seq', 1, false);
 
 
 --
