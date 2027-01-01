@@ -812,6 +812,86 @@ ALTER TABLE ONLY public.mp_lot_treatment_corrections
 
 
 --
+-- Name: mp_material_classes mp_material_classes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_classes
+    ADD CONSTRAINT mp_material_classes_pkey PRIMARY KEY (class_key);
+
+
+--
+-- Name: mp_material_package_items mp_material_package_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_package_items
+    ADD CONSTRAINT mp_material_package_items_pkey PRIMARY KEY (item_id);
+
+
+--
+-- Name: mp_material_transformation_additions mp_material_transformation_additions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_additions
+    ADD CONSTRAINT mp_material_transformation_additions_pkey PRIMARY KEY (transformation_id, line_no);
+
+
+--
+-- Name: mp_material_transformation_inputs mp_material_transformation_inputs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_inputs
+    ADD CONSTRAINT mp_material_transformation_inputs_pkey PRIMARY KEY (transformation_id, line_no);
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_transformation_outputs_lot_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_outputs
+    ADD CONSTRAINT mp_material_transformation_outputs_lot_id_key UNIQUE (lot_id);
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_transformation_outputs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_outputs
+    ADD CONSTRAINT mp_material_transformation_outputs_pkey PRIMARY KEY (transformation_id, line_no);
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_transformation_outputs_product_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_outputs
+    ADD CONSTRAINT mp_material_transformation_outputs_product_id_key UNIQUE (product_id);
+
+
+--
+-- Name: mp_material_transformations mp_material_transformations_idempotency_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformations
+    ADD CONSTRAINT mp_material_transformations_idempotency_key_key UNIQUE (idempotency_key);
+
+
+--
+-- Name: mp_material_transformations mp_material_transformations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformations
+    ADD CONSTRAINT mp_material_transformations_pkey PRIMARY KEY (transformation_id);
+
+
+--
+-- Name: mp_material_transformations mp_material_transformations_reverses_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformations
+    ADD CONSTRAINT mp_material_transformations_reverses_id_key UNIQUE (reverses_id);
+
+
+--
 -- Name: mp_pickup_facilities mp_pickup_facilities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -985,6 +1065,22 @@ ALTER TABLE ONLY public.mp_shipping_tracking_events
 
 ALTER TABLE ONLY public.mp_shipping_tracking_events
     ADD CONSTRAINT mp_shipping_tracking_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: mp_transformation_type_classes mp_transformation_type_classes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_transformation_type_classes
+    ADD CONSTRAINT mp_transformation_type_classes_pkey PRIMARY KEY (type_key, direction, class_key);
+
+
+--
+-- Name: mp_transformation_types mp_transformation_types_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_transformation_types
+    ADD CONSTRAINT mp_transformation_types_pkey PRIMARY KEY (type_key);
 
 
 --
@@ -2952,6 +3048,20 @@ CREATE INDEX ix_mp_lot_treatment_correction_lots_lot ON public.mp_lot_treatment_
 
 
 --
+-- Name: ix_mp_material_inputs_lot; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_mp_material_inputs_lot ON public.mp_material_transformation_inputs USING btree (lot_id);
+
+
+--
+-- Name: ix_mp_material_inputs_product; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_mp_material_inputs_product ON public.mp_material_transformation_inputs USING btree (product_id);
+
+
+--
 -- Name: ix_print_queue_lot_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3425,6 +3535,69 @@ CREATE TRIGGER mp_lc_guard_pick BEFORE INSERT ON public.mp_commerce_picks FOR EA
 --
 
 CREATE CONSTRAINT TRIGGER mp_lc_reservation_changed AFTER INSERT OR DELETE OR UPDATE ON public.mp_commerce_reservations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.mp_lc_reservation_changed();
+
+
+--
+-- Name: mp_material_transformation_additions mp_material_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_append_only BEFORE DELETE OR UPDATE ON public.mp_material_transformation_additions FOR EACH ROW EXECUTE FUNCTION public.mp_material_append_only();
+
+
+--
+-- Name: mp_material_transformation_inputs mp_material_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_append_only BEFORE DELETE OR UPDATE ON public.mp_material_transformation_inputs FOR EACH ROW EXECUTE FUNCTION public.mp_material_append_only();
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_append_only BEFORE DELETE OR UPDATE ON public.mp_material_transformation_outputs FOR EACH ROW EXECUTE FUNCTION public.mp_material_append_only();
+
+
+--
+-- Name: mp_material_transformations mp_material_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_append_only BEFORE DELETE OR UPDATE ON public.mp_material_transformations FOR EACH ROW EXECUTE FUNCTION public.mp_material_append_only();
+
+
+--
+-- Name: lots mp_material_guard_lot; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_guard_lot BEFORE UPDATE OF material_weight_g, remaining_weight_g, total_volume_ml, remaining_volume_ml, item_category_mat ON public.lots FOR EACH ROW WHEN (((new.material_weight_g IS DISTINCT FROM old.material_weight_g) OR (new.remaining_weight_g IS DISTINCT FROM old.remaining_weight_g) OR (new.total_volume_ml IS DISTINCT FROM old.total_volume_ml) OR (new.remaining_volume_ml IS DISTINCT FROM old.remaining_volume_ml) OR (new.item_category_mat IS DISTINCT FROM old.item_category_mat))) EXECUTE FUNCTION public.mp_material_guard_lot();
+
+
+--
+-- Name: mp_material_transformation_additions mp_material_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_no_truncate BEFORE TRUNCATE ON public.mp_material_transformation_additions FOR EACH STATEMENT EXECUTE FUNCTION public.mp_material_append_only();
+
+
+--
+-- Name: mp_material_transformation_inputs mp_material_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_no_truncate BEFORE TRUNCATE ON public.mp_material_transformation_inputs FOR EACH STATEMENT EXECUTE FUNCTION public.mp_material_append_only();
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_no_truncate BEFORE TRUNCATE ON public.mp_material_transformation_outputs FOR EACH STATEMENT EXECUTE FUNCTION public.mp_material_append_only();
+
+
+--
+-- Name: mp_material_transformations mp_material_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_material_no_truncate BEFORE TRUNCATE ON public.mp_material_transformations FOR EACH STATEMENT EXECUTE FUNCTION public.mp_material_append_only();
 
 
 --
@@ -5889,6 +6062,134 @@ ALTER TABLE ONLY public.mp_lot_treatment_correction_lots
 
 
 --
+-- Name: mp_material_classes mp_material_classes_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_classes
+    ADD CONSTRAINT mp_material_classes_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.items(nocopk);
+
+
+--
+-- Name: mp_material_package_items mp_material_package_items_class_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_package_items
+    ADD CONSTRAINT mp_material_package_items_class_key_fkey FOREIGN KEY (class_key) REFERENCES public.mp_material_classes(class_key);
+
+
+--
+-- Name: mp_material_package_items mp_material_package_items_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_package_items
+    ADD CONSTRAINT mp_material_package_items_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.items(nocopk);
+
+
+--
+-- Name: mp_material_transformation_additions mp_material_transformation_additions_transformation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_additions
+    ADD CONSTRAINT mp_material_transformation_additions_transformation_id_fkey FOREIGN KEY (transformation_id) REFERENCES public.mp_material_transformations(transformation_id);
+
+
+--
+-- Name: mp_material_transformation_inputs mp_material_transformation_inputs_class_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_inputs
+    ADD CONSTRAINT mp_material_transformation_inputs_class_key_fkey FOREIGN KEY (class_key) REFERENCES public.mp_material_classes(class_key);
+
+
+--
+-- Name: mp_material_transformation_inputs mp_material_transformation_inputs_lot_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_inputs
+    ADD CONSTRAINT mp_material_transformation_inputs_lot_id_fkey FOREIGN KEY (lot_id) REFERENCES public.lots(nocopk);
+
+
+--
+-- Name: mp_material_transformation_inputs mp_material_transformation_inputs_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_inputs
+    ADD CONSTRAINT mp_material_transformation_inputs_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(nocopk);
+
+
+--
+-- Name: mp_material_transformation_inputs mp_material_transformation_inputs_transformation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_inputs
+    ADD CONSTRAINT mp_material_transformation_inputs_transformation_id_fkey FOREIGN KEY (transformation_id) REFERENCES public.mp_material_transformations(transformation_id);
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_transformation_outputs_class_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_outputs
+    ADD CONSTRAINT mp_material_transformation_outputs_class_key_fkey FOREIGN KEY (class_key) REFERENCES public.mp_material_classes(class_key);
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_transformation_outputs_lot_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_outputs
+    ADD CONSTRAINT mp_material_transformation_outputs_lot_id_fkey FOREIGN KEY (lot_id) REFERENCES public.lots(nocopk);
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_transformation_outputs_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_outputs
+    ADD CONSTRAINT mp_material_transformation_outputs_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(nocopk);
+
+
+--
+-- Name: mp_material_transformation_outputs mp_material_transformation_outputs_transformation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformation_outputs
+    ADD CONSTRAINT mp_material_transformation_outputs_transformation_id_fkey FOREIGN KEY (transformation_id) REFERENCES public.mp_material_transformations(transformation_id);
+
+
+--
+-- Name: mp_material_transformations mp_material_transformations_event_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformations
+    ADD CONSTRAINT mp_material_transformations_event_id_fkey FOREIGN KEY (event_id) REFERENCES public.events(nocopk);
+
+
+--
+-- Name: mp_material_transformations mp_material_transformations_reverses_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformations
+    ADD CONSTRAINT mp_material_transformations_reverses_id_fkey FOREIGN KEY (reverses_id) REFERENCES public.mp_material_transformations(transformation_id);
+
+
+--
+-- Name: mp_material_transformations mp_material_transformations_strain_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformations
+    ADD CONSTRAINT mp_material_transformations_strain_id_fkey FOREIGN KEY (strain_id) REFERENCES public.strains(nocopk);
+
+
+--
+-- Name: mp_material_transformations mp_material_transformations_type_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_material_transformations
+    ADD CONSTRAINT mp_material_transformations_type_key_fkey FOREIGN KEY (type_key) REFERENCES public.mp_transformation_types(type_key);
+
+
+--
 -- Name: mp_product_family_variations mp_product_family_variations_ecommerce_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6030,6 +6331,22 @@ ALTER TABLE ONLY public.mp_shipping_print_jobs
 
 ALTER TABLE ONLY public.mp_shipping_tracking_events
     ADD CONSTRAINT mp_shipping_tracking_events_box_id_fkey FOREIGN KEY (box_id) REFERENCES public.mp_shipping_boxes(id);
+
+
+--
+-- Name: mp_transformation_type_classes mp_transformation_type_classes_class_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_transformation_type_classes
+    ADD CONSTRAINT mp_transformation_type_classes_class_key_fkey FOREIGN KEY (class_key) REFERENCES public.mp_material_classes(class_key);
+
+
+--
+-- Name: mp_transformation_type_classes mp_transformation_type_classes_type_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_transformation_type_classes
+    ADD CONSTRAINT mp_transformation_type_classes_type_key_fkey FOREIGN KEY (type_key) REFERENCES public.mp_transformation_types(type_key);
 
 
 --

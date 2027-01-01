@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Record what happens to extraction and powder material after the batch is started, with migration 123 (#98, #99, #100; data side of #101). Every fraction, retained residue and powder gets its own Lot in grams or millilitres; each step must account for its input, loss and disposal; and powder or capsule packages keep their complete upstream lineage. Mushroom powder and extract powder are separate materials. Database only: there is no page or label for it yet, and freezer-tray packaging is unchanged.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
