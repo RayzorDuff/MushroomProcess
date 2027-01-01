@@ -564,6 +564,16 @@ export nothing changes; with the new export on an older database only the option
 
 To roll back, restore the previous export and keep the migration and its stock history.
 
+### Material transformations (125)
+
+`125_material_transformations.sql` requires 036, 042, 050, 051 and 110. It adds `lots.remaining_weight_g`, twelve Items
+(`MAT-*` for materials, `PKG-*` for powder and capsule packages), and the transformation tables, views and functions. It does
+not change an existing Lot, Product or function. An extraction batch that is already open can continue in the new steps.
+The migration stops if one of the `MAT-*` codes already exists with another category.
+
+No Appsmith import is needed. NocoDB must synchronize the `lots` table before it can show the new column. Keep the migration
+when you roll back an application release: after the first recorded step its tables are inventory history.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

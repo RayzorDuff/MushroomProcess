@@ -13,13 +13,15 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / 'schema/pgsql'
-NEW = ('115_product_families', '116_lc_package_to_order', '117_mapping_stabilization', '119_inventory_transitions')
+NEW = ('115_product_families', '116_lc_package_to_order', '117_mapping_stabilization',
+       '119_inventory_transitions', '125_material_transformations')
 SOURCE, RESTORED = 'mp_upgrade_source', 'mp_upgrade_restored'
 # Columns that existed before the upgrade, compared row for row.
 PRESERVED = ('ecommerce', 'mp_commerce_orders', 'mp_commerce_reservations', 'mp_catalog_mappings', 'products',
              'lots', 'sterilization_runs', 'mp_catalog_requests', 'mp_catalog_publication_requests')
 FEATURE = ('mp_product_families', 'mp_product_family_variations', 'mp_lc_specs', 'mp_lc_spec_history',
-           'mp_lc_allocations', 'mp_lc_preparations')
+           'mp_lc_allocations', 'mp_lc_preparations', 'mp_material_transformations',
+           'mp_material_transformation_inputs', 'mp_material_transformation_outputs')
 
 
 def run(command, database, text=None, check=True):
@@ -118,7 +120,14 @@ def populate(database):
       INSERT INTO public.lots(lot_id,item_id,item_category_mat,status,process_type_mat,location_id,qty,steri_run_id)
         SELECT 'LOT-UP-CASING', i.nocopk, 'casing', 'Sterilized', 'Sterilize', l.nocopk, 1, r.nocopk
         FROM public.items i JOIN public.sterilization_runs r ON r.planned_item_id=i.nocopk, public.locations l
-        WHERE i.item_id='UP-CASING' AND l.name='UP-STORE';""")
+        WHERE i.item_id='UP-CASING' AND l.name='UP-STORE';
+      INSERT INTO public.locations(name,active,type) SELECT n,true,'Storage' FROM unnest(ARRAY['Products Storage','Consumed']) n
+        WHERE NOT EXISTS (SELECT 1 FROM public.locations WHERE name=n);
+      INSERT INTO public.products(product_id,item_category_mat,net_weight_g,tray_state,strain_id,storage_location_id,origin_lot_ids_json)
+        SELECT 'UP-TRAY','freezer_tray',50,'freezer_tray',s.nocopk,l.nocopk,'[]' FROM public.strains s, public.locations l
+        WHERE s.strain_id='UP-OYSTER' AND l.name='Products Storage';
+      SELECT public.mp_products_start_extraction_batch((SELECT nocopk FROM public.products WHERE product_id='UP-TRAY'),
+        50,'Placeholder liquid',200,'up');""")
     listing(database, 'Simple bag', 'UP-BAG', 'UP-OYSTER', 'UP-SIMPLE', '7001')
     assert ingest(database, '5001', 'UP-SIMPLE', 1) == 'applied'
     assert ingest(database, '5002', 'UP-SIMPLE', 1) == 'applied'
@@ -149,6 +158,11 @@ def use_features(database):
         'flask_stages','["Fridge"]'::jsonb,'eligibility_category','gourmet',
         'eligibility_note','Synthetic culinary culture','eligibility_confirmed','true'));""")
     assert ingest(database, '5003', 'UP-CULTURE', 2) == 'applied'
+    # A batch started before the upgrade continues in the ledger.
+    psql(database, """SELECT public.mp_material_transform(jsonb_build_object('type','separation','operator','up',
+      'idempotency_key','up-1','inputs',jsonb_build_array(jsonb_build_object('quantity',50,
+      'lot_nocopk',(SELECT nocopk FROM public.lots WHERE item_category_mat='extraction_batch'))),
+      'outputs','[{"class":"liquid_extract","quantity":180},{"class":"marc","quantity":60}]'::jsonb));""")
 
 
 def check(label, condition):
@@ -222,6 +236,10 @@ def main():
           'public.mp_lc_admin(jsonb)']) f""") == 't')
         check('restored triggers hold flasks for a new order', ingest(RESTORED, '5004', 'UP-CULTURE', 1) == 'applied'
               and one(RESTORED, 'SELECT sum(syringes) FROM public.mp_lc_allocations') == '3')
+        check('restored material Lots agree with their ledger', one(RESTORED, """SELECT count(*) || ' ' || bool_and(balanced)
+          FROM public.v_material_lots""") == '3 true')
+        refused = psql(RESTORED, "UPDATE public.lots SET remaining_volume_ml=1 WHERE item_category_mat='liquid_extract'", check=False)
+        check('restored triggers protect a material balance', 'only through a material transformation' in refused.stderr)
         check('restored database still recognises a repeated event',
               ingest(RESTORED, '5003', 'UP-CULTURE', 2) == 'duplicate')
 

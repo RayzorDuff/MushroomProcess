@@ -734,6 +734,18 @@ INSERT INTO public.ecommerce_upc_pool (ordinal, upc) VALUES (188, '6865787501881
 --
 
 INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (1, 'EXTRACTION-BATCH', true, 'Extraction Batch', 'extraction_batch', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (3, 'MAT-LIQUID-EXTRACT', true, 'Liquid Extract Fraction', 'liquid_extract', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (4, 'MAT-EXTRACT-POWDER', true, 'Extract Powder', 'extract_powder', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (5, 'MAT-MUSHROOM-POWDER', true, 'Mushroom Powder', 'mushroom_powder', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (6, 'MAT-COMBINED-EXTRACT', true, 'Combined Extract', 'combined_extract', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (7, 'MAT-AQUEOUS-EXTRACT', true, 'Aqueous Extract Fraction', 'aqueous_extract', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (8, 'MAT-CONCENTRATED-EXTRACT', true, 'Concentrated Extract', 'concentrated_extract', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (9, 'PKG-EXTRACT-CAPSULE', true, 'Extract Powder Capsules', 'powder_package', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (10, 'MAT-SPENT', true, 'Spent Material', 'spent_material', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (11, 'PKG-MUSHROOM-CAPSULE', true, 'Mushroom Powder Capsules', 'powder_package', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (12, 'PKG-MUSHROOM-POWDER', true, 'Mushroom Powder Package', 'powder_package', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (13, 'PKG-EXTRACT-POWDER', true, 'Extract Powder Package', 'powder_package', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
+INSERT INTO public.items (nocopk, item_id, active, name, category, default_unit_size_lb, default_unit_size_ml, default_unit_size_oz, default_unit_size_g, default_unit_size, replaced_by_item_id, deprecated_reason, component_mode, size_source, sort_order, nocouuid, airtable_id, nc_created_at, nc_updated_at, heat_treatment_default) VALUES (14, 'MAT-MARC', true, 'Retained Marc', 'marc', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, gen_random_uuid(), NULL, now(), now(), NULL);
 
 
 --
@@ -2849,6 +2861,56 @@ INSERT INTO public.mp_inventory_item_rules (legacy_code, source_code, size_kind,
 
 
 --
+-- Data for Name: mp_material_classes; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('freezer_tray', 'Dried tray', 'product', 'g', 'dry', 'Stored', false, false, NULL, 10);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('mushroom_powder', 'Mushroom powder', 'lot', 'g', 'dry_powder', 'Stored', false, true, 5, 20);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('extraction_batch', 'Extraction batch', 'lot', 'g', 'solvent_bearing', 'Extraction', false, false, 1, 30);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('liquid_extract', 'Liquid extract fraction', 'lot', 'ml', 'solvent_bearing', 'Extraction', false, false, 3, 40);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('aqueous_extract', 'Aqueous extract fraction', 'lot', 'ml', 'aqueous', 'Extraction', false, false, 7, 50);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('combined_extract', 'Combined extract', 'lot', 'ml', 'liquid', 'Extraction', false, false, 6, 60);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('concentrated_extract', 'Concentrated extract', 'lot', 'ml', 'concentrated', 'Extraction', false, false, 8, 70);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('marc', 'Retained marc', 'lot', 'g', 'residual_solid', 'Extraction', true, false, 14, 80);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('spent_material', 'Spent material', 'lot', 'g', 'residual_solid', 'Extraction', true, false, 10, 90);
+INSERT INTO public.mp_material_classes (class_key, display_name, source_kind, unit, material_state, lot_status, is_residual, is_powder, item_id, sort_order) VALUES ('extract_powder', 'Extract powder', 'lot', 'g', 'dry_powder', 'Stored', false, true, 4, 100);
+
+
+--
+-- Data for Name: mp_material_package_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_material_package_items (item_id, class_key, package_form, active) VALUES (12, 'mushroom_powder', 'powder', true);
+INSERT INTO public.mp_material_package_items (item_id, class_key, package_form, active) VALUES (11, 'mushroom_powder', 'capsule', true);
+INSERT INTO public.mp_material_package_items (item_id, class_key, package_form, active) VALUES (13, 'extract_powder', 'powder', true);
+INSERT INTO public.mp_material_package_items (item_id, class_key, package_form, active) VALUES (9, 'extract_powder', 'capsule', true);
+
+
+--
+-- Data for Name: mp_material_transformation_additions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_material_transformation_inputs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_material_transformation_outputs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_material_transformations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_pickup_facilities; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3464,6 +3526,87 @@ END $function$
 
 
 --
+-- Data for Name: mp_transformation_type_classes; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('milling', 'input', 'freezer_tray');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('separation', 'input', 'extraction_batch');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'input', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'input', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('packaging', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('packaging', 'input', 'extract_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('milling', 'output', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('separation', 'output', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('separation', 'output', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('separation', 'output', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'output', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'output', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('aqueous_extraction', 'output', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'output', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'output', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'output', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('ultrasound_assisted_extraction', 'output', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('combination', 'output', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('concentration', 'output', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('drying', 'output', 'extract_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'input', 'extract_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('transfer', 'output', 'extract_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'mushroom_powder');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'extraction_batch');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'liquid_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'aqueous_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'combined_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'concentrated_extract');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'marc');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'spent_material');
+INSERT INTO public.mp_transformation_type_classes (type_key, direction, class_key) VALUES ('disposal', 'input', 'extract_powder');
+
+
+--
+-- Data for Name: mp_transformation_types; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('milling', 'Mill dried trays to powder', 'reducing', 'lot', false, false, true, 10);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('separation', 'Separate an extraction batch', 'measured', 'lot', false, true, true, 20);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('aqueous_extraction', 'Aqueous extraction phase', 'measured', 'lot', false, true, true, 30);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('ultrasound_assisted_extraction', 'Ultrasound-assisted extraction phase', 'measured', 'lot', false, true, true, 40);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('combination', 'Combine liquid fractions', 'reducing', 'lot', false, false, true, 50);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('concentration', 'Concentrate a liquid', 'reducing', 'lot', false, false, true, 60);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('drying', 'Dry a liquid to extract powder', 'measured', 'lot', false, false, true, 70);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('transfer', 'Split, transfer or consolidate', 'conserved', 'lot', true, false, true, 80);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('packaging', 'Package powder', 'conserved', 'product', false, false, true, 90);
+INSERT INTO public.mp_transformation_types (type_key, display_name, balance_rule, output_kind, same_class, allows_additions, active, sort_order) VALUES ('disposal', 'Dispose of material', 'conserved', 'none', false, false, true, 100);
+
+
+--
 -- Data for Name: personnel_review_entries; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3571,7 +3714,7 @@ SELECT pg_catalog.setval('public.item_recipe_components_nocopk_seq', 1, false);
 -- Name: items_nocopk_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.items_nocopk_seq', 2, true);
+SELECT pg_catalog.setval('public.items_nocopk_seq', 14, true);
 
 
 --
@@ -3719,6 +3862,13 @@ SELECT pg_catalog.setval('public.mp_lot_lifecycle_state_corrections_correction_i
 --
 
 SELECT pg_catalog.setval('public.mp_lot_treatment_corrections_correction_id_seq', 1, false);
+
+
+--
+-- Name: mp_material_transformations_transformation_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_material_transformations_transformation_id_seq', 1, false);
 
 
 --

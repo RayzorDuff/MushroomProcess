@@ -131,6 +131,7 @@ Files in `migrations/`. The registry lists the current batch.
 - [121_lifecycle_forecasting.sql](migrations/121_lifecycle_forecasting.sql)
 - [122_ingredient_receipts.sql](migrations/122_ingredient_receipts.sql)
 - [123_shipping_cartons.sql](migrations/123_shipping_cartons.sql)
+- [125_material_transformations.sql](migrations/125_material_transformations.sql)
 
 ## Archived transition 1.3.0 (from 1.2.0)
 
