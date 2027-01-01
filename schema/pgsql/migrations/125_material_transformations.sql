@@ -1,4 +1,4 @@
--- 123_material_transformations.sql
+-- 125_material_transformations.sql
 -- Issues #98, #99, #100 and the data side of #101: generic inventory transformations for
 -- lawful gourmet and functional food material. Each physical output keeps its own canonical
 -- Lot, every quantity keeps its unit, and residual material is either retained as a Lot or
@@ -10,7 +10,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
-SELECT pg_advisory_xact_lock(520123);
+SELECT pg_advisory_xact_lock(520125);
 
 DO $prerequisites$
 BEGIN
@@ -24,10 +24,10 @@ BEGIN
      OR to_regprocedure('public.mp_reporting_try_jsonb(text)') IS NULL
      OR to_regprocedure('public.mp_lifecycle_is_terminal_status(text)') IS NULL
      OR to_regclass('public._m2m_products_lots_origin_lots') IS NULL THEN
-    RAISE EXCEPTION '123 requires extraction batches (050/051), reporting helpers (036) and lifecycle helpers (110)';
+    RAISE EXCEPTION '125 requires extraction batches (050/051), reporting helpers (036) and lifecycle helpers (110)';
   END IF;
   IF to_regclass('public.mp_material_transformations') IS NOT NULL THEN
-    RAISE EXCEPTION '123 is already installed';
+    RAISE EXCEPTION '125 is already installed';
   END IF;
 END
 $prerequisites$;
@@ -94,7 +94,7 @@ FROM (VALUES
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM public.mp_material_classes c LEFT JOIN public.items i ON i.nocopk = c.item_id
              WHERE c.source_kind = 'lot' AND i.category IS DISTINCT FROM c.class_key) THEN
-    RAISE EXCEPTION '123: an Item code reserved for material classes already exists with another category';
+    RAISE EXCEPTION '125: an Item code reserved for material classes already exists with another category';
   END IF;
 END $$;
 

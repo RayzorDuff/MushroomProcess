@@ -23,7 +23,7 @@ def connect():
 
 
 def transfer(lot, quantity, key):
-    return 'mp_material_transform', {'type': 'transfer', 'idempotency_key': f'{RUN}-{key}', 'operator': 'concurrency-123',
+    return 'mp_material_transform', {'type': 'transfer', 'idempotency_key': f'{RUN}-{key}', 'operator': 'concurrency-125',
                                      'inputs': [{'lot_nocopk': lot, 'quantity': quantity}],
                                      'outputs': [{'class': 'mushroom_powder', 'quantity': quantity}]}
 
@@ -63,7 +63,7 @@ def main():
             return db.execute("""INSERT INTO public.lots(lot_id, item_id, item_category_mat, status, location_id, qty, material_weight_g)
                 SELECT %s, c.item_id, c.class_key, 'Stored', (SELECT min(nocopk) FROM public.locations WHERE name = 'Products Storage'), 1, %s
                 FROM public.mp_material_classes c WHERE c.class_key = 'mushroom_powder' RETURNING nocopk""",
-                              (f'T123-{uuid.uuid4().hex[:10]}', quantity)).fetchone()[0]
+                              (f'T125-{uuid.uuid4().hex[:10]}', quantity)).fetchone()[0]
 
         def left(lot):
             return db.execute('SELECT remaining_quantity, balanced FROM public.v_material_lots WHERE lot_nocopk = %s', (lot,)).fetchone()
@@ -80,14 +80,14 @@ def main():
         assert left(lot) == (60, True)
 
         child = first['outputs'][0]['lot_nocopk']
-        undo = 'mp_material_reverse', {'transformation_id': first['transformation_id'], 'operator': 'concurrency-123',
+        undo = 'mp_material_reverse', {'transformation_id': first['transformation_id'], 'operator': 'concurrency-125',
                                        'reason': 'race', 'idempotency_key': f'{RUN}-undo'}
         _, second = race(transfer(child, 5, 'use'), undo)
         assert 'reverse the later steps first' in second, second
         assert left(lot) == (60, True) and left(child) == (35, True)
 
         assert db.execute('SELECT count(*) FROM public.v_material_lots WHERE NOT balanced').fetchone()[0] == 0
-    print('123_material_transformations_concurrency.py passed')
+    print('125_material_transformations_concurrency.py passed')
 
 
 if __name__ == '__main__':

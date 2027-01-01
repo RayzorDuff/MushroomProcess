@@ -1239,10 +1239,10 @@
       "release": "1.5.0"
     },
     {
-      "id": "123_material_transformations",
+      "id": "125_material_transformations",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/123_material_transformations.sql",
-      "sha256": "690d5ac0d4505fa9bc7f603747324e543f964659f430856a75d0834bf1b09295",
+      "path": "schema/pgsql/migrations/125_material_transformations.sql",
+      "sha256": "a2f4a8df4afa4fee116cf450563e1ef037548988cc8df66505b018714dbcd3a5",
       "released": false,
       "requires": [
         "036_reporting_lifecycle",

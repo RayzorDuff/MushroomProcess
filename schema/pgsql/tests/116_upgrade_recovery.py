@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / 'schema/pgsql'
 NEW = ('115_product_families', '116_lc_package_to_order', '117_mapping_stabilization',
-       '123_material_transformations')
+       '125_material_transformations')
 SOURCE, RESTORED = 'mp_upgrade_source', 'mp_upgrade_restored'
 # Columns that existed before the upgrade, compared row for row.
 PRESERVED = ('ecommerce', 'mp_commerce_orders', 'mp_commerce_reservations', 'mp_catalog_mappings', 'products',

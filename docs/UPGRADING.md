@@ -422,9 +422,9 @@ there, then use **Check Editorial Content** under Advanced Administration, which
 open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
 created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
 
-### Material transformations (123)
+### Material transformations (125)
 
-`123_material_transformations.sql` requires 036, 042, 050, 051 and 110. It adds `lots.remaining_weight_g`, twelve Items
+`125_material_transformations.sql` requires 036, 042, 050, 051 and 110. It adds `lots.remaining_weight_g`, twelve Items
 (`MAT-*` for materials, `PKG-*` for powder and capsule packages), and the transformation tables, views and functions. It does
 not change an existing Lot, Product or function. An extraction batch that is already open can continue in the new steps.
 The migration stops if one of the `MAT-*` codes already exists with another category.

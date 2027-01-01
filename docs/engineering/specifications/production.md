@@ -10,7 +10,7 @@ Product return creates a new Lot with `lots.source_product_id` as the explicit r
 
 Extraction starts from an eligible freezer tray into an identified in-process extraction Lot, retaining source Product/business identity, strain/vendor provenance, measured material and solvent properties. It is not a finished extract Product or complete extraction lifecycle. Source mutation and label enqueue are database-owned.
 
-### Material transformations (migration 123)
+### Material transformations (migration 125)
 
 `mp_material_transform(jsonb)` records one measured step for lawful gourmet and functional food material (#98, #99, #100). `public.lots` stays the identity, QR target and current balance; append-only tables record every input, addition, output, loss and disposal. The model stores what was measured. It holds no recipe, setting or operating parameter.
 

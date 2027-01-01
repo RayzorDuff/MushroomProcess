@@ -1,9 +1,9 @@
 \set ON_ERROR_STOP on
--- 123 material transformations (#98-#101). Synthetic placeholder material only; rolled back.
+-- 125 material transformations (#98-#101). Synthetic placeholder material only; rolled back.
 BEGIN;
 
-CREATE TEMP TABLE t123(name text PRIMARY KEY, id bigint) ON COMMIT DROP;
-CREATE FUNCTION pg_temp.id(text) RETURNS bigint LANGUAGE sql AS $$ SELECT id FROM t123 WHERE name = $1 $$;
+CREATE TEMP TABLE t125(name text PRIMARY KEY, id bigint) ON COMMIT DROP;
+CREATE FUNCTION pg_temp.id(text) RETURNS bigint LANGUAGE sql AS $$ SELECT id FROM t125 WHERE name = $1 $$;
 CREATE FUNCTION pg_temp.ok(boolean, text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN IF $1 IS NOT TRUE THEN RAISE EXCEPTION 'FAILED: %', $2; END IF; END $$;
 -- Everything the operation may touch, so a refusal can be proven to change nothing.
@@ -25,11 +25,11 @@ BEGIN
   RAISE EXCEPTION 'Not refused: %', p_expected;
 END $$;
 CREATE FUNCTION pg_temp.req(p_type text, p_key text, p jsonb) RETURNS jsonb LANGUAGE sql AS $$
-  SELECT jsonb_build_object('type', p_type, 'idempotency_key', p_key, 'operator', 'Tester <T123@example.test>') || p $$;
+  SELECT jsonb_build_object('type', p_type, 'idempotency_key', p_key, 'operator', 'Tester <T125@example.test>') || p $$;
 CREATE FUNCTION pg_temp.lot(p_name text, p_qty numeric) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_build_object('lot_nocopk', pg_temp.id(p_name), 'quantity', p_qty) $$;
 CREATE FUNCTION pg_temp.keep(p_result jsonb, VARIADIC p_names text[]) RETURNS void LANGUAGE sql AS $$
-  INSERT INTO t123 SELECT p_names[n::int], coalesce((o->>'lot_nocopk')::bigint, (o->>'product_nocopk')::bigint)
+  INSERT INTO t125 SELECT p_names[n::int], coalesce((o->>'lot_nocopk')::bigint, (o->>'product_nocopk')::bigint)
   FROM jsonb_array_elements(p_result->'outputs') WITH ORDINALITY x(o, n) WHERE p_names[n::int] IS NOT NULL $$;
 CREATE FUNCTION pg_temp.left_of(p_name text) RETURNS numeric LANGUAGE sql AS $$
   SELECT remaining_quantity FROM public.v_material_lots WHERE lot_nocopk = pg_temp.id(p_name) $$;
@@ -40,29 +40,29 @@ WHERE NOT EXISTS (SELECT 1 FROM public.locations l WHERE l.name = n);
 INSERT INTO public.items(item_id, name, category, active) SELECT 'TRAY-FREEZE', 'Synthetic tray', 'freezer_tray', true
 WHERE NOT EXISTS (SELECT 1 FROM public.items WHERE item_id = 'TRAY-FREEZE');
 INSERT INTO public.strains(strain_id, species_strain, active, regulated) VALUES
-  ('T123-A', 'Synthetic gourmet A', true, false), ('T123-B', 'Synthetic gourmet B', true, false), ('T123-R', 'Synthetic regulated', true, true);
-INSERT INTO t123 SELECT 'strain' || right(strain_id, 1), nocopk FROM public.strains WHERE strain_id LIKE 'T123-%';
-INSERT INTO t123 SELECT 'storage', min(nocopk) FROM public.locations WHERE name = 'Products Storage';
-INSERT INTO t123 SELECT 'consumed', min(nocopk) FROM public.locations WHERE name = 'Consumed';
-INSERT INTO t123 SELECT 'dryer', min(nocopk) FROM public.locations WHERE name = 'Freeze Dryer';
-INSERT INTO t123 SELECT item_id, nocopk FROM public.items WHERE item_id LIKE 'PKG-%' OR item_id = 'TRAY-FREEZE';
+  ('T125-A', 'Synthetic gourmet A', true, false), ('T125-B', 'Synthetic gourmet B', true, false), ('T125-R', 'Synthetic regulated', true, true);
+INSERT INTO t125 SELECT 'strain' || right(strain_id, 1), nocopk FROM public.strains WHERE strain_id LIKE 'T125-%';
+INSERT INTO t125 SELECT 'storage', min(nocopk) FROM public.locations WHERE name = 'Products Storage';
+INSERT INTO t125 SELECT 'consumed', min(nocopk) FROM public.locations WHERE name = 'Consumed';
+INSERT INTO t125 SELECT 'dryer', min(nocopk) FROM public.locations WHERE name = 'Freeze Dryer';
+INSERT INTO t125 SELECT item_id, nocopk FROM public.items WHERE item_id LIKE 'PKG-%' OR item_id = 'TRAY-FREEZE';
 
 INSERT INTO public.lots(lot_id, strain_id, item_category_mat, status, vendor_name, vendor_batch, qty)
-SELECT 'T123-ORIGIN-' || s, pg_temp.id('strain' || s), 'fruiting_block', 'Consumed', 'Synthetic Vendor', 'B-' || s, 1
+SELECT 'T125-ORIGIN-' || s, pg_temp.id('strain' || s), 'fruiting_block', 'Consumed', 'Synthetic Vendor', 'B-' || s, 1
 FROM unnest(ARRAY['A','B','R']) s;
-INSERT INTO t123 SELECT 'origin' || right(lot_id, 1), nocopk FROM public.lots WHERE lot_id LIKE 'T123-ORIGIN-%';
+INSERT INTO t125 SELECT 'origin' || right(lot_id, 1), nocopk FROM public.lots WHERE lot_id LIKE 'T125-ORIGIN-%';
 WITH made AS (
   INSERT INTO public.products(product_id, item_id, name_mat, item_category_mat, net_weight_g, net_weight_oz, tray_state,
                               storage_location_id, origin_lot_ids_json, strain_id, use_by)
-  SELECT 'T123-TRAY-' || n, pg_temp.id('TRAY-FREEZE'), 'Tray', 'freezer_tray', w, w / 28.349523125, 'freezer_tray', pg_temp.id('storage'),
-         jsonb_build_array('T123-ORIGIN-' || s)::text, pg_temp.id('strain' || s), current_date + 365
+  SELECT 'T125-TRAY-' || n, pg_temp.id('TRAY-FREEZE'), 'Tray', 'freezer_tray', w, w / 28.349523125, 'freezer_tray', pg_temp.id('storage'),
+         jsonb_build_array('T125-ORIGIN-' || s)::text, pg_temp.id('strain' || s), current_date + 365
   FROM (VALUES ('1','A',100), ('2','A',60), ('3','B',50), ('4','R',40), ('5','A',30), ('6','A',25)) v(n, s, w) RETURNING nocopk, product_id, origin_lot_ids_json)
-INSERT INTO t123 SELECT 'tray' || right(product_id, 1), nocopk FROM made;
+INSERT INTO t125 SELECT 'tray' || right(product_id, 1), nocopk FROM made;
 INSERT INTO public._m2m_products_lots_origin_lots(products_id, lots_id)
-SELECT p.nocopk, l.nocopk FROM public.products p JOIN public.lots l ON p.origin_lot_ids_json::jsonb ? l.lot_id WHERE p.product_id LIKE 'T123-TRAY-%';
+SELECT p.nocopk, l.nocopk FROM public.products p JOIN public.lots l ON p.origin_lot_ids_json::jsonb ? l.lot_id WHERE p.product_id LIKE 'T125-TRAY-%';
 
 -- === #98: phases, units, branch and rejoin, residuals ===
-INSERT INTO t123 SELECT 'batch', public.mp_products_start_extraction_batch(pg_temp.id('tray1'), 100, 'Placeholder liquid', 500, 'test');
+INSERT INTO t125 SELECT 'batch', public.mp_products_start_extraction_batch(pg_temp.id('tray1'), 100, 'Placeholder liquid', 500, 'test');
 SELECT pg_temp.ok(pg_temp.left_of('batch') = 100, 'an existing extraction batch starts with its measured weight');
 
 SELECT pg_temp.refused('mp_material_transform', pg_temp.req('separation', 'x1', jsonb_build_object('inputs', jsonb_build_array(pg_temp.lot('batch', 101)),
@@ -103,8 +103,8 @@ BEGIN
     AND l.lot_id ~ '^LOT-' AND l.status = 'Extraction' AND l.source_lot_id = pg_temp.id('batch')
     AND l.inoculated_at IS NULL AND l.firstharvested_at IS NULL, 'a liquid fraction has volume, its own Lot ID and no borrowed dates');
   PERFORM pg_temp.ok(l.strain_id = pg_temp.id('strainA') AND l.vendor_name = 'Synthetic Vendor' AND l.vendor_batch = 'B-A'
-    AND l.parents_json::jsonb ? 'T123-ORIGIN-A', 'strain, vendor and origin are inherited');
-  PERFORM pg_temp.ok((SELECT count(*) = 1 FROM public.events e WHERE e.type = 'MaterialTransformation' AND e.operator = 't123@example.test')
+    AND l.parents_json::jsonb ? 'T125-ORIGIN-A', 'strain, vendor and origin are inherited');
+  PERFORM pg_temp.ok((SELECT count(*) = 1 FROM public.events e WHERE e.type = 'MaterialTransformation' AND e.operator = 't125@example.test')
     AND (SELECT count(*) = 3 FROM public._m2m_lots_events_events m JOIN public.events e ON e.nocopk = m.events_id
          WHERE e.type = 'MaterialTransformation'), 'one event links the source and both new Lots');
 END $$;
@@ -160,7 +160,7 @@ SELECT pg_temp.keep(public.mp_material_transform(pg_temp.req('milling', 'mill-1'
   jsonb_build_object('product_nocopk', pg_temp.id('tray2'), 'quantity', 60)), 'loss', '{"quantity":1,"reason":"Mill residue"}'::jsonb,
   'outputs', '[{"class":"mushroom_powder","quantity":59}]'::jsonb))), 'mpowder');
 SELECT pg_temp.ok((SELECT net_weight_g = 0 AND tray_state = 'empty_tray' AND storage_location_id = pg_temp.id('consumed') FROM public.products WHERE nocopk = pg_temp.id('tray2'))
-  AND (SELECT parents_json::jsonb ? 'T123-ORIGIN-A' AND source_lot_id IS NULL FROM public.lots WHERE nocopk = pg_temp.id('mpowder')), 'the tray is emptied and its harvest origin is kept');
+  AND (SELECT parents_json::jsonb ? 'T125-ORIGIN-A' AND source_lot_id IS NULL FROM public.lots WHERE nocopk = pg_temp.id('mpowder')), 'the tray is emptied and its harvest origin is kept');
 
 SELECT pg_temp.refused('mp_material_transform', pg_temp.req('transfer', 'x6', jsonb_build_object('inputs', jsonb_build_array(pg_temp.lot('mpowder', 9), pg_temp.lot('xpowder', 9)),
   'outputs', '[{"class":"mushroom_powder","quantity":18}]'::jsonb)), 'blending is not supported');
@@ -196,7 +196,7 @@ BEGIN
     AND p.strain_id = pg_temp.id('strainA') AND p.storage_location_id = pg_temp.id('storage'), 'a capsule package is an ordinary Product');
   PERFORM pg_temp.ok((SELECT bool_and(EXISTS (SELECT 1 FROM public._m2m_products_lots_origin_lots m WHERE m.products_id = p.nocopk AND m.lots_id = pg_temp.id(n)))
     FROM unnest(ARRAY['xpowder','concentrate','combined','liquid1','liquid2','aqueous1','marc1','batch','originA']) n), 'the package lists every upstream Lot');
-  PERFORM pg_temp.ok((SELECT array_agg(DISTINCT source_code) @> ARRAY['T123-TRAY-1','T123-ORIGIN-A'] AND count(*) FILTER (WHERE relationship = 'combination') = 3
+  PERFORM pg_temp.ok((SELECT array_agg(DISTINCT source_code) @> ARRAY['T125-TRAY-1','T125-ORIGIN-A'] AND count(*) FILTER (WHERE relationship = 'combination') = 3
     FROM public.mp_material_trace('product', p.nocopk)), 'the trace passes the merge and reaches the harvest origin');
   PERFORM pg_temp.ok((SELECT bool_or(target_kind = 'product' AND target_id = p.nocopk) FROM public.mp_material_trace('lot', pg_temp.id('originA'), 'downstream')),
     'the origin Lot finds the package');
@@ -217,7 +217,7 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN
     IF position('not a freeze-dried product item' IN SQLERRM) = 0 THEN RAISE; END IF;
   END;
-  INSERT INTO public.items(item_id, name, category, active) VALUES ('T123-DRIED', 'Synthetic dried', 'freezedriedmushrooms', true) RETURNING nocopk INTO dried;
+  INSERT INTO public.items(item_id, name, category, active) VALUES ('T125-DRIED', 'Synthetic dried', 'freezedriedmushrooms', true) RETURNING nocopk INTO dried;
   PERFORM pg_temp.ok(public.mp_products_package_freeze_dried_basic(ARRAY[pg_temp.id('tray5')], dried, 10, 2, pg_temp.id('storage'), NULL, 'a') = 2, 'freeze-dried packaging still works');
   PERFORM pg_temp.ok((SELECT count(*) >= 2 FROM public.mp_material_trace('product', pg_temp.id('tray5'), 'downstream') WHERE relationship = 'packaged_from'), 'and is part of the trace');
 END $$;
@@ -253,23 +253,23 @@ DO $$
 DECLARE a bigint; b bigint; r jsonb; item bigint := (SELECT item_id FROM public.mp_material_classes WHERE class_key = 'mushroom_powder');
 BEGIN
   INSERT INTO public.lots(lot_id, item_id, item_category_mat, status, location_id, qty, material_weight_g, strain_id)
-    VALUES ('T123-KNOWN', item, 'mushroom_powder', 'Stored', pg_temp.id('storage'), 1, 5, pg_temp.id('strainA')) RETURNING nocopk INTO a;
+    VALUES ('T125-KNOWN', item, 'mushroom_powder', 'Stored', pg_temp.id('storage'), 1, 5, pg_temp.id('strainA')) RETURNING nocopk INTO a;
   INSERT INTO public.lots(lot_id, item_id, item_category_mat, status, location_id, qty, material_weight_g)
-    VALUES ('T123-UNKNOWN', item, 'mushroom_powder', 'Stored', pg_temp.id('storage'), 1, 5) RETURNING nocopk INTO b;
+    VALUES ('T125-UNKNOWN', item, 'mushroom_powder', 'Stored', pg_temp.id('storage'), 1, 5) RETURNING nocopk INTO b;
   r := public.mp_material_transform(pg_temp.req('transfer', 'amb', jsonb_build_object('inputs', jsonb_build_array(
     jsonb_build_object('lot_nocopk', a, 'quantity', 5), jsonb_build_object('lot_nocopk', b, 'quantity', 5)), 'outputs', '[{"class":"mushroom_powder","quantity":10}]'::jsonb)));
   PERFORM pg_temp.ok((r->>'provenance_ambiguous')::boolean AND (SELECT strain_id IS NULL FROM public.lots WHERE nocopk = (r->'outputs'->0->>'lot_nocopk')::bigint), 'an unknown strain is not filled in');
   INSERT INTO public.lots(lot_id, item_id, item_category_mat, status, location_id, qty, material_weight_g, use_by)
-    VALUES ('T123-OLD', item, 'mushroom_powder', 'Stored', pg_temp.id('storage'), 1, 5, current_date - 1) RETURNING nocopk INTO a;
+    VALUES ('T125-OLD', item, 'mushroom_powder', 'Stored', pg_temp.id('storage'), 1, 5, current_date - 1) RETURNING nocopk INTO a;
   PERFORM pg_temp.refused('mp_material_transform', pg_temp.req('transfer', 'x9', jsonb_build_object('inputs', jsonb_build_array(jsonb_build_object('lot_nocopk', a, 'quantity', 5)),
     'outputs', '[{"class":"mushroom_powder","quantity":5}]'::jsonb)), 'past its use-by');
   PERFORM public.mp_material_transform(pg_temp.req('disposal', 'old', jsonb_build_object('notes', 'Expired', 'inputs', jsonb_build_array(jsonb_build_object('lot_nocopk', a, 'quantity', 5)))));
 END $$;
 
 -- === A new phase is data, not a schema change ===
-INSERT INTO public.mp_transformation_types(type_key, display_name, balance_rule, sort_order) VALUES ('t123_phase', 'Synthetic phase', 'reducing', 999);
-INSERT INTO public.mp_transformation_type_classes VALUES ('t123_phase','input','mushroom_powder'), ('t123_phase','output','mushroom_powder');
-SELECT pg_temp.ok((public.mp_material_transform(pg_temp.req('t123_phase', 'new-phase', jsonb_build_object('inputs', jsonb_build_array(pg_temp.lot('mpowder', 9)),
+INSERT INTO public.mp_transformation_types(type_key, display_name, balance_rule, sort_order) VALUES ('t125_phase', 'Synthetic phase', 'reducing', 999);
+INSERT INTO public.mp_transformation_type_classes VALUES ('t125_phase','input','mushroom_powder'), ('t125_phase','output','mushroom_powder');
+SELECT pg_temp.ok((public.mp_material_transform(pg_temp.req('t125_phase', 'new-phase', jsonb_build_object('inputs', jsonb_build_array(pg_temp.lot('mpowder', 9)),
   'outputs', '[{"class":"mushroom_powder","quantity":8}]'::jsonb)))->>'removed_quantity')::numeric = 1, 'a phase added as rows works');
 
 -- === Guards, invariants and the page read model ===
@@ -293,8 +293,8 @@ BEGIN
   d := public.mp_material_lot_detail((SELECT lot_id FROM public.lots WHERE nocopk = pg_temp.id('marc1')));
   PERFORM pg_temp.ok(jsonb_array_length(d->'transformations') = 3 AND d->'next_types' = '[]' AND jsonb_array_length(d->'downstream') > 0
     AND jsonb_array_length(d->'upstream') > 0, 'a Lot opens with its history and lineage');
-  PERFORM pg_temp.ok(public.mp_material_lot_detail('T123-ORIGIN-A') IS NULL, 'a cultivation Lot is not a material Lot');
+  PERFORM pg_temp.ok(public.mp_material_lot_detail('T125-ORIGIN-A') IS NULL, 'a cultivation Lot is not a material Lot');
 END $$;
 
-SELECT '123_material_transformations passed' AS result;
+SELECT '125_material_transformations passed' AS result;
 ROLLBACK;

@@ -4,7 +4,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
-- Record what happens to extraction and powder material after the batch is started, with migration 123 (#98, #99, #100; data side of #101). Every fraction, retained residue and powder gets its own Lot in grams or millilitres; each step must account for its input, loss and disposal; and powder or capsule packages keep their complete upstream lineage. Mushroom powder and extract powder are separate materials. Database only: there is no page or label for it yet, and freezer-tray packaging is unchanged.
+- Record what happens to extraction and powder material after the batch is started, with migration 125 (#98, #99, #100; data side of #101). Every fraction, retained residue and powder gets its own Lot in grams or millilitres; each step must account for its input, loss and disposal; and powder or capsule packages keep their complete upstream lineage. Mushroom powder and extract powder are separate materials. Database only: there is no page or label for it yet, and freezer-tray packaging is unchanged.
 
 ## [1.5.0] - 2026-12-28
 
