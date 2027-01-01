@@ -422,6 +422,23 @@ there, then use **Check Editorial Content** under Advanced Administration, which
 open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
 created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
 
+### Ingredient receipts (120)
+
+`120_ingredient_receipts.sql` requires 033 and 108. It only adds tables, functions and exact unit definitions; recipes,
+Ingredients and existing inventory do not change. Nothing uses it until an Ingredient is linked, so it can be installed
+before RootedOps is ready.
+
+Before the first refresh, an operator must separately approve:
+
+1. The RootedOps release with `purchase_receipts.list_lines`, its setting `mp_purchase_receipt_read_enabled`, and an
+   ERPNext user that can only read Purchase Receipt.
+2. A database login for the workflow. The migration grants nothing; the login needs `EXECUTE` on
+   `mp_ingredient_receipt_run_begin`, `mp_ingredient_receipts_project` and `mp_ingredient_receipt_run_fail` only.
+3. The inactive **MushroomProcess - Ingredient Receipts - PGSQL** workflow with its three private credentials and
+   `MP_PURCHASING_ERP_BASE_URL`.
+
+To roll back, unpublish the workflow and keep the migration and its records.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

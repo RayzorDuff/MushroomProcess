@@ -73,6 +73,7 @@ Upgrades are supported from releases 1.3.0 and 1.4.0. Transitions into 1.2.0 and
 - [115_product_families.sql](migrations/115_product_families.sql)
 - [116_lc_package_to_order.sql](migrations/116_lc_package_to_order.sql)
 - [117_mapping_stabilization.sql](migrations/117_mapping_stabilization.sql)
+- [120_ingredient_receipts.sql](migrations/120_ingredient_receipts.sql)
 
 ## Archived transition 1.3.0 (from 1.2.0)
 
