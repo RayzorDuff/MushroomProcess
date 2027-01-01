@@ -4,7 +4,8 @@
 # Environment: PGHOST PGPORT PGUSER PGPASSWORD of a disposable PostgreSQL 16 that the Appsmith container can
 # reach on the runner; E2E_DATABASES (names to create, one independent repetition each); E2E_OUT (artifacts).
 # Optional: E2E_JOURNEYS (names), E2E_EXTRA (additional journeys file), E2E_BEFORE (command run per database),
-# E2E_RESTORE=1 (dump the first database, restore it, import and rebind again, and check what it shows).
+# E2E_RESTORE=1 (dump the first database, restore it, import and rebind again, and check what it shows),
+# E2E_REIMPORT=1 (import the export again over the existing application and compare; defaults to E2E_RESTORE).
 #
 # To run another application (the defaults are this repository's):
 #   E2E_APP_ROOT       checkout of the application under test
@@ -101,6 +102,11 @@ for database in ${E2E_DATABASES:?}; do
     E2E_ORIGIN="$origin" E2E_STATE="$private/state.json" E2E_OUT="$out" bash -c "$E2E_AFTER" || failed=1
   fi
 done
+
+if [[ "${E2E_REIMPORT:-${E2E_RESTORE:-}}" == 1 ]]; then
+  python3 "$harness/e2e/appsmith/reimport.py" --origin "$origin" --state "$private/state.json" \
+    --export "$export_path" --out "$out" || failed=1
+fi
 
 if [[ "${E2E_RESTORE:-}" == 1 ]]; then
   # The client tools must match the server, so they run from the server image.

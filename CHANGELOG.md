@@ -8,6 +8,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 - Migration allocation sees other open branches (#186): `migration_manifest.py survey` fails when two unmerged branches claim one number, and `next-id --refs` skips claimed numbers. Rotation now archives only what the release tag contains; a migration merged after the tag moves to the next release instead of being recorded as already published.
 - Qualify in-place Appsmith Git connection in isolation (#219): identities are preserved; Pull publishes immediately; six actions sharing one sync ID lose `qPackageLots` on Pull and must be fixed before connecting an installed application. No repository created, nothing deployed.
+- Rehearse repeated imports into an existing application in the browser job (#159): identities, definitions, bindings, stored credentials and access are kept, and rollback works. Importing over an existing application reaches users before Deploy; the maintenance guide now says so. `make validate` refuses new objects that share a `gitSyncId`.
 
 ## [1.5.0] - 2026-12-28
 
