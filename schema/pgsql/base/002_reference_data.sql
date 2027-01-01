@@ -2295,6 +2295,56 @@ $function$
 
 
 --
+-- Data for Name: mp_ingredient_erp_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_inventory; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_receipt_events; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_receipt_runs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_receipts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_ingredient_uom_conversions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (1, NULL, 'Gram', 'g', 1, 'identity', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (2, NULL, 'Milligram', 'g', 0.001, 'SI', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (3, NULL, 'Kg', 'g', 1000, 'SI', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (4, NULL, 'Tonne', 'g', 1000000, 'SI', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (5, NULL, 'Pound', 'g', 453.59237, 'International avoirdupois pound', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (6, NULL, 'Ounce', 'g', 28.349523125, 'International avoirdupois ounce', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (7, NULL, 'Millilitre', 'mL', 1, 'identity', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (8, NULL, 'Litre', 'mL', 1000, 'SI', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (9, NULL, 'Gallon Liquid (US)', 'mL', 3785.411784, 'US liquid gallon, 231 cubic inches', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (10, NULL, 'Quart Liquid (US)', 'mL', 946.352946, 'US liquid quart', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (11, NULL, 'Pint, Liquid (US)', 'mL', 473.176473, 'US liquid pint', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (12, NULL, 'Fluid Ounce (US)', 'mL', 29.5735295625, 'US fluid ounce', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (13, NULL, 'Nos', 'each', 1, 'identity', now(), 'migration 122', NULL, NULL);
+INSERT INTO public.mp_ingredient_uom_conversions (conversion_id, ingredient_id, source_uom, canonical_uom, factor, basis, created_at, created_by, ended_at, ended_by) VALUES (14, NULL, 'Unit', 'each', 1, 'identity', now(), 'migration 122', NULL, NULL);
+
+
+--
 -- Data for Name: mp_inventory_058_backup; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3589,6 +3639,41 @@ SELECT pg_catalog.setval('public.mp_harvest_batches_batch_id_seq', 1, false);
 --
 
 SELECT pg_catalog.setval('public.mp_heat_treatment_default_changes_change_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_erp_items_link_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_erp_items_link_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_inventory_inventory_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_inventory_inventory_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_receipt_events_event_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_receipt_events_event_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_receipts_receipt_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_receipts_receipt_id_seq', 1, false);
+
+
+--
+-- Name: mp_ingredient_uom_conversions_conversion_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_ingredient_uom_conversions_conversion_id_seq', 14, true);
 
 
 --
