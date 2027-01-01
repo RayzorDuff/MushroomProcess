@@ -382,6 +382,29 @@ payment state could not be loaded.
 
 To roll back, restore the previous Appsmith export and workflow. Keep the migration and its records.
 
+### Second card processor (118)
+
+`118_capture_processors.sql` requires 114. It adds an empty list of processor accounts, so Clover stays the only accepted
+card processor. It rewrites no order, payment or receipt. Roles that admit orders receive the new query from the migration;
+if you create such a login later, run `ops/commerce_role_grants.sql`.
+
+One thing changes at once, also for Clover and cash: an admitted order whose WooCommerce payment method changes is refused
+and waits for review. Before you install it, list orders that already hold both kinds of payment and reconcile them. The
+query should return nothing:
+
+```sql
+SELECT m.external_order_id, m.processor
+FROM public.mp_commerce_payment_matches m
+JOIN public.mp_commerce_cash_receipts r USING (provider, site_key, external_order_id)
+WHERE m.processor <> 'cash';
+```
+
+Enabling a processor is a separate, reviewed step after the matching RootedOps release and processor qualification. As the
+migration owner, insert its `processor`, `provider_environment`, `merchant_id` and `review_reference`, with `enabled` true.
+To stop new orders, set `enabled` to false. Keep the row, because earlier payments still refer to it.
+
+To roll back, disable the account and restore the previous RootedOps release. Keep the migration.
+
 ### Mapping stabilization (117)
 
 `117_mapping_stabilization.sql` requires 115 and 116. It adds `mp_catalog_mappings.editorial_verified_fields`,

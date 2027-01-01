@@ -1338,6 +1338,12 @@ $function$
 
 
 --
+-- Data for Name: mp_commerce_capture_accounts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_commerce_cash_deferrals; Type: TABLE DATA; Schema: public; Owner: -
 --
 

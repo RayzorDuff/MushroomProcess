@@ -7104,6 +7104,18 @@ $$;
 
 
 --
+-- Name: mp_commerce_capture_processors(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_commerce_capture_processors() RETURNS text[]
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+ SELECT ARRAY['clover'] || ARRAY(SELECT processor FROM public.mp_commerce_capture_accounts WHERE enabled ORDER BY processor)
+$$;
+
+
+--
 -- Name: mp_commerce_cash_due(text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7165,6 +7177,24 @@ BEGIN
  END IF;
  RAISE EXCEPTION 'Unknown cash receipt step';
 END $_$;
+
+
+--
+-- Name: mp_commerce_cash_receipt_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_commerce_cash_receipt_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM public.mp_commerce_payment_matches m
+     WHERE (m.provider, m.site_key, m.external_order_id) = (NEW.provider, NEW.site_key, NEW.external_order_id)
+       AND m.processor <> 'cash') THEN
+  RAISE EXCEPTION 'A card payment is already recorded for this order. Do not collect cash';
+ END IF;
+ RETURN NEW;
+END $$;
 
 
 --
@@ -8016,7 +8046,8 @@ BEGIN
   PERFORM pg_advisory_xact_lock(520052);
   SELECT * INTO STRICT o FROM public.mp_commerce_orders
     WHERE provider=p->>'provider' AND site_key=p->>'site_key' AND external_order_id=p->>'external_order_id' FOR UPDATE;
-  IF p->>'processor' IS DISTINCT FROM 'clover' OR o.snapshot->>'payment_processor' IS DISTINCT FROM 'clover'
+  IF coalesce(p->>'processor','') IN ('','cash','manual_unpaid','no_payment_required')
+     OR o.snapshot->>'payment_processor' IS DISTINCT FROM p->>'processor'
      OR p->>'verification' IS DISTINCT FROM 'verified_adapter'
      OR p->>'state' IS DISTINCT FROM 'captured'
      OR coalesce(p->>'payment_id','')='' OR p->>'payment_id' IS DISTINCT FROM o.snapshot->>'processor_payment_id'
@@ -8136,6 +8167,29 @@ BEGIN
  END IF;
  RETURN 'recorded';
 END $_$;
+
+
+--
+-- Name: mp_commerce_payment_match_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_commerce_payment_match_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+ IF NEW.processor = 'cash' THEN RETURN NEW; END IF;
+ IF EXISTS (SELECT 1 FROM public.mp_commerce_cash_receipts r
+     WHERE (r.provider, r.site_key, r.external_order_id) = (NEW.provider, NEW.site_key, NEW.external_order_id)) THEN
+  RAISE EXCEPTION 'Cash was already received for this order. Reconcile it before recording a card payment.';
+ END IF;
+ IF NEW.processor <> 'clover' AND NOT EXISTS (SELECT 1 FROM public.mp_commerce_capture_accounts a
+     WHERE (a.processor, a.provider_environment, a.merchant_id)
+         = (NEW.processor, NEW.evidence->>'provider_environment', NEW.evidence->>'merchant_id')) THEN
+  RAISE EXCEPTION 'The payment does not come from a reviewed processor account';
+ END IF;
+ RETURN NEW;
+END $$;
 
 
 --
@@ -8517,6 +8571,36 @@ BEGIN
         PERFORM public.mp_product_set_storage_location(v_product_id, shipped_location);
     END LOOP;
     RETURN public.mp_commerce_acknowledge_products(p_provider,p_site,p_order,p_reference,p_lines);
+END $$;
+
+
+--
+-- Name: mp_commerce_tender_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mp_commerce_tender_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE
+ v_new text := NEW.snapshot->>'payment_processor';
+ v_old text := CASE WHEN TG_OP = 'UPDATE' THEN OLD.snapshot->>'payment_processor' END;
+BEGIN
+ IF v_new IS NOT DISTINCT FROM v_old THEN RETURN NEW; END IF;
+ -- mp_commerce_ingest writes INSERT .. ON CONFLICT DO UPDATE: for an admitted order the update is judged, not the insert.
+ IF TG_OP = 'INSERT' AND EXISTS (SELECT 1 FROM public.mp_commerce_orders o
+     WHERE (o.provider, o.site_key, o.external_order_id) = (NEW.provider, NEW.site_key, NEW.external_order_id)) THEN
+  RETURN NEW;
+ END IF;
+ IF coalesce(v_old, 'manual_unpaid') <> 'manual_unpaid' THEN
+  RAISE EXCEPTION 'The payment method changed from % to % after admission. Reconcile the payments before continuing.',
+   v_old, coalesce(v_new, 'none');
+ END IF;
+ IF v_new NOT IN ('cash', 'manual_unpaid', 'no_payment_required')
+    AND NOT v_new = ANY (public.mp_commerce_capture_processors()) THEN
+  RAISE EXCEPTION 'Payments of processor % are not accepted here', v_new;
+ END IF;
+ RETURN NEW;
 END $$;
 
 
@@ -31371,6 +31455,31 @@ CREATE TABLE public.mp_commerce_059_backup (
 
 
 --
+-- Name: mp_commerce_capture_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mp_commerce_capture_accounts (
+    processor text NOT NULL,
+    provider_environment text NOT NULL,
+    merchant_id text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    review_reference text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mp_commerce_capture_accounts_merchant_id_check CHECK (((merchant_id <> ''::text) AND (merchant_id = btrim(merchant_id)))),
+    CONSTRAINT mp_commerce_capture_accounts_processor_check CHECK (((processor ~ '^[a-z][a-z0-9_]{1,31}$'::text) AND (processor <> ALL (ARRAY['clover'::text, 'cash'::text, 'manual_unpaid'::text, 'no_payment_required'::text])))),
+    CONSTRAINT mp_commerce_capture_accounts_provider_environment_check CHECK ((provider_environment = ANY (ARRAY['sandbox'::text, 'production'::text]))),
+    CONSTRAINT mp_commerce_capture_accounts_review_reference_check CHECK ((btrim(review_reference) <> ''::text))
+);
+
+
+--
+-- Name: TABLE mp_commerce_capture_accounts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.mp_commerce_capture_accounts IS 'Reviewed card processor accounts other than Clover. A disabled account takes no new orders but still matches payments of orders already admitted.';
+
+
+--
 -- Name: mp_commerce_cash_deferrals; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -37834,6 +37943,13 @@ REVOKE ALL ON FUNCTION public.mp_commerce_assignment_search(p jsonb) FROM PUBLIC
 
 
 --
+-- Name: FUNCTION mp_commerce_capture_processors(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_commerce_capture_processors() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION mp_commerce_cash_due(p_site text, p_limit integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -37845,6 +37961,13 @@ REVOKE ALL ON FUNCTION public.mp_commerce_cash_due(p_site text, p_limit integer)
 --
 
 REVOKE ALL ON FUNCTION public.mp_commerce_cash_progress(p jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_commerce_cash_receipt_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_commerce_cash_receipt_guard() FROM PUBLIC;
 
 
 --
@@ -38002,6 +38125,13 @@ REVOKE ALL ON FUNCTION public.mp_commerce_package_tracking(p jsonb) FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION mp_commerce_payment_match_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_commerce_payment_match_guard() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION mp_commerce_pick(p jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -38069,6 +38199,13 @@ REVOKE ALL ON FUNCTION public.mp_commerce_select_woo_inventory_owner(p_ecommerce
 --
 
 REVOKE ALL ON FUNCTION public.mp_commerce_ship_products(p_provider text, p_site text, p_order text, p_reference text, p_lines jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION mp_commerce_tender_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mp_commerce_tender_guard() FROM PUBLIC;
 
 
 --

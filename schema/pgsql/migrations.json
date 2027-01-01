@@ -1238,6 +1238,17 @@
       "origin_path": "schema/pgsql/117_mapping_stabilization.sql"
     },
     {
+      "id": "118_capture_processors",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/118_capture_processors.sql",
+      "sha256": "e79b175f1b2d853f4725689407011b655c18825f72d309d89c175b7acdfacdb3",
+      "released": false,
+      "requires": [
+        "114_cash_collection"
+      ],
+      "release": "1.6.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",
