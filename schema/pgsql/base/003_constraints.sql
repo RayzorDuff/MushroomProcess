@@ -716,6 +716,86 @@ ALTER TABLE ONLY public.mp_heat_treatment_default_changes
 
 
 --
+-- Name: mp_ingredient_erp_items mp_ingredient_erp_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_erp_items
+    ADD CONSTRAINT mp_ingredient_erp_items_pkey PRIMARY KEY (link_id);
+
+
+--
+-- Name: mp_ingredient_inventory mp_ingredient_inventory_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_inventory
+    ADD CONSTRAINT mp_ingredient_inventory_pkey PRIMARY KEY (inventory_id);
+
+
+--
+-- Name: mp_ingredient_inventory mp_ingredient_inventory_receipt_id_container_no_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_inventory
+    ADD CONSTRAINT mp_ingredient_inventory_receipt_id_container_no_key UNIQUE (receipt_id, container_no);
+
+
+--
+-- Name: mp_ingredient_receipt_events mp_ingredient_receipt_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipt_events
+    ADD CONSTRAINT mp_ingredient_receipt_events_pkey PRIMARY KEY (event_id);
+
+
+--
+-- Name: mp_ingredient_receipt_runs mp_ingredient_receipt_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipt_runs
+    ADD CONSTRAINT mp_ingredient_receipt_runs_pkey PRIMARY KEY (run_id);
+
+
+--
+-- Name: mp_ingredient_receipt_runs mp_ingredient_receipt_runs_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipt_runs
+    ADD CONSTRAINT mp_ingredient_receipt_runs_request_key_key UNIQUE (request_key);
+
+
+--
+-- Name: mp_ingredient_receipts mp_ingredient_receipts_erp_company_erp_receipt_erp_receipt__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipts
+    ADD CONSTRAINT mp_ingredient_receipts_erp_company_erp_receipt_erp_receipt__key UNIQUE (erp_company, erp_receipt, erp_receipt_row);
+
+
+--
+-- Name: mp_ingredient_receipts mp_ingredient_receipts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipts
+    ADD CONSTRAINT mp_ingredient_receipts_pkey PRIMARY KEY (receipt_id);
+
+
+--
+-- Name: mp_ingredient_receipts mp_ingredient_receipts_source_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipts
+    ADD CONSTRAINT mp_ingredient_receipts_source_key_key UNIQUE (source_key);
+
+
+--
+-- Name: mp_ingredient_uom_conversions mp_ingredient_uom_conversions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_uom_conversions
+    ADD CONSTRAINT mp_ingredient_uom_conversions_pkey PRIMARY KEY (conversion_id);
+
+
+--
 -- Name: mp_inventory_058_backup mp_inventory_058_backup_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2924,6 +3004,34 @@ CREATE INDEX ix_mp_harvest_batch_lots_lot ON public.mp_harvest_batch_lots USING 
 
 
 --
+-- Name: ix_mp_ingredient_inventory_split_from; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_mp_ingredient_inventory_split_from ON public.mp_ingredient_inventory USING btree (split_from);
+
+
+--
+-- Name: ix_mp_ingredient_receipt_events_receipt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_mp_ingredient_receipt_events_receipt ON public.mp_ingredient_receipt_events USING btree (receipt_id, event_id);
+
+
+--
+-- Name: ix_mp_ingredient_receipts_ingredient; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_mp_ingredient_receipts_ingredient ON public.mp_ingredient_receipts USING btree (ingredient_id);
+
+
+--
+-- Name: ix_mp_ingredient_receipts_window; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_mp_ingredient_receipts_window ON public.mp_ingredient_receipts USING btree (erp_company, posting_date);
+
+
+--
 -- Name: ix_mp_lc_allocations_lot; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3194,6 +3302,27 @@ CREATE UNIQUE INDEX uq_mp_catalog_publish_open ON public.mp_catalog_publish_auth
 --
 
 CREATE UNIQUE INDEX uq_mp_catalog_visibility_open_target ON public.mp_catalog_visibility_requests USING btree (provider, site_key, target_product_id) WHERE (status = ANY (ARRAY['pending'::text, 'claimed'::text, 'uncertain'::text]));
+
+
+--
+-- Name: uq_mp_ingredient_erp_items_ingredient; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_mp_ingredient_erp_items_ingredient ON public.mp_ingredient_erp_items USING btree (ingredient_id) WHERE (unlinked_at IS NULL);
+
+
+--
+-- Name: uq_mp_ingredient_erp_items_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_mp_ingredient_erp_items_item ON public.mp_ingredient_erp_items USING btree (erp_item_code) WHERE (unlinked_at IS NULL);
+
+
+--
+-- Name: uq_mp_ingredient_uom_conversions; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_mp_ingredient_uom_conversions ON public.mp_ingredient_uom_conversions USING btree (COALESCE(ingredient_id, (0)::bigint), source_uom, canonical_uom) WHERE (ended_at IS NULL);
 
 
 --
@@ -3775,6 +3904,13 @@ CREATE TRIGGER trg_mp_catalog_guard_ecommerce_delete BEFORE DELETE ON public.eco
 --
 
 CREATE TRIGGER trg_mp_catalog_revisions_immutable BEFORE DELETE OR UPDATE ON public.mp_catalog_mapping_revisions FOR EACH ROW EXECUTE FUNCTION public.mp_catalog_revisions_immutable();
+
+
+--
+-- Name: mp_ingredient_receipt_events trg_mp_ingredient_receipt_events_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_mp_ingredient_receipt_events_append_only BEFORE DELETE OR UPDATE ON public.mp_ingredient_receipt_events FOR EACH ROW EXECUTE FUNCTION public.mp_ingredient_receipt_events_append_only();
 
 
 --
@@ -5798,6 +5934,86 @@ ALTER TABLE ONLY public.mp_harvest_batches
 
 ALTER TABLE ONLY public.mp_harvest_batches
     ADD CONSTRAINT mp_harvest_batches_strain_id_fkey FOREIGN KEY (strain_id) REFERENCES public.strains(nocopk);
+
+
+--
+-- Name: mp_ingredient_erp_items mp_ingredient_erp_items_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_erp_items
+    ADD CONSTRAINT mp_ingredient_erp_items_ingredient_id_fkey FOREIGN KEY (ingredient_id) REFERENCES public.ingredients(nocopk) ON DELETE RESTRICT;
+
+
+--
+-- Name: mp_ingredient_inventory mp_ingredient_inventory_receipt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_inventory
+    ADD CONSTRAINT mp_ingredient_inventory_receipt_id_fkey FOREIGN KEY (receipt_id) REFERENCES public.mp_ingredient_receipts(receipt_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: mp_ingredient_inventory mp_ingredient_inventory_split_from_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_inventory
+    ADD CONSTRAINT mp_ingredient_inventory_split_from_fkey FOREIGN KEY (split_from) REFERENCES public.mp_ingredient_inventory(inventory_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: mp_ingredient_receipt_events mp_ingredient_receipt_events_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipt_events
+    ADD CONSTRAINT mp_ingredient_receipt_events_ingredient_id_fkey FOREIGN KEY (ingredient_id) REFERENCES public.ingredients(nocopk);
+
+
+--
+-- Name: mp_ingredient_receipt_events mp_ingredient_receipt_events_receipt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipt_events
+    ADD CONSTRAINT mp_ingredient_receipt_events_receipt_id_fkey FOREIGN KEY (receipt_id) REFERENCES public.mp_ingredient_receipts(receipt_id);
+
+
+--
+-- Name: mp_ingredient_receipt_events mp_ingredient_receipt_events_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipt_events
+    ADD CONSTRAINT mp_ingredient_receipt_events_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.mp_ingredient_receipt_runs(run_id);
+
+
+--
+-- Name: mp_ingredient_receipts mp_ingredient_receipts_first_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipts
+    ADD CONSTRAINT mp_ingredient_receipts_first_run_id_fkey FOREIGN KEY (first_run_id) REFERENCES public.mp_ingredient_receipt_runs(run_id);
+
+
+--
+-- Name: mp_ingredient_receipts mp_ingredient_receipts_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipts
+    ADD CONSTRAINT mp_ingredient_receipts_ingredient_id_fkey FOREIGN KEY (ingredient_id) REFERENCES public.ingredients(nocopk) ON DELETE RESTRICT;
+
+
+--
+-- Name: mp_ingredient_receipts mp_ingredient_receipts_last_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_receipts
+    ADD CONSTRAINT mp_ingredient_receipts_last_run_id_fkey FOREIGN KEY (last_run_id) REFERENCES public.mp_ingredient_receipt_runs(run_id);
+
+
+--
+-- Name: mp_ingredient_uom_conversions mp_ingredient_uom_conversions_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_ingredient_uom_conversions
+    ADD CONSTRAINT mp_ingredient_uom_conversions_ingredient_id_fkey FOREIGN KEY (ingredient_id) REFERENCES public.ingredients(nocopk) ON DELETE RESTRICT;
 
 
 --

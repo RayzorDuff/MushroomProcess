@@ -1,0 +1,435 @@
+{
+  "name": "MushroomProcess - Ingredient Receipts - PGSQL",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mushroomprocess/purchasing/receipts/refresh",
+        "responseMode": "responseNode",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "84000000-0000-4000-8000-000000000001",
+      "name": "Refresh ingredient receipts",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CONFIGURE_PRIVATE_PURCHASING_OPERATOR_CREDENTIAL",
+          "name": "MP Purchasing Operator"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body || {};\nconst day = /^\\d{4}-\\d{2}-\\d{2}$/;\nfor (const key of ['request_key', 'erp_company', 'operator']) {\n  if (typeof b[key] !== 'string' || !b[key].trim()) throw new Error('Missing ' + key);\n}\nif (!day.test(b.posted_from || '') || !day.test(b.posted_to || '')) throw new Error('Posting dates must be YYYY-MM-DD');\nconst { request_key, erp_company, operator, posted_from, posted_to } = b;\nreturn [{ json: { payload: JSON.stringify({ request_key, erp_company, operator, posted_from, posted_to }) } }];"
+      },
+      "id": "84000000-0000-4000-8000-000000000002",
+      "name": "Validate request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.mp_ingredient_receipt_run_begin($1::jsonb) AS run;",
+        "options": {
+          "queryReplacement": "={{ [$json.payload] }}"
+        }
+      },
+      "id": "84000000-0000-4000-8000-000000000003",
+      "name": "Begin run",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CONFIGURE_PRIVATE_PURCHASING_DATABASE_CREDENTIAL",
+          "name": "MP Ingredient Purchasing"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "replayed",
+              "leftValue": "={{ $json.run.replayed === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "84000000-0000-4000-8000-000000000004",
+      "name": "Already finished?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { result: { ...$json.run.result, replayed: true } } }];"
+      },
+      "id": "84000000-0000-4000-8000-000000000005",
+      "name": "Finished result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MP_PURCHASING_ERP_BASE_URL + '/api/method/rootedops_commerce.purchase_receipts.list_lines' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Request-ID",
+              "value": "={{ $json.run.correlation_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { payload: $json.run.request } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "84000000-0000-4000-8000-000000000006",
+      "name": "Read ERPNext receipts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        880,
+        80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CONFIGURE_PRIVATE_ERP_RECEIPT_READER_CREDENTIAL",
+          "name": "ERPNext Purchase Receipt Reader"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.mp_ingredient_receipts_project($1::uuid, $2::integer, $3::jsonb) AS result;",
+        "options": {
+          "queryReplacement": "={{ [$('Begin run').first().json.run.run_id, $('Begin run').first().json.run.attempt, JSON.stringify($json.message)] }}"
+        }
+      },
+      "id": "84000000-0000-4000-8000-000000000007",
+      "name": "Project receipts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        80
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CONFIGURE_PRIVATE_PURCHASING_DATABASE_CREDENTIAL",
+          "name": "MP Ingredient Purchasing"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const run = $('Begin run').first().json.run;\nconst e = $json.error;\nconst text = typeof e === 'string' ? e : (e && (e.message || e.description)) || 'Unknown error';\nconst status = e && (e.httpCode || e.statusCode || e.status);\nconst message = (status ? 'HTTP ' + status + ': ' : '') + String(text).replace(/\\s+/g, ' ');\nreturn [{ json: { run_id: run.run_id, attempt: run.attempt, message: message.slice(0, 300) } }];"
+      },
+      "id": "84000000-0000-4000-8000-000000000008",
+      "name": "Describe failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.mp_ingredient_receipt_run_fail($1::uuid, $2::integer, $3) AS result;",
+        "options": {
+          "queryReplacement": "={{ [$json.run_id, $json.attempt, $json.message] }}"
+        }
+      },
+      "id": "84000000-0000-4000-8000-000000000009",
+      "name": "Record failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1320,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CONFIGURE_PRIVATE_PURCHASING_DATABASE_CREDENTIAL",
+          "name": "MP Ingredient Purchasing"
+        }
+      },
+      "onError": "stopWorkflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "const e = $json.error;\nconst text = typeof e === 'string' ? e : (e && (e.message || e.description)) || 'Request refused';\nreturn [{ json: { ok: false, status: 'refused', error: String(text).replace(/\\s+/g, ' ').slice(0, 300) } }];"
+      },
+      "id": "84000000-0000-4000-8000-000000000010",
+      "name": "Describe refusal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.result || $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "84000000-0000-4000-8000-000000000011",
+      "name": "Respond result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.result || $json }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "84000000-0000-4000-8000-000000000012",
+      "name": "Respond failure",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.result || $json }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "84000000-0000-4000-8000-000000000013",
+      "name": "Respond refusal",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        880,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Refresh ingredient receipts": {
+      "main": [
+        [
+          {
+            "node": "Validate request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate request": {
+      "main": [
+        [
+          {
+            "node": "Begin run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe refusal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Begin run": {
+      "main": [
+        [
+          {
+            "node": "Already finished?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe refusal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already finished?": {
+      "main": [
+        [
+          {
+            "node": "Finished result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read ERPNext receipts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished result": {
+      "main": [
+        [
+          {
+            "node": "Respond result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read ERPNext receipts": {
+      "main": [
+        [
+          {
+            "node": "Project receipts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Project receipts": {
+      "main": [
+        [
+          {
+            "node": "Respond result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe failure": {
+      "main": [
+        [
+          {
+            "node": "Record failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record failure": {
+      "main": [
+        [
+          {
+            "node": "Respond failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe refusal": {
+      "main": [
+        [
+          {
+            "node": "Respond refusal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "executionTimeout": 180,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}
