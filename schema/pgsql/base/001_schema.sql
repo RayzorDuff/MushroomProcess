@@ -39582,7 +39582,6 @@ REVOKE ALL ON FUNCTION public.mp_pickup_guard_box() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION public.mp_pickup_operator(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_pickup_operator(p jsonb) TO mp_shipping_operator;
 
 
 --
@@ -39590,7 +39589,6 @@ GRANT ALL ON FUNCTION public.mp_pickup_operator(p jsonb) TO mp_shipping_operator
 --
 
 REVOKE ALL ON FUNCTION public.mp_pickup_worker(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_pickup_worker(p jsonb) TO mp_shipping_worker;
 
 
 --
@@ -39962,7 +39960,6 @@ REVOKE ALL ON FUNCTION public.mp_shipping_tracking_url(carrier text, tracking_nu
 --
 
 REVOKE ALL ON FUNCTION public.mp_shipping_tracking_worker(p jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.mp_shipping_tracking_worker(p jsonb) TO mp_shipping_worker;
 
 
 --
