@@ -75,6 +75,12 @@ changes. Restart the former services only after their old routing is restored.
 psql "$MP_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f schema/pgsql/rollback/065_production_printer_routing.sql
 ```
 
+## Packing slips
+
+The daemon that prints Sterilizer Sheets can also print US Letter packing slips on `STERI_SHEET_PRINTER`. Set
+`PACKING_SLIPS_ENABLED=true`, `PACKING_SLIP_API_URL` and `PACKING_SLIP_API_KEY`. Jobs come from their own authenticated endpoint, not
+from `print_queue`, so a label printer can never receive one. See [Packing slips](commerce.md#packing-slips) for set-up and recovery.
+
 ## Shipping labels
 
 Use a dedicated `.env.shipping` with `DAEMON_INSTANCE_ID=shipping`, `SHIPPING_ONLY=true`, `SHIPPING_PRINT_ENABLED=true`, `ENABLE_STERI_SHEETS=false`, and `SHIPPING_PRINTER_NAME` matching the installed 4 × 6 printer. Shipping-only mode skips production queue polling. Set the private shipping API URL and key before starting normal polling; `--check-config` validates configuration without claiming jobs. `--test-shipping-label` prints one clearly marked synthetic 4 × 6 PDF through the same validation and submission path, without contacting the shipping API or purchasing postage. Stop the shipping instance before running this command. Preserve production dimensions and configure the driver for portrait 4 × 6 media. Open the shipping attempt in Print Queue and use its dedicated recovery and reprint controls to preserve the attempt history and saved label. Driver submission is not physical confirmation. See [shipment configuration and recovery](commerce.md#shipment-preparation-and-handover).

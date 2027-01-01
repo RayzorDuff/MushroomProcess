@@ -14,6 +14,7 @@ Use [application maintenance](../docs/operations/application-maintenance.md) for
 - [MushroomProcess - Ecwid Catalog Sync - PGSQL](workflows/MushroomProcess%20-%20Ecwid%20Catalog%20Sync%20-%20PGSQL.json)
 - [MushroomProcess - Ecwid Order Updated - PGSQL](workflows/MushroomProcess%20-%20Ecwid%20Order%20Updated%20-%20PGSQL.json)
 - [MushroomProcess - Fulfillment API - PGSQL](workflows/MushroomProcess%20-%20Fulfillment%20API%20-%20PGSQL.json)
+- [MushroomProcess - Packing Slips - PGSQL](workflows/MushroomProcess%20-%20Packing%20Slips%20-%20PGSQL.json) (inactive until set up; see [Packing slips](../docs/operations/commerce.md#packing-slips))
 - [MushroomProcess - QR Resolver - PGSQL](workflows/MushroomProcess%20-%20QR%20Resolver%20-%20PGSQL.json)
 - [MushroomProcess - Woo Pack and Dispatch - PGSQL](workflows/MushroomProcess%20-%20Woo%20Pack%20and%20Dispatch%20-%20PGSQL.json)
 

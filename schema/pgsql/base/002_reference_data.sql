@@ -2787,6 +2787,30 @@ INSERT INTO public.mp_inventory_item_rules (legacy_code, source_code, size_kind,
 
 
 --
+-- Data for Name: mp_packing_slip_jobs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_packing_slip_requests; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_packing_slip_settings; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: mp_packing_slips; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: mp_pickup_facilities; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3622,6 +3646,13 @@ SELECT pg_catalog.setval('public.mp_lot_lifecycle_state_corrections_correction_i
 --
 
 SELECT pg_catalog.setval('public.mp_lot_treatment_corrections_correction_id_seq', 1, false);
+
+
+--
+-- Name: mp_packing_slip_jobs_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.mp_packing_slip_jobs_id_seq', 1, false);
 
 
 --

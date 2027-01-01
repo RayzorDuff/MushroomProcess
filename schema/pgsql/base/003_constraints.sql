@@ -812,6 +812,62 @@ ALTER TABLE ONLY public.mp_lot_treatment_corrections
 
 
 --
+-- Name: mp_packing_slip_jobs mp_packing_slip_jobs_automatic_order_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slip_jobs
+    ADD CONSTRAINT mp_packing_slip_jobs_automatic_order_key UNIQUE (automatic_order);
+
+
+--
+-- Name: mp_packing_slip_jobs mp_packing_slip_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slip_jobs
+    ADD CONSTRAINT mp_packing_slip_jobs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: mp_packing_slip_jobs mp_packing_slip_jobs_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slip_jobs
+    ADD CONSTRAINT mp_packing_slip_jobs_reference_key UNIQUE (reference);
+
+
+--
+-- Name: mp_packing_slip_requests mp_packing_slip_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slip_requests
+    ADD CONSTRAINT mp_packing_slip_requests_pkey PRIMARY KEY (provider, site_key, external_order_id);
+
+
+--
+-- Name: mp_packing_slip_settings mp_packing_slip_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slip_settings
+    ADD CONSTRAINT mp_packing_slip_settings_pkey PRIMARY KEY (only_row);
+
+
+--
+-- Name: mp_packing_slips mp_packing_slips_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slips
+    ADD CONSTRAINT mp_packing_slips_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: mp_packing_slips mp_packing_slips_provider_site_key_external_order_id_box_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slips
+    ADD CONSTRAINT mp_packing_slips_provider_site_key_external_order_id_box_id_key UNIQUE NULLS NOT DISTINCT (provider, site_key, external_order_id, box_id, revision);
+
+
+--
 -- Name: mp_pickup_facilities mp_pickup_facilities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3476,6 +3532,20 @@ CREATE CONSTRAINT TRIGGER mp_lc_reservation_changed AFTER INSERT OR DELETE OR UP
 
 
 --
+-- Name: mp_commerce_orders mp_packing_slip_order_ready; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_packing_slip_order_ready AFTER UPDATE OF reservation_confirmed ON public.mp_commerce_orders FOR EACH ROW WHEN ((new.reservation_confirmed AND (NOT old.reservation_confirmed))) EXECUTE FUNCTION public.mp_packing_slip_order_ready();
+
+
+--
+-- Name: mp_packing_slips mp_packing_slips_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_packing_slips_immutable BEFORE UPDATE ON public.mp_packing_slips FOR EACH ROW EXECUTE FUNCTION public.mp_packing_slips_immutable();
+
+
+--
 -- Name: mp_shipping_boxes mp_pickup_guard_box; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -5941,6 +6011,38 @@ ALTER TABLE ONLY public.mp_lot_treatment_correction_lots
 
 ALTER TABLE ONLY public.mp_lot_treatment_correction_lots
     ADD CONSTRAINT mp_lot_treatment_correction_lots_lot_nocopk_fkey FOREIGN KEY (lot_nocopk) REFERENCES public.lots(nocopk);
+
+
+--
+-- Name: mp_packing_slip_jobs mp_packing_slip_jobs_slip_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slip_jobs
+    ADD CONSTRAINT mp_packing_slip_jobs_slip_id_fkey FOREIGN KEY (slip_id) REFERENCES public.mp_packing_slips(id);
+
+
+--
+-- Name: mp_packing_slip_requests mp_packing_slip_requests_provider_site_key_external_order__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slip_requests
+    ADD CONSTRAINT mp_packing_slip_requests_provider_site_key_external_order__fkey FOREIGN KEY (provider, site_key, external_order_id) REFERENCES public.mp_commerce_orders(provider, site_key, external_order_id);
+
+
+--
+-- Name: mp_packing_slips mp_packing_slips_box_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slips
+    ADD CONSTRAINT mp_packing_slips_box_id_fkey FOREIGN KEY (box_id) REFERENCES public.mp_shipping_boxes(id);
+
+
+--
+-- Name: mp_packing_slips mp_packing_slips_provider_site_key_external_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_packing_slips
+    ADD CONSTRAINT mp_packing_slips_provider_site_key_external_order_id_fkey FOREIGN KEY (provider, site_key, external_order_id) REFERENCES public.mp_commerce_orders(provider, site_key, external_order_id);
 
 
 --

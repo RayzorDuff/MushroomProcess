@@ -3171,6 +3171,34 @@ async function shippingCycle() {
   });
 }
 
+/* Packing slips use the sheet printer of the Sterilizer Sheets and their own claim endpoint. Their jobs are not in
+ * print_queue, where a label daemon of an older version would print an unknown kind of row as a label. */
+const PACKING_SLIPS_ENABLED = process.env.PACKING_SLIPS_ENABLED === 'true';
+
+function packingSlipConfig() {
+  const endpoint = String(process.env.PACKING_SLIP_API_URL || '').trim();
+  const key = String(process.env.PACKING_SLIP_API_KEY || '');
+  if (SHIPPING_ONLY) throw new Error('Packing slips need the daemon that prints sheets, not the shipping-only one');
+  if (!STERI_SHEET_PRINTER) throw new Error('Packing slips require STERI_SHEET_PRINTER');
+  let url;
+  try { url = new URL(endpoint); } catch { throw new Error('Valid private packing slip API URL required'); }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || key.length < 32) {
+    throw new Error('Private packing slip API URL and key of at least 32 characters required');
+  }
+  require('./packing-slips');
+  return { endpoint, key };
+}
+
+async function packingSlipCycle() {
+  if (!PACKING_SLIPS_ENABLED) return;
+  const { endpoint, key } = packingSlipConfig();
+  return require('./packing-slips').pollPackingSlips({
+    daemon: INSTANCE_ID, tempDir: TEMP_DIR, dryRun: PRINT_DRY_RUN || LP_DRY_RUN,
+    call: async packet => (await axios.post(endpoint, packet, {headers: {'X-MP-Shipping-Print': key}, timeout: 30000, maxRedirects: 0})).data,
+    submit: file => printSheetPdfNoFallback(file, STERI_SHEET_PRINTER, '')
+  });
+}
+
 async function testShippingLabel() {
   if (!SHIPPING_ONLY || ENABLE_STERI_SHEETS) throw new Error('Physical shipping test requires SHIPPING_ONLY=true and ENABLE_STERI_SHEETS=false');
   const { printer } = shippingConfig(false);
@@ -3228,6 +3256,7 @@ async function cycle() {
     log.error('Cycle error', { err: e?.message || String(e), ...httpErrorMeta(e) });
   } finally {
     try { await shippingCycle(); } catch (e) { log.error('Shipping print cycle failed; inspect claimed job before reprint', {error: e.message}); }
+    try { await packingSlipCycle(); } catch (e) { log.error('Packing slip cycle failed; check the printer before printing again', {error: e.message}); }
     setTimeout(cycle, POLL_MS);
   }
 }
@@ -3240,6 +3269,10 @@ async function startDaemon() {
     if (CHECK_CONFIG_ONLY) throw new Error('Choose either --check-config or --test-shipping-label');
     await testShippingLabel();
     return;
+  }
+  if (PACKING_SLIPS_ENABLED) {
+    packingSlipConfig();
+    log.info('Packing slip configuration validated (no claim performed)', { printer: STERI_SHEET_PRINTER });
   }
   if (SHIPPING_ONLY || process.env.SHIPPING_PRINT_ENABLED === 'true') {
     const { printer } = shippingConfig();
