@@ -23,6 +23,23 @@ class CatalogMappingAppsmithTests(unittest.TestCase):
         self.assertEqual(ds['pluginId'], 'postgres-plugin')
         self.assertNotIn('datasourceConfiguration', ds)
 
+    def test_lookup_webhook_action(self):
+        name = 'mushroomprocess-catalog-lookup'
+        [ds] = [d for d in self.app['datasourceList'] if d['name'] == name]
+        self.assertEqual(ds['pluginId'], 'restapi-plugin')
+        self.assertTrue(ds['datasourceConfiguration']['url'].split('/')[2].endswith('.invalid'))
+        self.assertEqual(ds['datasourceConfiguration']['headers'], [])
+        self.assertEqual(1, sum(d['gitSyncId'] == ds['gitSyncId'] for d in self.app['datasourceList']))
+        [action] = [a for a in self.app['actionList'] if a['id'] == 'Inventory - Commerce Mapping_apiCatalogLookup']
+        self.assertEqual(1, sum(a['gitSyncId'] == action['gitSyncId'] for a in self.app['actionList']))
+        for state in ('unpublishedAction', 'publishedAction'):
+            defn = action[state]
+            self.assertEqual((name, 'MANUAL'), (defn['datasource']['name'], defn['runBehaviour']))
+            config = defn['actionConfiguration']
+            self.assertEqual(('/rootedops/catalog/lookup', 'POST', '{}', [], []), tuple(
+                config[k] for k in ('path', 'httpMethod', 'body', 'headers', 'queryParameters')))
+            self.assertNotIn('{{', json.dumps(config))
+
     def test_queries_use_prepared_statements_and_restricted_catalog_rpc_only(self):
         actions = [a for a in self.app['actionList'] if a['id'].startswith('Inventory - Commerce Mapping_q')]
         self.assertEqual({a['id'] for a in actions}, {
