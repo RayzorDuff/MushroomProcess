@@ -472,6 +472,10 @@ INSERT INTO public.application_setting_history (history_id, setting_key, action,
 INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (17, 'printing.default_label_height_in', 'register', NULL, '2.0', 1, now(), 'migration 108', NULL, 'Initial setting registration', 'postgres');
 INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (18, 'reconciliation.location_state_check_enabled', 'register', NULL, 'true', 1, now(), 'migration 110', NULL, 'Initial setting registration', 'postgres');
 INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (19, 'commerce.active_channels', 'register', NULL, '{"channels": [{"label": "WooCommerce", "provider": "woocommerce", "site_key": "danks.store"}]}', 1, now(), 'migration 117', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (20, 'qr_analytics.raw_ip_retention_days', 'register', NULL, '30', 1, now(), 'migration 122_qr_scan_analytics', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (21, 'qr_analytics.scan_log_retention_days', 'register', NULL, '0', 1, now(), 'migration 122_qr_scan_analytics', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (22, 'qr_analytics.min_geography_group_size', 'register', NULL, '1', 1, now(), 'migration 122_qr_scan_analytics', NULL, 'Initial setting registration', 'postgres');
+INSERT INTO public.application_setting_history (history_id, setting_key, action, old_value_json, new_value_json, setting_version, changed_at, changed_by, changed_by_subject_id, change_reason, db_role) VALUES (23, 'qr_analytics.detail_rows_max', 'register', NULL, '100', 1, now(), 'migration 122_qr_scan_analytics', NULL, 'Initial setting registration', 'postgres');
 
 
 --
@@ -497,6 +501,10 @@ INSERT INTO public.application_settings (setting_key, setting_group, display_nam
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('printing.default_label_height_in', 'Printing', 'Default label height (inches)', 'Prospective shared default label height in inches for future label-layout adoption. Does not override machine-local printer driver settings in print-daemon/.env.', 'prospective', 'numeric', '2.0', '2.0', NULL, 1.0, 11.0, NULL, true, true, 30, 1, now(), now(), 'migration 108', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('reconciliation.location_state_check_enabled', 'Inventory Reconciliation', 'Check expected lot lifecycle state by location', 'Enables expected lot lifecycle state discrepancy prompts during location-based inventory reconciliation using public.mp_reconciliation_location_state_policies (#208). Does not affect the Harvest colonizing-to-fruiting safeguard.', 'implemented', 'boolean', 'true', 'true', NULL, NULL, NULL, NULL, true, false, 10, 1, now(), now(), 'migration 110', NULL);
 INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('commerce.active_channels', 'Sales Channels', 'Active sales channels', 'Channels shown by default in Inventory & Commerce Mapping. History of other channels stays available under All channels.', 'implemented', 'json', '{"channels": [{"label": "WooCommerce", "provider": "woocommerce", "site_key": "danks.store"}]}', '{"channels": [{"label": "WooCommerce", "provider": "woocommerce", "site_key": "danks.store"}]}', NULL, NULL, NULL, NULL, true, false, 100, 1, now(), now(), 'migration 117', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_analytics.raw_ip_retention_days', 'QR Analytics', 'Keep raw QR request identifiers (days)', 'How long a QR scan keeps its raw visitor IP, forwarded-for chain, coordinates, postal code, request ray, user agent, referrer, accepted language and raw query. Older rows lose them when retention is applied; the scan, its outcome and its aggregate geography stay. 0 redacts them on the next run.', 'implemented', 'integer', '30', '30', NULL, 0, 3650, NULL, true, false, 10, 1, now(), now(), 'migration 122_qr_scan_analytics', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_analytics.scan_log_retention_days', 'QR Analytics', 'Keep QR scan records (days)', 'How long a redacted QR scan record itself is kept. 0 keeps the record indefinitely, which preserves long-term usage history.', 'implemented', 'integer', '0', '0', NULL, 0, 3650, NULL, true, false, 20, 1, now(), now(), 'migration 122_qr_scan_analytics', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_analytics.min_geography_group_size', 'QR Analytics', 'Smallest geography group shown', 'Geography groups with fewer scans than this are reported together as one suppressed bucket instead of individually. 1 shows every group.', 'implemented', 'integer', '1', '1', NULL, 1, 1000, NULL, true, false, 30, 1, now(), now(), 'migration 122_qr_scan_analytics', NULL);
+INSERT INTO public.application_settings (setting_key, setting_group, display_name, description, implementation_status, value_type, value_json, default_value_json, allowed_values, min_value, max_value, validation_schema, admin_editable, restart_required, sort_order, version, created_at, updated_at, updated_by, updated_by_subject_id) VALUES ('qr_analytics.detail_rows_max', 'QR Analytics', 'Largest QR detail list', 'Most recent QR requests one troubleshooting list may return. The list is for diagnosis, not an export of the log.', 'implemented', 'integer', '100', '100', NULL, 1, 1000, NULL, true, false, 40, 1, now(), now(), 'migration 122_qr_scan_analytics', NULL);
 
 
 --
@@ -3410,6 +3418,12 @@ INSERT INTO public.personnel_review_subjects (nocopk, subject_code, full_name, a
 
 
 --
+-- Data for Name: qr_scan_log_retention_runs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: recipe_ingredients; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -3443,7 +3457,7 @@ INSERT INTO public.personnel_review_subjects (nocopk, subject_code, full_name, a
 -- Name: application_setting_history_history_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.application_setting_history_history_id_seq', 19, true);
+SELECT pg_catalog.setval('public.application_setting_history_history_id_seq', 23, true);
 
 
 --
@@ -3661,6 +3675,13 @@ SELECT pg_catalog.setval('public.products_nocopk_seq', 1, false);
 --
 
 SELECT pg_catalog.setval('public.qr_scan_log_nocopk_seq', 1, false);
+
+
+--
+-- Name: qr_scan_log_retention_runs_run_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.qr_scan_log_retention_runs_run_id_seq', 1, false);
 
 
 --

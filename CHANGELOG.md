@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add QR usage reporting over the existing scan log with migration 122 (#81). `v_qr_scan_analytics` is a minimized projection that carries the scan-time inventory snapshot, the resolver outcome, aggregate geography and the parsed browser, operating system and device, and never the visitor address, coordinates, postal code, request ray, user agent, referrer, language or raw query. `mp_qr_analytics_summary`, `_series`, `_breakdown` and `_recent` share one filter contract, so a summary, a trend, a breakdown and a troubleshooting list of the same selection always describe the same population; geography groups below a configured size are reported together instead of individually, a detail row carries a masked client network, and the visitor address is released only to an operator with the administrator boundary and refused otherwise. `mp_qr_log_apply_retention` is an operator action that defaults to a dry run, removes only the identifying request detail of older scans while keeping the usage evidence, deletes whole records only when a record retention is configured, and records every run in an append-only table. Four `qr_analytics.*` settings hold the policy. The resolver, the log table and its insert function are unchanged. See [Upgrading](docs/UPGRADING.md#qr-usage-analytics-and-retention-122). Not deployed.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.

@@ -1060,6 +1060,14 @@ ALTER TABLE ONLY public.qr_scan_log
 
 
 --
+-- Name: qr_scan_log_retention_runs qr_scan_log_retention_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.qr_scan_log_retention_runs
+    ADD CONSTRAINT qr_scan_log_retention_runs_pkey PRIMARY KEY (run_id);
+
+
+--
 -- Name: recipe_ingredients recipe_ingredients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3845,6 +3853,13 @@ CREATE TRIGGER trg_products_storage_location_id_to__m2m_products_lo_7fa626eed2 A
 --
 
 CREATE TRIGGER trg_products_strain_id_to__m2m_products_strains_strain_id AFTER INSERT OR DELETE OR UPDATE OF strain_id ON public.products FOR EACH ROW EXECUTE FUNCTION public.sync_products_strain_id_to__m2m_products_strains_strain_id();
+
+
+--
+-- Name: qr_scan_log_retention_runs trg_qr_scan_log_retention_runs_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_qr_scan_log_retention_runs_append_only BEFORE DELETE OR UPDATE ON public.qr_scan_log_retention_runs FOR EACH ROW EXECUTE FUNCTION public.mp_qr_retention_runs_append_only();
 
 
 --

@@ -1235,7 +1235,18 @@
         "116_lc_package_to_order"
       ],
       "release": "1.5.0",
-      "origin_path": "schema/pgsql/117_mapping_stabilization.sql",
+      "origin_path": "schema/pgsql/117_mapping_stabilization.sql"
+    },
+    {
+      "id": "122_qr_scan_analytics",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/122_qr_scan_analytics.sql",
+      "sha256": "b251e052ef4575d31138bddfe880151b515f37b7b568abba59d5f1b745fcf31c",
+      "released": false,
+      "requires": [
+        "030_qr_scan_log",
+        "108_application_settings"
+      ],
       "release": "1.5.0"
     },
     {
