@@ -75,6 +75,7 @@ Upgrades are supported from releases 1.3.0 and 1.4.0. Transitions into 1.2.0 and
 - [117_mapping_stabilization.sql](migrations/117_mapping_stabilization.sql)
 - [123_shipping_cartons.sql](migrations/123_shipping_cartons.sql)
 - [126_packing_slips.sql](migrations/126_packing_slips.sql)
+- [127_delivery_photos.sql](migrations/127_delivery_photos.sql)
 
 ## Archived transition 1.3.0 (from 1.2.0)
 

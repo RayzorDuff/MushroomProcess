@@ -447,6 +447,12 @@ quiet, and orders that were ready before are never printed automatically.
 To stop automatic copies, run the set-up again with `"automatic": false`. To roll back, also restore the previous export and
 deactivate the workflow. Keep the migration and its documents.
 
+### Delivery photo store (127)
+
+`127_delivery_photos.sql` requires 066 and 091. It adds one private table, its functions and one trigger that makes a stored photo final
+when the delivery is recorded. No page uses it yet, so nothing changes for operators. Existing shipping roles receive
+`mp_delivery_photo` from the migration. Photos are part of every database backup, which grows by their size.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

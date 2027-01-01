@@ -4,6 +4,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add a private store for one photo of each local delivery with migration 127 (#182). It removes location and device data, ties the photo to its order and package, and makes it final when the delivery is recorded. The page and the customer email do not use it yet.
 - Add US Letter packing slips with migration 126 (#181). Product Fulfillment can prepare, download and print a slip for the whole order, and for one package with what is inside, in other packages and still to follow. Once set up, each newly ready order prints one picking copy on the Sterilizer Sheet printer; retries, older orders, cancelled orders and restored databases do not print. Order facts are checked against the admitted order, every revision is kept, and payment state comes from recorded evidence.
 - Suggest a stocked carton in Shipment Preparation, with migration 123 (#196). Operators keep a carton catalog with inside and outside dimensions, empty weight and counted stock, and save the packed size, padding and orientation of each product once. The page then names the smallest carton in stock that holds the box, or says why there is no suggestion. It is optional: any carton can be chosen, packing works without one, and quotes still use the measured package. The fit is calculated in the database; no outside service receives order data.
 
