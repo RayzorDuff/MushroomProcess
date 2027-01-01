@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Accept verified card payments of a second processor, with migration 118 (#85; RootedOps #375). No processor is enabled: Clover stays the only one until an operator lists a reviewed account. An admitted order now keeps its payment method; changing cash to card, or one processor to another, stops for review, and cash and a card payment cannot both be recorded for one order. See [Upgrading](docs/UPGRADING.md#second-card-processor-118).
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.

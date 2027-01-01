@@ -33,6 +33,9 @@ SELECT format('GRANT USAGE ON SEQUENCE public.mp_commerce_inventory_revision TO 
 SELECT format('GRANT EXECUTE ON FUNCTION public.mp_commerce_ingest(jsonb), public.mp_commerce_match_payment(jsonb),
  public.mp_commerce_link_erp(jsonb), public.mp_commerce_confirm_reservation(text,text,text),
  public.mp_commerce_release_picks() TO %I', :'worker_role') \gexec
+-- Asked by the order worker before it admits an order of another card processor, since migration 118.
+SELECT format('GRANT EXECUTE ON FUNCTION public.mp_commerce_capture_processors() TO %I', :'worker_role')
+ WHERE to_regprocedure('public.mp_commerce_capture_processors()') IS NOT NULL \gexec
 SELECT format('GRANT INSERT, UPDATE, DELETE ON public.mp_commerce_packages, public.mp_commerce_picks,
  public.mp_commerce_lot_picks, public.mp_commerce_shipments, public.mp_commerce_shipped_products,
  public.mp_commerce_shipped_lots, public.mp_commerce_shipment_delivery, public.mp_commerce_reservations

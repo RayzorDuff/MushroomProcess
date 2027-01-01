@@ -412,6 +412,14 @@ ALTER TABLE ONLY public.mp_commerce_059_backup
 
 
 --
+-- Name: mp_commerce_capture_accounts mp_commerce_capture_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mp_commerce_capture_accounts
+    ADD CONSTRAINT mp_commerce_capture_accounts_pkey PRIMARY KEY (processor, provider_environment, merchant_id);
+
+
+--
 -- Name: mp_commerce_cash_deferrals mp_commerce_cash_deferrals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3127,6 +3135,13 @@ CREATE UNIQUE INDEX mp_cash_erp_payment_identity ON public.mp_commerce_cash_rece
 
 
 --
+-- Name: mp_commerce_capture_accounts_one_enabled; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX mp_commerce_capture_accounts_one_enabled ON public.mp_commerce_capture_accounts USING btree (processor) WHERE enabled;
+
+
+--
 -- Name: mp_commerce_cash_events_receipt; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3309,6 +3324,13 @@ CREATE TRIGGER mp_catalog_visibility_creation_payload BEFORE INSERT ON public.mp
 
 
 --
+-- Name: mp_commerce_cash_receipts mp_commerce_cash_receipt_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_commerce_cash_receipt_guard BEFORE INSERT ON public.mp_commerce_cash_receipts FOR EACH ROW EXECUTE FUNCTION public.mp_commerce_cash_receipt_guard();
+
+
+--
 -- Name: mp_commerce_shipment_delivery mp_commerce_guard_cash_dispatch; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3348,6 +3370,20 @@ CREATE TRIGGER mp_commerce_guard_picked_product BEFORE UPDATE OF storage_locatio
 --
 
 CREATE TRIGGER mp_commerce_guard_zero_balance_revision BEFORE UPDATE OF snapshot ON public.mp_commerce_orders FOR EACH ROW EXECUTE FUNCTION public.mp_commerce_guard_zero_balance_revision();
+
+
+--
+-- Name: mp_commerce_payment_matches mp_commerce_payment_match_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_commerce_payment_match_guard BEFORE INSERT OR UPDATE ON public.mp_commerce_payment_matches FOR EACH ROW EXECUTE FUNCTION public.mp_commerce_payment_match_guard();
+
+
+--
+-- Name: mp_commerce_orders mp_commerce_tender_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mp_commerce_tender_guard BEFORE INSERT OR UPDATE OF snapshot ON public.mp_commerce_orders FOR EACH ROW EXECUTE FUNCTION public.mp_commerce_tender_guard();
 
 
 --
