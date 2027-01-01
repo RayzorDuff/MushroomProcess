@@ -4,6 +4,9 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Edit the expected lot state of each location in **Administration → Settings** (#210). Administrators can add, change, disable and remove mappings with a reason, and everyone can see the history; PostgreSQL still checks the permission and refuses a mapping that somebody else changed or created in the meantime.
+- Guarded inventory transitions with migration 119. **Products** retires any active Product as contaminated, expired, spoiled, compost or retired, not only trays; the whole selection is refused when one Product is shipped, already retired or held by an order (#82). **Modify Lots** can record which casing lot was applied (#76). Casing material without a configured treatment now defaults to **Pasteurize**, as do unset coir and peat records; recorded runs and lots do not change (#148).
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.

@@ -52,7 +52,15 @@ Initial seeded mappings (seeded idempotently without overwriting administrator o
 
 Locations without an enabled mapping retain existing reconciliation behavior without state prompts. Because `public.locations` is currently flat (no parent-child hierarchy), every mapped location requires its own explicit `location_id` row (`inheritance_mode = 'exact_location_only'`).
 
-Until a dedicated location-mapping editor table is added to **Administration → Settings**, an administrator with `settings.write` permission can inspect, add, edit, disable, or remove mappings directly through the canonical PostgreSQL API (changes take effect immediately for future reconciliation checks and never rewrite historical events or existing lots):
+**Expected lot state by location**, at the bottom of **Administration → Settings**, lists every location that can have a mapping. Anyone who can open the page can read it; changes need the `settings.write` permission and apply to the next reconciliation check. They never change existing lots or events.
+
+1. Select the location. Locations without a mapping show **Not mapped**.
+2. Choose **Expected state**, set **Enabled**, and optionally enter notes and a reason. Then use **Save Mapping**.
+3. To pause a check, clear **Enabled** and save. To delete the mapping, tick **Confirm removal** and use **Remove Mapping**.
+
+If somebody else changed or created the mapping since you loaded the page, nothing is saved and the page reloads. Check the new values and save again. **Location mapping history** shows who changed what and why. Saved notes can be replaced but not cleared.
+
+The database owner can use the same functions in SQL:
 
 ```sql
 -- List current mappings and available non-terminal locations:
