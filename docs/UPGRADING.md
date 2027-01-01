@@ -422,6 +422,17 @@ there, then use **Check Editorial Content** under Advanced Administration, which
 open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
 created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
 
+### Shipping cartons (123)
+
+`123_shipping_cartons.sql` requires 102. It adds a carton catalog with stock, packed product sizes and the carton recorded for
+a box. It is additive: no existing table, function, box, quote or label changes, and the catalog starts empty.
+
+Install it **before** you import the matching Appsmith export. Roles that may run `mp_shipping_action` receive the one new
+function; `operations/066_shipping_provision.sql` and `066_shipping_grants.sql` grant it on new installations. With the old
+export nothing changes; with the new export on an older database only the optional carton controls report an error.
+
+To roll back, restore the previous export and keep the migration and its stock history.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

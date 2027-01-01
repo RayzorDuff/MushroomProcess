@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Suggest a stocked carton in Shipment Preparation, with migration 123 (#196). Operators keep a carton catalog with inside and outside dimensions, empty weight and counted stock, and save the packed size, padding and orientation of each product once. The page then names the smallest carton in stock that holds the box, or says why there is no suggestion. It is optional: any carton can be chosen, packing works without one, and quotes still use the measured package. The fit is calculated in the database; no outside service receives order data.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
