@@ -638,7 +638,7 @@
     {
       "id": "065_production_printer_routing",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/065_production_printer_routing.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/065_production_printer_routing.sql",
       "sha256": "8cd3f55c22760a94264a42bb5534ae195ec21be0f1fa0dcfc6320b5b4064804f",
       "released": true,
       "release": "1.5.0",
@@ -650,7 +650,7 @@
     {
       "id": "066_shipment_preparation",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/066_shipment_preparation.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/066_shipment_preparation.sql",
       "sha256": "53986e1bfba2ea4c2ab141786e2dbc19e32bbf596bc29a34053273ef189757a0",
       "released": true,
       "release": "1.5.0",
@@ -662,7 +662,7 @@
     {
       "id": "067_usps_worker_recovery",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/067_usps_worker_recovery.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/067_usps_worker_recovery.sql",
       "sha256": "d4230b087b7c13e35dae6fd51f82b42494ea552be697a6032f8fbf9e7d77b805",
       "released": true,
       "release": "1.5.0",
@@ -674,7 +674,7 @@
     {
       "id": "068_shipment_operations",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/068_shipment_operations.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/068_shipment_operations.sql",
       "sha256": "411a0bc10e1ace566084b86ef0114995f28849237a83bfc24af9dbf26a9a0b70",
       "released": true,
       "release": "1.5.0",
@@ -686,7 +686,7 @@
     {
       "id": "069_shipping_zip_and_print_target",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/069_shipping_zip_and_print_target.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/069_shipping_zip_and_print_target.sql",
       "sha256": "ef136b6bf5443de4f7aa6e0b22ad41be685da5e833567fa6390fcce7b84bad46",
       "released": true,
       "release": "1.5.0",
@@ -698,7 +698,7 @@
     {
       "id": "071_woo_zero_balance",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/071_woo_zero_balance.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/071_woo_zero_balance.sql",
       "sha256": "038b86001c7b82ce7a82258a9531ad2ef3f760f2e6434528cd0c359789d790d9",
       "released": true,
       "release": "1.5.0",
@@ -710,7 +710,7 @@
     {
       "id": "072_usps_carrier_provenance",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/072_usps_carrier_provenance.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/072_usps_carrier_provenance.sql",
       "sha256": "45f4cff13184218382ae627638e15d265a95c46351d43dfe618ec393b8b5781d",
       "released": true,
       "release": "1.5.0",
@@ -722,7 +722,7 @@
     {
       "id": "073_usps_pickups",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/073_usps_pickups.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/073_usps_pickups.sql",
       "sha256": "02aa520c501603a5974144aa73bf89cfbd2924ed2885514b4c6f68a5d3a4d52c",
       "released": true,
       "release": "1.5.0",
@@ -734,7 +734,7 @@
     {
       "id": "074_inventory_commerce_mapping",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/074_inventory_commerce_mapping.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/074_inventory_commerce_mapping.sql",
       "sha256": "593aa0b5d45e76a42158c352fbfd92a8b44c5d57aeefbb7beee52745d1b8a8cb",
       "released": true,
       "release": "1.5.0",
@@ -746,7 +746,7 @@
     {
       "id": "075_dried_weight_eligibility",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/075_dried_weight_eligibility.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/075_dried_weight_eligibility.sql",
       "sha256": "ea8ba0549745eef3b1e3d6f291f26a4852ce9dbf05be2b5da06417271ebb32bc",
       "released": true,
       "release": "1.5.0",
@@ -758,7 +758,7 @@
     {
       "id": "076_shipping_operator_readiness",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/076_shipping_operator_readiness.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/076_shipping_operator_readiness.sql",
       "sha256": "05f9cef0ff7f877baff015650c3f1580c9d5df12ad1713bf959f0f732ced34ea",
       "released": true,
       "release": "1.5.0",
@@ -770,7 +770,7 @@
     {
       "id": "077_preserve_disabled_order_holds",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/077_preserve_disabled_order_holds.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/077_preserve_disabled_order_holds.sql",
       "sha256": "f4e7bf92b2b515d7fdbc67e1221ba765bb8c84883f34eec9716070b80f81cfef",
       "released": true,
       "release": "1.5.0",
@@ -782,7 +782,7 @@
     {
       "id": "078_shipping_carrier_scope",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/078_shipping_carrier_scope.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/078_shipping_carrier_scope.sql",
       "sha256": "c867d51ef6442e6876e5b41fb4cb52b1784350d57abf67ced6d7a91be9861d83",
       "released": true,
       "release": "1.5.0",
@@ -794,7 +794,7 @@
     {
       "id": "079_shipping_print_confirmation_retry",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/079_shipping_print_confirmation_retry.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/079_shipping_print_confirmation_retry.sql",
       "sha256": "364939c3c95797b1f28859c237ecd21a74c644543fa45ec4bb7e2e644f7b4bfd",
       "released": true,
       "release": "1.5.0",
@@ -806,7 +806,7 @@
     {
       "id": "080_catalog_tax_readiness",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/080_catalog_tax_readiness.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/080_catalog_tax_readiness.sql",
       "sha256": "af4c505b60b8149588b38d30bd56eea01faa1a5a86b735ad83b73d6acc53481f",
       "released": true,
       "release": "1.5.0",
@@ -818,7 +818,7 @@
     {
       "id": "081_catalog_tax_commit",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/081_catalog_tax_commit.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/081_catalog_tax_commit.sql",
       "sha256": "8fc218f24e49f3f3e53ae7d4633b54e7877406a3684e142d0cb71da0b26c8805",
       "released": true,
       "release": "1.5.0",
@@ -830,7 +830,7 @@
     {
       "id": "082_catalog_activation_upsert",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/082_catalog_activation_upsert.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/082_catalog_activation_upsert.sql",
       "sha256": "44dae65ee730f2c11da8c929f827426e1fc6876408440dc911136f1da31cd201",
       "released": true,
       "release": "1.5.0",
@@ -842,7 +842,7 @@
     {
       "id": "083_catalog_tax_revocation",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/083_catalog_tax_revocation.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/083_catalog_tax_revocation.sql",
       "sha256": "4c4adc79584738b85665da7a918f2a8a113e7136d91d39e663e6697af0354a93",
       "released": true,
       "release": "1.5.0",
@@ -854,7 +854,7 @@
     {
       "id": "084_shipping_unit_display_size",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/084_shipping_unit_display_size.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/084_shipping_unit_display_size.sql",
       "sha256": "d72cea7d211890297ca3823adfcbc6a7391e22d8801cf6148ba55dffb5a16036",
       "released": true,
       "release": "1.5.0",
@@ -866,7 +866,7 @@
     {
       "id": "085_production_shipping_policy",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/085_production_shipping_policy.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/085_production_shipping_policy.sql",
       "sha256": "59a602221c71bc233c761de0945eccc6784d0077833ab571c920ce1432f9828f",
       "released": true,
       "release": "1.5.0",
@@ -878,7 +878,7 @@
     {
       "id": "086_production_carrier_pickup",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/086_production_carrier_pickup.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/086_production_carrier_pickup.sql",
       "sha256": "9e0930064379e8183f628551e86c22b3d0e18f28751a7c7a102a2e7cbce20e6f",
       "released": true,
       "release": "1.5.0",
@@ -890,7 +890,7 @@
     {
       "id": "088_shipping_policy_readonly_and_roles",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/088_shipping_policy_readonly_and_roles.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/088_shipping_policy_readonly_and_roles.sql",
       "sha256": "ed30c11411b2af1f5dba7566d8e3a77ddc80776f667102a5124640e73fed54c9",
       "released": true,
       "requires": [
@@ -902,7 +902,7 @@
     {
       "id": "089_usps_tracking_and_custody",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/089_usps_tracking_and_custody.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/089_usps_tracking_and_custody.sql",
       "sha256": "ba9a22648eb3646163a16088315528825eba3e60bfa96362886ddd5ca83ed431",
       "released": true,
       "requires": [
@@ -925,7 +925,7 @@
     {
       "id": "090_bulk_manual_custody_confirmation",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/090_bulk_manual_custody_confirmation.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/090_bulk_manual_custody_confirmation.sql",
       "sha256": "088c90eb53fa75d751ae87f6654376aafdc5f16ab3cd527de40ed8a97406b40a",
       "released": true,
       "requires": [
@@ -937,7 +937,7 @@
     {
       "id": "091_method_specific_fulfillment_milestones",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/091_method_specific_fulfillment_milestones.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/091_method_specific_fulfillment_milestones.sql",
       "sha256": "153540a6a8de27e2710c58f9e07ebebb01545661d093631a2bedca9a3abad434",
       "released": true,
       "requires": [
@@ -949,7 +949,7 @@
     {
       "id": "092_local_delivery_label",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/092_local_delivery_label.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/092_local_delivery_label.sql",
       "sha256": "9ad4f0c85a0ae9b099600619ba705e4f03dda2fe453b5f8765886fea33b66674",
       "released": true,
       "requires": [
@@ -961,7 +961,7 @@
     {
       "id": "093_catalog_list_performance",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/093_catalog_list_performance.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/093_catalog_list_performance.sql",
       "sha256": "71a9c79a45d1475e6294319467cd626127d0cdab30838d8d28f072fef70bf692",
       "released": true,
       "requires": [
@@ -977,7 +977,7 @@
     {
       "id": "094_catalog_visibility",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/094_catalog_visibility.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/094_catalog_visibility.sql",
       "sha256": "f25ed9ff2ae6efa8d6b0992f6837a028ba19f475033472175639049aeb1101e8",
       "released": true,
       "requires": [
@@ -989,7 +989,7 @@
     {
       "id": "095_heat_treatment",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/095_heat_treatment.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/095_heat_treatment.sql",
       "sha256": "62e5d0277127794b8b78297d22c2697742eb34e072ae3d26a7908040eca7f42f",
       "released": true,
       "requires": [
@@ -1001,7 +1001,7 @@
     {
       "id": "096_catalog_product_workflow",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/096_catalog_product_workflow.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/096_catalog_product_workflow.sql",
       "sha256": "8d98729eec5b6d6fd67ff4e1195fe7f6430a453eb8359155d7c032d992b96bfd",
       "released": true,
       "requires": [
@@ -1014,7 +1014,7 @@
     {
       "id": "097_catalog_local_lifecycle",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/097_catalog_local_lifecycle.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/097_catalog_local_lifecycle.sql",
       "sha256": "35a3a247744daca491fde5338c2901d98cc03754229483b9829ba8104006abc3",
       "released": true,
       "requires": [
@@ -1026,7 +1026,7 @@
     {
       "id": "098_catalog_publication_readiness",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/098_catalog_publication_readiness.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/098_catalog_publication_readiness.sql",
       "sha256": "81fdfd25e50aa1da49713c5a6c94307161eda03f76aadec55ead114ec8a896f9",
       "released": true,
       "requires": [
@@ -1038,7 +1038,7 @@
     {
       "id": "099_catalog_automatic_processing",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/099_catalog_automatic_processing.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/099_catalog_automatic_processing.sql",
       "sha256": "bd8f4527527f7ed2d7b4f784c5293da0296257c3a11423acb7e9a3dc06b8b06a",
       "released": true,
       "requires": [
@@ -1050,7 +1050,7 @@
     {
       "id": "101_generated_id_collisions",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/101_generated_id_collisions.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/101_generated_id_collisions.sql",
       "sha256": "bf19f595c72e0395d3e501b00030d97ee440fdc86b98234daac78450f56ed683",
       "released": true,
       "requires": [
@@ -1062,7 +1062,7 @@
     {
       "id": "102_manual_shipment_correction",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/102_manual_shipment_correction.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/102_manual_shipment_correction.sql",
       "sha256": "72a2da25b4cbbe4a2d4bd1e8a55c81a5dc11e2ebb91b0fcc60ae88c4d24ced42",
       "released": true,
       "requires": [
@@ -1074,7 +1074,7 @@
     {
       "id": "103_order_completion",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/103_order_completion.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/103_order_completion.sql",
       "sha256": "0b0bd505f1d72a247ae87a23b58651b5a9e0137ff82857e6fe419b553425c6c7",
       "released": true,
       "requires": [
@@ -1086,7 +1086,7 @@
     {
       "id": "104_stock_publisher",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/104_stock_publisher.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/104_stock_publisher.sql",
       "sha256": "de2014d2fd59d620deff34d62c8947cbf05f783573f8bb26392b1a9f55ff5246",
       "released": true,
       "requires": [
@@ -1098,7 +1098,7 @@
     {
       "id": "105_publish_and_activate",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/105_publish_and_activate.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/105_publish_and_activate.sql",
       "sha256": "578aeedcb49ee9a881ed7ac69fa66f0c168d1da125d333ad7867edbf38e8af74",
       "released": true,
       "requires": [
@@ -1110,7 +1110,7 @@
     {
       "id": "106_catalog_storefront_details",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/106_catalog_storefront_details.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/106_catalog_storefront_details.sql",
       "sha256": "08e0d957e8441d9c2a6a9e9d8901159b3123599be88582a14d3a317097ce93c7",
       "released": true,
       "requires": [
@@ -1122,9 +1122,9 @@
     {
       "id": "107_harvest_multiple_lots",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/107_harvest_multiple_lots.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/107_harvest_multiple_lots.sql",
       "sha256": "0fc953d12dddf3928b70477662daf6cce6680d9ee1cc3b05e5758a6a96a6fb79",
-      "released": false,
+      "released": true,
       "requires": [
         "009_harvest_actions",
         "036_reporting_lifecycle",
@@ -1137,9 +1137,9 @@
     {
       "id": "108_application_settings",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/108_application_settings.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/108_application_settings.sql",
       "sha256": "ca710d43ab352e380714d5b2e975ad66e518f793a617c9c3828d131effe3f74c",
-      "released": false,
+      "released": true,
       "requires": [
         "086_production_carrier_pickup"
       ],
@@ -1149,9 +1149,9 @@
     {
       "id": "109_cash_orders",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/109_cash_orders.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/109_cash_orders.sql",
       "sha256": "c811af6bb28636053ca5186400b2f746c5f10d1f3282fd82737b1a6907fbfb56",
-      "released": false,
+      "released": true,
       "requires": [
         "106_catalog_storefront_details"
       ],
@@ -1161,9 +1161,9 @@
     {
       "id": "110_lifecycle_state_reconciliation",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/110_lifecycle_state_reconciliation.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/110_lifecycle_state_reconciliation.sql",
       "sha256": "63fdf69ae51436edee2ea77a4cc85401f6e5874faaf8b021e4f22c003a64cc60",
-      "released": false,
+      "released": true,
       "requires": [
         "008_lot_actions",
         "025_inventory_reconciliation_lots",
@@ -1176,9 +1176,9 @@
     {
       "id": "111_cash_deferral_shipping_methods",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/111_cash_deferral_shipping_methods.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/111_cash_deferral_shipping_methods.sql",
       "sha256": "f49ab9ea68d287fd8a5ea3f7dfdcc24b27f6bb8088ecf9d726bc16fac64f8117",
-      "released": false,
+      "released": true,
       "requires": [
         "109_cash_orders"
       ],
@@ -1188,9 +1188,9 @@
     {
       "id": "114_cash_collection",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/114_cash_collection.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/114_cash_collection.sql",
       "sha256": "08b4d616d145e043b2859838f8952bfba4b13c7f47a2b46b6d4044e73c17182c",
-      "released": false,
+      "released": true,
       "requires": [
         "091_method_specific_fulfillment_milestones",
         "109_cash_orders",
@@ -1202,9 +1202,9 @@
     {
       "id": "115_product_families",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/115_product_families.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/115_product_families.sql",
       "sha256": "5d3fb7fbfbaba00692985b2e4fcbfd535b0738e324824a6f00f98a1bbc38321f",
-      "released": false,
+      "released": true,
       "requires": [
         "106_catalog_storefront_details",
         "108_application_settings"
@@ -1215,9 +1215,9 @@
     {
       "id": "116_lc_package_to_order",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/116_lc_package_to_order.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/116_lc_package_to_order.sql",
       "sha256": "51ceca75566de3103fb4aa52be837c588307a0ac5045e9a5fa93a41196099b8e",
-      "released": false,
+      "released": true,
       "requires": [
         "115_product_families"
       ],
@@ -1227,16 +1227,15 @@
     {
       "id": "117_mapping_stabilization",
       "kind": "migration",
-      "path": "schema/pgsql/migrations/117_mapping_stabilization.sql",
+      "path": "schema/pgsql/migrations/archive/v1.5.0/117_mapping_stabilization.sql",
       "sha256": "fc075eca4c5579b6f32a1bb1692d6d776b0379db7cd768cc533b06c501a5c756",
-      "released": false,
+      "released": true,
       "requires": [
         "115_product_families",
         "116_lc_package_to_order"
       ],
       "release": "1.5.0",
-      "origin_path": "schema/pgsql/117_mapping_stabilization.sql",
-      "release": "1.5.0"
+      "origin_path": "schema/pgsql/117_mapping_stabilization.sql"
     },
     {
       "id": "100_load",
@@ -1260,8 +1259,8 @@
     "schema/pgsql/base/002_reference_data.sql",
     "schema/pgsql/base/003_constraints.sql"
   ],
-  "published_release": "1.4.0",
-  "target_release": "1.5.0",
+  "published_release": "1.5.0",
+  "target_release": "1.6.0",
   "releases": [
     {
       "version": "1.1.0",
@@ -1293,6 +1292,11 @@
       "from": "1.4.0",
       "runnable": true,
       "installed_check": "schema/pgsql/operations/release_checks/1.4.0.sql"
+    },
+    {
+      "version": "1.6.0",
+      "from": "1.5.0",
+      "runnable": true
     }
   ]
 }

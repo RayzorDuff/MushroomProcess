@@ -158,7 +158,7 @@ class AdminSettingsAppsmithTests(unittest.TestCase):
             cwd=ROOT,
             text=True,
         ))
-        sql = (ROOT / 'schema/pgsql/migrations/108_application_settings.sql').read_text()
+        sql = next((ROOT / 'schema/pgsql/migrations').rglob('108_application_settings.sql')).read_text()
         self.assertEqual(set(js_policies), {'harvest', 'lots', 'products', 'inoculate', 'spawn_to_bulk', 'draw_syringes'})
         for iface, policy in js_policies.items():
             key = policy['settingKey']

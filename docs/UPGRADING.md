@@ -17,13 +17,14 @@ Review grant files under `schema/pgsql/operations/` and `schema/pgsql/ops/` with
 
 ## Supported source releases
 
-| Installed release | Path to 1.5.0 |
+| Installed release | Path to 1.6.0 |
 | --- | --- |
-| 1.4.0 | Active batch `schema/pgsql/migrations/` (065 onward) |
-| 1.3.0 | The explicit empty 1.4.0 transition, then the active batch |
+| 1.5.0 | Active batch `schema/pgsql/migrations/` only |
+| 1.4.0 | The archived 1.5.0 batch (`migrations/archive/v1.5.0/`, 065 onward), then the active batch |
+| 1.3.0 | The explicit empty 1.4.0 transition, then as for 1.4.0 |
 | 1.2.0, 1.1.0 and earlier | Not supported. Released migration 031 refuses the schema produced by those releases' files, so no safe path can be proven. Reconcile on a protected restored copy and use a reviewed forward correction. |
 
-A partially advanced installation (some of 065 onward already applied) is a normal 1.4.0 source: each migration's state query decides whether it still runs.
+A partially advanced installation (some of 065–117 already applied) is a normal 1.4.0 source: each migration's state query decides whether it still runs.
 
 ## Plan, apply and verify
 
@@ -440,7 +441,7 @@ Restore the previous Appsmith export and pause the new writers for application r
 After confirming the shipping schema through migration 078, apply only the new confirmation retry migration as the migration owner:
 
 ```bash
-psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/079_shipping_print_confirmation_retry.sql
+psql -X -v ON_ERROR_STOP=1 -f schema/pgsql/migrations/archive/v1.5.0/079_shipping_print_confirmation_retry.sql
 ```
 
 Back up the live Appsmith export, then import the reviewed canonical export into the existing application. Verify the restricted `mushroomprocess-shipping` and existing Print Queue datasource bindings before publishing. Retain the currently installed carrier and print worker configuration.
