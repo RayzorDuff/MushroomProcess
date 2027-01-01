@@ -1235,7 +1235,19 @@
         "116_lc_package_to_order"
       ],
       "release": "1.5.0",
-      "origin_path": "schema/pgsql/117_mapping_stabilization.sql",
+      "origin_path": "schema/pgsql/117_mapping_stabilization.sql"
+    },
+    {
+      "id": "120_reporting_lineage_graph",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/120_reporting_lineage_graph.sql",
+      "sha256": "605d9589b15237553992fd5c61bca75a896bed47c00e3753809c7e1aaea32099",
+      "released": false,
+      "requires": [
+        "037_reporting_lineage",
+        "043_product_return_lineage",
+        "108_application_settings"
+      ],
       "release": "1.5.0"
     },
     {

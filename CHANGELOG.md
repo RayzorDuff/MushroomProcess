@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add a canonical production lineage graph interface with migration 120 (#88). `v_reporting_lineage_edges` exposes one directed row per explicit relationship (grain and substrate inputs, source and parent lots, resulting Products, an explicitly returned Lot and merged-tray Product provenance), and `mp_reporting_lineage_graph(...)` walks it from one Lot or Product under depth, node-count and per-parent fan-out ceilings held in the `#91` settings registry. Nothing is inferred from a shared strain, Item or date; historical self-links and cycles are excluded; hidden descendants are counted instead of being dropped silently. MushroomProcess has no Harvest entity, so flush evidence stays on the resulting Product node. Read-only, no Appsmith or workflow change: the Reporting page does not call it yet. See [Upgrading](docs/UPGRADING.md#production-lineage-graph-120). Not deployed.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
