@@ -49,6 +49,10 @@ bash scripts/deploy_latest_migrations.sh "${args[@]}" --skip-verify \
 bash scripts/deploy_latest_migrations.sh "${args[@]}" --verify
 ```
 
+The plan and `--verify` also print `CATALOG_REVIEW`: how many listings exist and how many are set to sell without a
+lifecycle row. A schema upgrade never creates those rows or activates a listing; see
+[Review existing listings](#review-existing-listings).
+
 Some migrations grant a restricted role only when it already exists, so step 3 is required whenever the roles are created after the upgrade or a clean install. RootedOps deployments run these steps through its commerce release tool.
 
 When the source release is not proven, the plan lists each missing table, view, column and function as a `MISSING:` line. Keep that output with the refusal: it is what a reviewed forward correction is built from. It contains object names only and the listing reads in a read-only transaction.
@@ -421,6 +425,41 @@ still `drift_detected`, the page names the differing fields, or WooCommerce real
 there, then use **Check Editorial Content** under Advanced Administration, which only reads. In WooCommerce, also
 open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
 created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
+
+## Review existing listings
+
+A catalog that was sold before **Inventory & Commerce Mapping** has listings without a lifecycle row. They look
+installed but cannot be managed, and the reviewed stock and order services ignore them. Before and after an upgrade,
+save this read-only report (it contains product identities, no customer data):
+
+```bash
+psql -X -qAt -v ON_ERROR_STOP=1 -f schema/pgsql/operations/catalog_review.sql > catalog-review.json
+```
+
+Compare `evidence_sha256`: it is equal when no listed fact changed. A difference after a schema upgrade needs an
+explanation (an order or a stock movement in between changes holds and order counts). `next_step` names what a person
+decides for each listing:
+
+| `next_step` | Meaning |
+| --- | --- |
+| `review_enrollment` | Sells in WooCommerce without a lifecycle row, and its own identities are complete. Enroll it only with the evidence below. |
+| `resolve_identity` | SKU, product ID, item or stock specification is missing or shared with another listing. Correct it first. |
+| `confirm_channel` | Sync is on for another channel, such as the former Ecwid store. Confirm that the channel still sells, or turn sync off. |
+| `confirm_disabled` | Has identities but sync is off. Confirm that this is intended. |
+| `classify_unlisted` | Never listed. Decide whether it is planned, disabled or obsolete. Keep the row when orders refer to it. |
+| `none` | Already managed, or abandoned. |
+
+This report sees MushroomProcess only. Before enrolling a listing, also confirm in the other systems: the exact
+WooCommerce product or variation ID, SKU and source key; one ERPNext Item with one channel link; and the tax and
+geographic reviews. Enrollment uses the existing restricted `bootstrap_cohort` worker action, which refuses a
+different SKU or product ID, keeps listings that are already enrolled and can be repeated. It activates the listing,
+so it needs operator approval. Do not repeat it on an installation that reports no `review_enrollment` listings. The
+RootedOps helper for it accepts only the original 24 products; another catalog needs a reviewed RootedOps change first.
+
+`findings` also lists UPC problems: `upc_duplicate` (two different products share a code; `upc_conflicts` names them),
+`upc_malformed` (wrong length or check digit), `upc_not_plain_text` (for example scientific notation), `upc_missing`
+and `upc_not_in_pool`. One product on two channels may share its code. Nothing is corrected automatically: decide
+which product keeps the code printed on existing labels.
 
 ## Commerce migration order
 

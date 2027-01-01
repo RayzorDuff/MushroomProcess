@@ -4,6 +4,7 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add a read-only [review of existing listings](docs/UPGRADING.md#review-existing-listings) for upgrades and mapping cleanup (#179, #80): listings that sell without a lifecycle row, missing or conflicting identities, shared stock pools, holds, order references and duplicate or malformed UPCs, with the next decision for each. The upgrade plan and `--verify` report how many listings are affected. No migration; nothing is enrolled, corrected or activated.
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
