@@ -422,6 +422,17 @@ there, then use **Check Editorial Content** under Advanced Administration, which
 open the parent product and check its **Tax status**: a variation takes it from the parent, and a family page is
 created as not taxable until a reviewed tax step or dynamic Colorado tax makes it taxable.
 
+### Inventory transitions (119)
+
+`119_inventory_transitions.sql` requires 095, 110 and 116. It adds the guarded Product retirement and the casing source,
+changes the treatment fallback for casing to **Pasteurize**, and sets that default on coir, peat and casing records that have
+none. Configured defaults, runs, lots and products do not change; each new default is recorded in the treatment history.
+
+Install it **before** you import the matching Appsmith export: the Lots and Products pages call the new functions. If
+Appsmith uses its own login instead of the database owner, run `ops/lifecycle_state_reconciliation_role_grants.sql` for it again.
+
+To roll back, restore the previous export and keep the migration. Do not roll back 116 afterwards, because 119 reads its tables.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:

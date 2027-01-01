@@ -13,11 +13,11 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / 'schema/pgsql'
-NEW = ('115_product_families', '116_lc_package_to_order', '117_mapping_stabilization')
+NEW = ('115_product_families', '116_lc_package_to_order', '117_mapping_stabilization', '119_inventory_transitions')
 SOURCE, RESTORED = 'mp_upgrade_source', 'mp_upgrade_restored'
 # Columns that existed before the upgrade, compared row for row.
 PRESERVED = ('ecommerce', 'mp_commerce_orders', 'mp_commerce_reservations', 'mp_catalog_mappings', 'products',
-             'lots', 'mp_catalog_requests', 'mp_catalog_publication_requests')
+             'lots', 'sterilization_runs', 'mp_catalog_requests', 'mp_catalog_publication_requests')
 FEATURE = ('mp_product_families', 'mp_product_family_variations', 'mp_lc_specs', 'mp_lc_spec_history',
            'mp_lc_allocations', 'mp_lc_preparations')
 
@@ -108,7 +108,17 @@ def populate(database):
       INSERT INTO public.products(product_id,item_id,strain_id,storage_location_id,use_by,net_weight_oz)
         SELECT 'UP-PRODUCT-'||n, i.nocopk, s.nocopk, l.nocopk, CURRENT_DATE+30, 80
         FROM generate_series(1,3) n, public.items i, public.strains s, public.locations l
-        WHERE i.item_id='UP-BAG' AND s.strain_id='UP-OYSTER' AND l.name='UP-STORE';""")
+        WHERE i.item_id='UP-BAG' AND s.strain_id='UP-OYSTER' AND l.name='UP-STORE';
+      INSERT INTO public.items(item_id,name,category,active,heat_treatment_default) VALUES
+        ('UP-CASING','Synthetic casing','casing',true,NULL), ('UP-COIR','Synthetic coir bag','substrate',true,NULL),
+        ('UP-WOOD','Synthetic hardwood bag','substrate',true,NULL), ('UP-PEAT','Peat casing','casing',true,'Sterilize');
+      INSERT INTO public.recipes(recipe_id,name,category,active) VALUES ('UP-REC-PEAT','Synthetic peat mix','substrate',true);
+      INSERT INTO public.sterilization_runs(planned_item_id,planned_count,planned_unit_size,process_type,start_time,end_time)
+        SELECT nocopk,1,5,'Sterilize','2026-07-01 08:00','2026-07-01 10:00' FROM public.items WHERE item_id='UP-CASING';
+      INSERT INTO public.lots(lot_id,item_id,item_category_mat,status,process_type_mat,location_id,qty,steri_run_id)
+        SELECT 'LOT-UP-CASING', i.nocopk, 'casing', 'Sterilized', 'Sterilize', l.nocopk, 1, r.nocopk
+        FROM public.items i JOIN public.sterilization_runs r ON r.planned_item_id=i.nocopk, public.locations l
+        WHERE i.item_id='UP-CASING' AND l.name='UP-STORE';""")
     listing(database, 'Simple bag', 'UP-BAG', 'UP-OYSTER', 'UP-SIMPLE', '7001')
     assert ingest(database, '5001', 'UP-SIMPLE', 1) == 'applied'
     assert ingest(database, '5002', 'UP-SIMPLE', 1) == 'applied'
@@ -181,6 +191,16 @@ def main():
             again = psql(SOURCE, file=SCHEMA / f'migrations/{migration}.sql', check=False)
             check(f'{migration} refuses a second run without changing anything', again.returncode != 0
                   and state(SOURCE, migration) == 'applied' and fingerprint(SOURCE, shape)[0] == before)
+
+        check('119 filled only unset coir, peat and casing defaults, each with an audited change',
+              one(SOURCE, """SELECT string_agg(code||'='||coalesce(d,'-'), ' ' ORDER BY code) FROM (
+                SELECT item_id code, heat_treatment_default d FROM public.items WHERE item_id IN
+                  ('UP-CASING','UP-COIR','UP-WOOD','UP-PEAT')
+                UNION ALL SELECT recipe_id, heat_treatment_default FROM public.recipes) x""")
+              == 'UP-CASING=Pasteurize UP-COIR=Pasteurize UP-PEAT=Sterilize UP-REC-PEAT=Pasteurize UP-WOOD=-'
+              and one(SOURCE, """SELECT string_agg(entity_code, ' ' ORDER BY entity_code)
+                FROM public.mp_heat_treatment_default_changes WHERE operator='migration 119'""")
+              == 'UP-CASING UP-COIR UP-REC-PEAT')
 
         for operations in ('074_catalog_provision.sql', '074_catalog_verify_roles.sql'):
             psql(SOURCE, file=SCHEMA / 'operations' / operations)

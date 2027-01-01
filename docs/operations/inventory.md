@@ -8,6 +8,12 @@ Use **Lots** and **Products** filters for category, strain, location and active 
 
 Check physical location before a transition. Terminal locations and tray state affect eligibility. Expiration and active/terminal classification are separate: a Product can be recorded active while past its use-by date until an operational action retires or moves it. Do not interpret a reporting filter as an inventory correction.
 
+## Retire products
+
+On **Products**, select one or more active Products, use **Retire / Spoil / Compost**, choose the reason and confirm. Any kind of Product can be retired, not only trays. The Products move to the matching storage location and an event records the reason, operator and notes; weights, quantities and origins stay as they were.
+
+The whole selection is refused if one Product is already retired or shipped, or is picked or assigned for an order. Release it from the order first. Retirement has no undo button.
+
 ## Package and process output
 
 Use **Package Lots** on Lots for eligible lot-to-product packaging. Review selected source Lots, output count/size and storage destination before confirming. Actual source/output relationships and component history must survive packaging; moving a number between spreadsheet columns is not an equivalent operation.

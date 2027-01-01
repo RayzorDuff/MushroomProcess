@@ -36,11 +36,17 @@ class AdminSettingsAppsmithTests(unittest.TestCase):
             f'{SETTINGS_PAGE}_qSettingsList',
             f'{SETTINGS_PAGE}_qSettingsHistory',
             f'{SETTINGS_PAGE}_qSettingsAction',
+            f'{SETTINGS_PAGE}_qLocationPolicies',
+            f'{SETTINGS_PAGE}_qLocationPolicyHistory',
+            f'{SETTINGS_PAGE}_qLocationPolicyAction',
         })
         expected_rpcs = {
             f'{SETTINGS_PAGE}_qSettingsList': 'public.mp_settings_admin_list(',
             f'{SETTINGS_PAGE}_qSettingsHistory': 'public.mp_settings_admin_history(',
             f'{SETTINGS_PAGE}_qSettingsAction': 'public.mp_settings_admin_action(',
+            f'{SETTINGS_PAGE}_qLocationPolicies': 'public.mp_reconciliation_location_state_list(true, true)',
+            f'{SETTINGS_PAGE}_qLocationPolicyHistory': 'public.mp_reconciliation_location_state_history(',
+            f'{SETTINGS_PAGE}_qLocationPolicyAction': 'public.mp_reconciliation_location_state_admin_action(',
         }
         for action in actions:
             for state in ('unpublishedAction', 'publishedAction'):
@@ -54,7 +60,8 @@ class AdminSettingsAppsmithTests(unittest.TestCase):
                 self.assertNotIn('UPDATE ', body.upper())
                 self.assertNotIn('INSERT ', body.upper())
                 self.assertNotIn('DELETE ', body.upper())
-                if action['id'] in (f'{SETTINGS_PAGE}_qSettingsList', f'{SETTINGS_PAGE}_qSettingsAction'):
+                if action['id'] in (f'{SETTINGS_PAGE}_qSettingsList', f'{SETTINGS_PAGE}_qSettingsAction',
+                                    f'{SETTINGS_PAGE}_qLocationPolicyAction'):
                     self.assertIn('appsmith.user.email', body)
 
     def test_page_widgets_layout_and_no_template_leakage(self):
@@ -87,6 +94,12 @@ class AdminSettingsAppsmithTests(unittest.TestCase):
                 'txtHistoryHeading',
                 'chkHistorySelectedOnly',
                 'tblSettingHistory',
+                'tblLocationPolicies',
+                'selPolicyState',
+                'chkPolicyEnabled',
+                'btnPolicySave',
+                'btnPolicyRemove',
+                'tblLocationPolicyHistory',
             )
             for name in required:
                 self.assertIn(name, widgets, f'Missing {name} in {state}')
@@ -95,12 +108,24 @@ class AdminSettingsAppsmithTests(unittest.TestCase):
                     self.assertEqual(w.get('dynamicHeight'), 'FIXED', w['widgetName'])
             # Main settings table and history table must not overlap.
             self.assertLessEqual(widgets['tblSettings']['bottomRow'], widgets['tblSettingHistory']['topRow'])
+            self.assertLessEqual(widgets['tblSettingHistory']['bottomRow'], widgets['tblLocationPolicies']['topRow'])
+            placed = list(widgets.values())
+            for index, a in enumerate(placed):
+                for b in placed[index + 1:]:
+                    apart = (a['bottomRow'] <= b['topRow'] or b['bottomRow'] <= a['topRow']
+                             or a['rightColumn'] <= b['leftColumn'] or b['rightColumn'] <= a['leftColumn'])
+                    self.assertTrue(apart, f"{a['widgetName']} overlaps {b['widgetName']}")
         page_blob = json.dumps(page)
         for forbidden in ('ShippingOps', 'qShipping', 'CatalogMapping', 'qCatalog', 'PersonnelReviews'):
             self.assertNotIn(forbidden, page_blob)
 
     def test_no_reactive_cycles_async_bindings_or_confusing_negations(self):
-        source = (ROOT / 'appsmith/admin_settings.js').read_text()
+        for name, file in ((COLLECTION, 'admin_settings.js'), ('LocationPolicies', 'location_state_policies.js')):
+            with self.subTest(collection=name):
+                self.check_reactivity(name, file)
+
+    def check_reactivity(self, COLLECTION, file):
+        source = (ROOT / 'appsmith' / file).read_text()
         self.assertEqual([], graph_model.confusing_negations(source))
         async_fns = graph_model.async_methods(source)
         for state in ('unpublishedPage', 'publishedPage'):

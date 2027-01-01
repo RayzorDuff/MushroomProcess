@@ -512,6 +512,7 @@ export default {
         historySelectedOnly: true,
       });
     }
+    await LocationPolicies.init();
     await this.refresh();
   },
 
@@ -527,6 +528,7 @@ export default {
       await storeValue(this.selectedKey, keep ? keep.setting_key : '');
       await storeValue(this.draftKey, this.buildInitialDraft(keep));
       await this.loadHistory(keep ? keep.setting_key : null);
+      await LocationPolicies.refresh();
     } catch (err) {
       const msg = `Failed to load application settings: ${this.errorMessage(err)}`;
       await storeValue(this.statusKey, { tone: 'error', message: msg });
