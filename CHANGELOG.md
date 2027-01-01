@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- Add the deterministic historical forecasting layer with migration 121 (#90). `v_forecasting_lot_observations` exposes completed colonization and first-flush durations with the cultivation identity they were produced under, following the #208 eligibility contract so a duration whose endpoint is unknown after a state correction is excluded while other valid durations of the same lot remain. `mp_predict_colonization(...)` and `mp_predict_first_flush(...)` return the cohort median with an explainable confidence built from match specificity, saturating sample support and robust dispersion, plus the sample count, match tier, quartiles, excluded support and the settings used. An insufficient or indefensible cohort returns an explicit unknown, never a zero-confidence number; a mixed-strain output and a mixed-component history do not masquerade as exact matches; only explicit lineage is traversed. The five `forecasting.*` settings registered by 108 become implemented. Read-only: no lot column, workflow, label or Appsmith change, and nothing forecasts until a later change calls it. See [Upgrading](docs/UPGRADING.md#lifecycle-forecasting-layer-121). Not deployed.
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
