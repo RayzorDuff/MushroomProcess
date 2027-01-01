@@ -1276,6 +1276,19 @@
       "release": "1.6.0"
     },
     {
+      "id": "121_lifecycle_forecasting",
+      "kind": "migration",
+      "path": "schema/pgsql/migrations/121_lifecycle_forecasting.sql",
+      "sha256": "1f251765bc6b62cf4ef4399f274afcebf63a4ad1e4ee431be87fc72128b5571f",
+      "released": false,
+      "requires": [
+        "036_reporting_lifecycle",
+        "108_application_settings",
+        "110_lifecycle_state_reconciliation"
+      ],
+      "release": "1.6.0"
+    },
+    {
       "id": "100_load",
       "kind": "loader",
       "path": "schema/pgsql/history/bootstrap/100_load.sql",

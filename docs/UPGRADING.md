@@ -516,6 +516,26 @@ Appsmith uses its own login instead of the database owner, run `ops/lifecycle_st
 
 To roll back, restore the previous export and keep the migration. Do not roll back 116 afterwards, because 119 reads its tables.
 
+### Lifecycle forecasting layer (121)
+
+`121_lifecycle_forecasting.sql` requires 036, 108 and 110. It is read-only and additive: it adds the
+`v_forecasting_lot_ancestry`, `v_forecasting_lot_identity` and `v_forecasting_lot_observations` views and the
+`mp_forecast_*` and `mp_predict_*` functions. No lot column, workflow function or label changes, so no Appsmith
+export, workflow or print-daemon change goes with it, and nothing calculates a forecast until a later change calls
+these functions.
+
+The five `forecasting.*` settings were registered as *prospective* by migration 108. This file re-registers them as
+*implemented* with the same keys, types and bounds. A value an administrator has already chosen is preserved.
+
+Install it on its own, then confirm the state query reports `applied`:
+
+```bash
+psql -X -At -f schema/pgsql/operations/upgrade_checks/121_lifecycle_forecasting.sql
+```
+
+To roll back, drop the three views and the five functions and set the five settings back to `prospective`; no other
+object refers to them.
+
 ## Commerce migration order
 
 After verifying the installed prerequisites through `073_usps_pickups.sql`, apply these exact files in order as the migration owner, with affected commerce writers paused:
