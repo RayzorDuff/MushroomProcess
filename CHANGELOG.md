@@ -4,6 +4,8 @@ Meaningful milestones are summarized here. The [complete original changelog](doc
 
 ## [Unreleased]
 
+- CI: a newer push cancels the older pull request run, topic branches are no longer tested twice, Appsmith browser evidence is kept only for failures and manual or release runs, and the database and browser suites also run weekly (RootedOps #463).
+
 ## [1.5.0] - 2026-12-28
 
 - When the installed release is not proven, the upgrade plan now names each missing table, view, column and function (RootedOps #361). Long-lived installations whose `SELECT t.*` compatibility views predate some table columns now pass the source check; their tables, functions and all other columns are still required.
