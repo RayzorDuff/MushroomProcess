@@ -8,8 +8,15 @@ on:
     branches: [main, 'release/**']
     paths: ['schema/pgsql/**', 'scripts/migration_manifest.py', 'scripts/generate_base_schema.py',
             'scripts/deploy_latest_migrations.sh', '.github/workflows/migration-registry.yml']
+  schedule:
+    - cron: '19 9 * * 5'  # weekly: catches drift in images and runners
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # A newer push to a pull request cancels its older run. Every other run has its own group and is never canceled.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   registry:
     runs-on: ubuntu-latest

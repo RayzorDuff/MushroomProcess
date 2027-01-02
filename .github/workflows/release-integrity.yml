@@ -4,6 +4,10 @@ on:
     paths: ['VERSION', 'README.md', 'CHANGELOG.md', 'releases/**', 'appsmith/MushroomProcess.json', 'scripts/sync_navigation.js', 'scripts/prepare_release.py', '.github/workflows/release-integrity.yml']
 permissions:
   contents: read
+concurrency:
+  # A newer push to a pull request cancels its older run. Every other run has its own group and is never canceled.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   release-contracts:
     runs-on: ubuntu-latest

@@ -3,9 +3,18 @@ on:
   pull_request:
     paths: ['schema/pgsql/**', 'scripts/deploy_latest_migrations.sh', 'scripts/migration_manifest.py', 'scripts/tests/test_deploy_latest_migrations.py', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/shipping_carrier_ops.js', 'appsmith/shipping_delivery_ops.js', 'appsmith/shipping_operations_smoke.js', 'appsmith/carrier_pickup.js', 'appsmith/cash_desk*.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', 'n8n/workflows/MushroomProcess - Shipping Print - PGSQL.json', '.github/workflows/shipping.yml']
   push:
+    # Topic branches are tested by their pull request; without this every push ran twice.
+    branches: [main, 'release/**']
     paths: ['schema/pgsql/**', 'scripts/deploy_latest_migrations.sh', 'scripts/migration_manifest.py', 'scripts/tests/test_deploy_latest_migrations.py', 'appsmith/MushroomProcess.json', 'appsmith/shipping_ops.js', 'appsmith/shipping_carrier_ops.js', 'appsmith/shipping_delivery_ops.js', 'appsmith/shipping_operations_smoke.js', 'appsmith/carrier_pickup.js', 'appsmith/cash_desk*.js', 'appsmith/woo_fulfillment_ui.js', 'scripts/tests/test_shipping_appsmith.py', 'scripts/render_shipping_appsmith.py', 'scripts/render_shipment_operations.py', 'appsmith/shipping_print_queue.js', 'integrations/shipping/**', 'print-daemon/**', '.github/workflows/shipping.yml']
+  schedule:
+    - cron: '53 9 * * 4'  # weekly: catches drift in images and runners
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # A newer push to a pull request cancels its older run. Every other run has its own group and is never canceled.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   contracts:
     runs-on: ubuntu-latest
