@@ -12,6 +12,13 @@ validate:
 	@python3 scripts/reporting_appsmith_check.py
 	@python3 scripts/check_appsmith_deployment.py
 
+# Publication is shared tooling in RootedOps: preview by default, APPLY=1 PLAN=<sha256> publishes.
+ROOTEDOPS ?= ../RootedOps
+.PHONY: release
+release:
+	@$(MAKE) --no-print-directory -C $(ROOTEDOPS) release REPO_DIR="$(CURDIR)" STATUS="$(abspath $(STATUS))" \
+		COMMIT="$(COMMIT)" ASSETS="$(abspath $(ASSETS))" APPLY="$(APPLY)" PLAN="$(PLAN)"
+
 release-check: validate
 	@python3 scripts/prepare_release.py --check
 
